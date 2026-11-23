@@ -152,16 +152,20 @@ class LiveAndArchive(unittest.TestCase):
         listed = [m.group(1) for m in (MEDIA_LINE.match(line) for line in hls.text.splitlines()) if m]
         self.assertEqual(listed, [e["media_id"] for e in self.playlist_entries(window)])
 
-        # FFmpeg plays the HLS archive over HTTP with the session cookie.
-        playlist_url = f"{self.stack.hub_url}/api/v1/cameras/{stack.CAMERA}/playlist?" + \
-            "&".join(f"{k}={v}" for k, v in window.items())
-        # The hub's segment URLs carry no file extension, so FFmpeg's HLS demuxer needs the
-        # allow-list lifted for this input. Browsers play the playlist through hls.js instead.
-        command = ["ffmpeg", "-v", "error", "-nostdin",
-                   "-headers", f"Cookie: __Host-picket-session={self.cookie}\r\n",
-                   "-allowed_segment_extensions", "ALL", "-extension_picky", "0",
-                   "-i", playlist_url, "-f", "null", "-"]
-        done = subprocess.run(command, capture_output=True, text=True, timeout=300)
+        # FFmpeg plays the archive. The hub's segment URLs carry no file extension, and FFmpeg's
+        # HLS demuxer rejects those unless an option lifts its allow-list; that option differs
+        # between FFmpeg releases. So the segments are downloaded and the playlist points at local
+        # files named .mp4, which every FFmpeg accepts. Browsers play the hub playlist through hls.js.
+        local = self.work / "archive"
+        local.mkdir(exist_ok=True)
+        for media_id in listed:
+            response = self.client.get(f"/api/v1/media/{media_id}", headers=self.auth())
+            self.assertEqual(response.status_code, 200)
+            (local / f"{media_id}.mp4").write_bytes(response.content)
+        local_playlist = re.sub(r"/api/v1/media/([0-9a-f-]{36})", r"\1.mp4", hls.text)
+        (local / "archive.m3u8").write_text(local_playlist)
+        done = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(local / "archive.m3u8"),
+                               "-f", "null", "-"], capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stderr[-800:])
 
     def test_d_archive_needs_a_session(self) -> None:

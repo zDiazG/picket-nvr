@@ -24,7 +24,9 @@ the recorded segments and the FFmpeg inputs) after it ends. Without it, they are
    H.264 and last longer than one second.
 4. A byte range of a segment answers `206` with the requested length.
 5. The HLS archive playlist lists the same segments as the JSON playlist, ends with
-   `#EXT-X-ENDLIST`, and FFmpeg plays it over HTTP with the session cookie.
+   `#EXT-X-ENDLIST`. The test downloads each listed segment and points a copy of the playlist
+   at those local files; FFmpeg plays the copy. The hub's own URLs need an FFmpeg option that
+   differs between releases, so they are not handed to FFmpeg directly.
 6. The archive answers `401` without a session.
 
 The hub reaches the node over mutual TLS. The node's server certificate carries the URI
