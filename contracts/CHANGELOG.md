@@ -78,9 +78,6 @@ whole; each schema also carries its major version in its `$id`.
   refuse a bare host (an address without a port) with 400 `port_required`. A bare host
   used to be saved with a default port, so a camera on another port looked offline. An
   address with a port is unchanged, and existing cameras are not touched.
-
-### Changed
-
 - Vision OpenAPI `PtzCommand` requires `lease_id` and `sequence`, so a command without
   them no longer validates. The vision document stays at version 0.3.0 in this
   unreleased set.

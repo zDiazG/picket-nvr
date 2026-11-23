@@ -45,16 +45,19 @@ python3 -m venv .venv
 .venv/bin/python3 -m unittest discover -s tests -v
 ```
 
-CI runs the same commands on Forgejo Actions (`.forgejo/workflows/validate.yml`),
-with `ResourceWarning` as an error. GitHub is a replica. The versions in
+The component check `contracts/ci/check` runs the same commands with `ResourceWarning`
+as an error. The repository check `tools/check` calls it. The versions in
 `requirements-check.txt` are pinned.
 
 ## Versioning
 
 - A schema's major version is in its `$id`. A breaking change creates a new
   `$id` and a new fixture set; the old one stays until no component reads it.
-- Components must refuse a document whose `version` they do not know, without
-  changing anything on disk. The storage and vision nodes enforce this when they
+- Configuration files name their schema version with a top-level `schema` key. Markers and
+  clip and sidecar metadata name it with a `version` key. A component must refuse a
+  document whose version it does not know, without changing anything on disk.
+- Node requests and responses carry the header `X-Picket-Contract-Version`, set to the
+  `info.version` of the OpenAPI document the sender implements. The storage and vision nodes enforce this when they
   load configuration and markers; the schema only states the rule.
 - Additive changes that old components can ignore are minor releases of this
   repository. Everything else is a major release.
@@ -116,4 +119,4 @@ address may skip host name checking, and then the URI check is the only identity
 
 ## License
 
-AGPL-3.0-or-later. See [LICENSE](LICENSE).
+AGPL-3.0-or-later. See [LICENSE](../LICENSE).
