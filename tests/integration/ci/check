@@ -1,0 +1,12 @@
+#!/bin/sh
+# Component check: the storage node and the hub together, over mutual TLS, with a synthetic
+# camera. The hub's locked runtime dependencies are installed into a local virtualenv.
+# The suite needs ffmpeg, ffprobe and openssl.
+set -eu
+cd "$(dirname "$0")/.."
+for tool in ffmpeg ffprobe openssl; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required by this check" >&2; exit 1; }
+done
+python3 -m venv .venv
+.venv/bin/pip install --quiet --require-hashes --requirement ../../apps/hub/requirements.lock
+.venv/bin/python -W error::ResourceWarning -m unittest discover -s . -p 'test_*.py' -v
