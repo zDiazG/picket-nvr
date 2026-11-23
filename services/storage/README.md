@@ -6,8 +6,8 @@ retention, accepts clips and fallback segments from the vision node and verifies
 It also runs manual capture sessions, relays live video and PTZ commands to the hub,
 and serves break-glass access with cached Hub identities while the Hub is down.
 
-Part of Picket NVR. Architecture, roadmap and decisions live in the umbrella
-repository.
+Part of Picket NVR. See [docs/architecture.md](../../docs/architecture.md) and
+[docs/operations.md](../../docs/operations.md).
 
 ## Status
 
@@ -15,9 +15,8 @@ Implemented and tested: the recorder, index, retention and alerts, camera comman
 the node API, the live relay, break-glass access, backup and restore. Manual capture
 and PTZ for the hub follow picket-contracts 0.9.0, which is not released yet.
 
-Still open: the rollout on a real storage host with the deploy tool, and a restore
-drill. The Hub identity cache code is in this revision. It needs the shared systemd
-credential and the runtime rollout.
+The deploy tool installs, upgrades and rolls back this service. The Hub identity cache
+needs the shared systemd credential `hub-identity-hmac` on both sides.
 
 ## Requirements
 
@@ -98,8 +97,8 @@ exist. Otherwise recording continues and the reason is printed.
   the first start. It refuses a FORMAT that is newer than the code understands, or one
   that belongs to another instance.
 - `src/picket_storage/LAYOUT` holds the media layout version, currently 1. It has to
-  ship with the code. This repository has no packaging metadata, so the deploy tool
-  must install it.
+  ship with the code. The component has no packaging metadata; the deploy tool copies
+  the release tree, `LAYOUT` included, and reads it before an upgrade.
 - `python3 -m picket_storage.migrate --config PATH --state-dir DIR` runs between
   installing a release and starting it. It changes nothing for format 1, or for a
   state directory the service has not started in yet. It exits with status 2 for a
@@ -519,12 +518,12 @@ check.
 The test that records a real camera next to the synthetic one needs a loopback
 restreamer URL in `PICKET_RESTREAM_URL`. Without it, the test is skipped.
 
-CI runs through `.forgejo/workflows/test.yml` on the private runner. It installs
-python3, FFmpeg and openssl, then runs the command above with FFmpeg and openssl
-required.
+The component check `ci/check` stops when FFmpeg, ffprobe or openssl is missing, then
+runs the command above.
 
 ## License
 
-The code and this README are licensed under AGPL-3.0-or-later. See [LICENSE](LICENSE).
-`provenance/storage-imports.toml` lists the files copied or adapted from another project. Their
+The code and this README are licensed under AGPL-3.0-or-later. See
+[LICENSE](../../LICENSE). [provenance/storage-imports.toml](../../provenance/storage-imports.toml)
+lists the files copied or adapted from another project. Their
 license is also AGPL-3.0-or-later.
