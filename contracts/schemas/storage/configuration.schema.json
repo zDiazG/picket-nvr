@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:watchpost:contracts:storage:configuration:1",
+  "$id": "urn:picket:contracts:storage:configuration:1",
   "title": "Storage node configuration (schema 1)",
-  "description": "The parsed TOML of /etc/watchpost/storage.toml after its drop-in directory is merged. Credentials appear only as names of files in the unit's credentials directory; no secret value is a configuration value. The node has no recording-mode setting: it keeps all continuous footage of every camera until retention removes it (ADR-0025). The recording mode (default motion) is set on the vision node, which reports activity windows to storage.",
+  "description": "The parsed TOML of /etc/picket/storage.toml after its drop-in directory is merged. Credentials appear only as names of files in the unit's credentials directory; no secret value is a configuration value. The node has no recording-mode setting: it keeps all continuous footage of every camera until retention removes it (ADR-0025). The recording mode (default motion) is set on the vision node, which reports activity windows to storage.",
   "type": "object",
   "$defs": {
     "uuid": {

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:watchpost:contracts:vision:configuration:1",
+  "$id": "urn:picket:contracts:vision:configuration:1",
   "title": "Vision node configuration (schema 1)",
-  "description": "The parsed TOML of /etc/watchpost/vision.toml after its drop-in directory is merged. Credentials appear only as names of files in the unit's credentials directory; no secret value is a configuration value. Shapes shared with the storage configuration (listen, notify, camera identity) are kept identical. Cross-field rules JSON Schema cannot express (unique camera and zone IDs, alert_zones naming zones of the same camera, min_fps not above target_fps, min_aspect not above max_aspect, min_area not above max_area, a model path when detection is enabled with a custom model) are checked by the vision component's tests.",
+  "description": "The parsed TOML of /etc/picket/vision.toml after its drop-in directory is merged. Credentials appear only as names of files in the unit's credentials directory; no secret value is a configuration value. Shapes shared with the storage configuration (listen, notify, camera identity) are kept identical. Cross-field rules JSON Schema cannot express (unique camera and zone IDs, alert_zones naming zones of the same camera, min_fps not above target_fps, min_aspect not above max_aspect, min_area not above max_area, a model path when detection is enabled with a custom model) are checked by the vision component's tests.",
   "type": "object",
   "$defs": {
     "uuid": {
@@ -93,7 +93,7 @@
         "node_id": {
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
-          "description": "Node ID of the storage node. The node checks that the storage certificate carries the URI name urn:watchpost:node:storage:<node_id>. The configuration loads without it, but the node refuses to start an upload client until it is set, so every deployment sets it."
+          "description": "Node ID of the storage node. The node checks that the storage certificate carries the URI name urn:picket:node:storage:<node_id>. The configuration loads without it, but the node refuses to start an upload client until it is set, so every deployment sets it."
         }
       }
     },

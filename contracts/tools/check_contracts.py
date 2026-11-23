@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the Watchpost contracts: JSON Schemas, their fixtures and the OpenAPI document.
+"""Check the Picket contracts: JSON Schemas, their fixtures and the OpenAPI document.
 
   schemas/<name>.schema.json     JSON Schema 2020-12, checked as a schema
   fixtures/<name>/valid/*        must validate against schemas/<name>.schema.json

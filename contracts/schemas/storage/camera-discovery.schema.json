@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:watchpost:contracts:storage:camera-discovery:1",
+  "$id": "urn:picket:contracts:storage:camera-discovery:1",
   "title": "Camera port discovery result (storage node, contract 0.9.0)",
   "type": "object",
   "additionalProperties": false,

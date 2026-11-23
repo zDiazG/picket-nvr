@@ -203,7 +203,7 @@ All changes are additive. Every 0.4.0 valid fixture stays valid.
 ### Added
 
 - Vision configuration: optional `storage.node_id`, the storage node's ID, which the
-  node compares with the URI name `urn:watchpost:node:storage:<node_id>` of the
+  node compares with the URI name `urn:picket:node:storage:<node_id>` of the
   storage certificate. The node refuses to start its upload client without it. The
   recording `mode` states its default, `motion`.
 - Storage configuration: optional `listen.public_origin` (an https origin) and per
@@ -255,8 +255,8 @@ All changes are additive. Every 0.3.0 valid fixture stays valid.
   `description`, `retain`, `false_positive`, a `source` of detector, motion or manual,
   and review items that group the objects of one camera with the severity alert or
   detection.
-- Hub configuration schema, version 1 (`urn:watchpost:contracts:hub:configuration:1`)
-  and appearance schema, version 1 (`urn:watchpost:contracts:hub:appearance:1`), with
+- Hub configuration schema, version 1 (`urn:picket:contracts:hub:configuration:1`)
+  and appearance schema, version 1 (`urn:picket:contracts:hub:appearance:1`), with
   valid and invalid fixtures.
 - Storage OpenAPI 0.4.0: `POST /v1/activity` takes motion, object and event windows per
   camera, with a revision per window, so storage can apply the recording mode to the
@@ -278,14 +278,14 @@ All changes are additive. Every 0.2.0 valid fixture stays valid.
 ### Added
 
 - Vision node configuration schema, version 1
-  (`urn:watchpost:contracts:vision:configuration:1`): node identity, listen,
+  (`urn:picket:contracts:vision:configuration:1`): node identity, listen,
   storage and hub peers, cameras on the main profile with restreamer source and
   credential name, recording modes with pre and post capture, motion sensitivity,
   minimum area and masks, zones, object filters, detection budget and model,
   bounded spool and cache with the headroom rule, event rules and notifications.
   Polygons are normalized to the frame. Credentials are file names only.
 - Vision clip metadata schema, version 1
-  (`urn:watchpost:contracts:vision:clip-metadata:1`): the fields storage needs to
+  (`urn:picket:contracts:vision:clip-metadata:1`): the fields storage needs to
   ingest a clip, trigger kind, motion score, optional objects and events, and the
   keyframe alignment of the cut.
 - OpenAPI 3.1 description of the vision node routes used by the hub
@@ -326,11 +326,11 @@ All changes are additive. Every 0.1.0 valid fixture stays valid.
 
 ### Added
 
-- Storage node configuration schema, version 1 (`urn:watchpost:contracts:storage:configuration:1`).
+- Storage node configuration schema, version 1 (`urn:picket:contracts:storage:configuration:1`).
 - Storage marker schema, version 1, for the state `FORMAT` file and the media
-  root's `.watchpost-media.toml` (`urn:watchpost:contracts:storage:marker:1`).
+  root's `.picket-media.toml` (`urn:picket:contracts:storage:marker:1`).
 - Segment sidecar schema, version 1, for continuous segments and uploaded clips
-  (`urn:watchpost:contracts:storage:segment-sidecar:1`).
+  (`urn:picket:contracts:storage:segment-sidecar:1`).
 - OpenAPI 3.1 description of the storage node routes used by the hub and vision
   nodes (`openapi/storage.openapi.yaml`, version 0.1.0). Emergency browser routes
   are not included; they arrive with M1.6.

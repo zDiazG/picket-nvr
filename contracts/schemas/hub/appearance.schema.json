@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:watchpost:contracts:hub:appearance:1",
+  "$id": "urn:picket:contracts:hub:appearance:1",
   "title": "Instance appearance (schema 1)",
   "description": "The instance appearance the hub stores and serves: default theme, scale, accent override, custom palettes and the lock. Every palette and the accent carry the contrast ratios the hub computed; a ratio below 4.5 is never stored. Rules JSON Schema cannot express are checked by the hub's tests: the contrast values equal the ones computed from the colors, the palette pairs cover text, muted, accent, danger and ok on bg, surface and raised and accent_text on accent, palette IDs are unique, and a default theme of the form palette:<id> names a palette in the list.",
   "type": "object",

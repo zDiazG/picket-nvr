@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:watchpost:contracts:vision:clip-metadata:1",
+  "$id": "urn:picket:contracts:vision:clip-metadata:1",
   "title": "Vision clip metadata (format 1)",
   "description": "Written by a vision node next to each clip it cuts, before the upload starts, and kept in the spool until storage acknowledges the clip. It carries what PUT /v1/clips/{id} needs (clip_id, camera, producer_id, start, end, checksum) and what the storage sidecar of a clip records (container, codecs, sizes, precision), plus why the clip exists and how its edges were aligned to keyframes. Cross-field rules (end after start, duration_ms equal to the interval, init_byte_length within byte_length, aligned edges equal to requested edges moved by the shifts, trigger fields matching the trigger kind) are checked by the vision component's tests.",
   "type": "object",

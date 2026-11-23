@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:watchpost:contracts:storage:segment-sidecar:1",
+  "$id": "urn:picket:contracts:storage:segment-sidecar:1",
   "title": "Segment sidecar (format 1)",
   "description": "The commit record of one published continuous segment or uploaded clip. Written after the media file is final; its presence and checksum decide what is recorded. Cross-field rules (end after start, init length within the file, duration equal to the interval) are checked by the storage component's tests, because JSON Schema cannot express them.",
   "type": "object",

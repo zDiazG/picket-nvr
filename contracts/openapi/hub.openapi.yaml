@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Watchpost hub API
+  title: Picket hub API
   version: 0.9.0
   summary: Browser-facing API of the hub, under /api/v1.
   description: >
@@ -94,7 +94,7 @@ paths:
           description: Signed in, or a second step is needed.
           headers:
             Set-Cookie:
-              description: The session cookie, named __Host-watchpost-session.
+              description: The session cookie, named __Host-picket-session.
               schema:
                 type: string
           content:
@@ -3548,7 +3548,7 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: __Host-watchpost-session
+      name: __Host-picket-session
       description: >
         Session cookie set at sign-in. Secure, HttpOnly, SameSite=Strict, idle and
         absolute timeouts from the hub configuration.
@@ -6009,7 +6009,7 @@ components:
       additionalProperties: false
       properties:
         name:
-          const: Watchpost
+          const: Picket
         version:
           type: string
           maxLength: 40

@@ -5,21 +5,21 @@ node_id = "hub-main"
 [listen]
 address = "192.0.2.12"
 port = 8443
-tls_certificate = "/etc/watchpost/tls/hub.crt"
+tls_certificate = "/etc/picket/tls/hub.crt"
 tls_key_credential = "hub-tls-key"
-allowed_origins = ["https://watchpost.example.net"]
+allowed_origins = ["https://picket.example.net"]
 
 [node_listen]
 address = "192.0.2.12"
 port = 8792
 
 [internal_tls]
-tls_certificate = "/etc/watchpost/tls/hub-node.crt"
+tls_certificate = "/etc/picket/tls/hub-node.crt"
 tls_key_credential = "hub-node-tls-key"
-ca = "/etc/watchpost/pki/ca.crt"
+ca = "/etc/picket/pki/ca.crt"
 
 [database]
-path = "/var/lib/watchpost/hub/hub.sqlite3"
+path = "/var/lib/picket/hub/hub.sqlite3"
 
 [exports]
 quota_bytes = 0

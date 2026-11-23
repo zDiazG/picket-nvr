@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:watchpost:contracts:hub:configuration:1",
+  "$id": "urn:picket:contracts:hub:configuration:1",
   "title": "Hub configuration (schema 1)",
-  "description": "The parsed TOML of /etc/watchpost/hub.toml after its drop-in directory is merged. Credentials appear only as names of files in the unit's credentials directory; no secret value is a configuration value. Host-level facts live here; every setting an operator changes after installation (users, grants, cameras, notification channels, appearance) is stored by the hub and edited in the web interface. The registry under nodes only seeds the hub's database at first start; after that the database is the registry. Cross-field rules JSON Schema cannot express (unique node IDs, idle_seconds not above absolute_seconds, the two listeners not sharing an address and port, the first allowed origin being the product origin) are checked by the hub's tests.",
+  "description": "The parsed TOML of /etc/picket/hub.toml after its drop-in directory is merged. Credentials appear only as names of files in the unit's credentials directory; no secret value is a configuration value. Host-level facts live here; every setting an operator changes after installation (users, grants, cameras, notification channels, appearance) is stored by the hub and edited in the web interface. The registry under nodes only seeds the hub's database at first start; after that the database is the registry. Cross-field rules JSON Schema cannot express (unique node IDs, idle_seconds not above absolute_seconds, the two listeners not sharing an address and port, the first allowed origin being the product origin) are checked by the hub's tests.",
   "type": "object",
   "$defs": {
     "uuid": {
@@ -141,7 +141,7 @@
         "issuer": {
           "type": "string",
           "pattern": "^[^:\\u0000-\\u001f]{1,64}$",
-          "default": "Watchpost",
+          "default": "Picket",
           "description": "Name an authenticator app shows for the account. It has no colon, which the otpauth label reserves."
         }
       }

@@ -1,19 +1,19 @@
-# watchpost-contracts
+# picket-contracts
 
-Versioned contracts between Watchpost NVR components: JSON Schemas for files and
+Versioned contracts between Picket NVR components: JSON Schemas for files and
 configuration, and OpenAPI 3.1 documents for node-to-node HTTP. Components
 validate their configuration and files against these schemas, and test their
 providers and consumers against the same fixtures.
 
-Part of Watchpost NVR. Architecture, roadmap and decisions live in the main
-Watchpost NVR repository.
+Part of Picket NVR. Architecture, roadmap and decisions live in the main
+Picket NVR repository.
 
 ## What is here
 
 | Path | Content |
 | --- | --- |
 | `schemas/storage/configuration.schema.json` | Storage node TOML configuration, schema 1 |
-| `schemas/storage/marker.schema.json` | Identity marker: state `FORMAT` file and `.watchpost-media.toml` |
+| `schemas/storage/marker.schema.json` | Identity marker: state `FORMAT` file and `.picket-media.toml` |
 | `schemas/storage/segment-sidecar.schema.json` | Commit record of one continuous segment or uploaded clip |
 | `schemas/storage/camera-discovery.schema.json` | Open ports of one camera address from the fixed table, and the ONVIF port among them |
 | `schemas/storage/error.schema.json` | Error body of the storage node: a stable code, a message and the request ID |
@@ -78,9 +78,9 @@ Some rules need code. The tests of the consuming components cover them:
 
 ## Certificate identity rule
 
-Every client of a Watchpost server uses one rule (ADR-0005). It verifies the
-certificate chain to the internal Watchpost CA, then requires the certificate's URI
-name to equal `urn:watchpost:node:<role>:<node_id>` for the node it means to reach,
+Every client of a Picket server uses one rule (ADR-0005). It verifies the
+certificate chain to the internal Picket CA, then requires the certificate's URI
+name to equal `urn:picket:node:<role>:<node_id>` for the node it means to reach,
 by exact string comparison. The role is `storage`, `vision` or `hub`. A DNS name
 locates a node and never identifies one. A server decides what a role may call from
 the role in the certificate: `GET /v1/media/{id}` needs the role `hub`, `POST /v1/activity`

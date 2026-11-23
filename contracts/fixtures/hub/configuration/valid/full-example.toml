@@ -5,22 +5,22 @@ node_id = "hub-main"
 [listen]
 address = "192.0.2.12"
 port = 8443
-tls_certificate = "/etc/watchpost/tls/hub.crt"
+tls_certificate = "/etc/picket/tls/hub.crt"
 tls_key_credential = "hub-tls-key"
 min_tls_version = "1.3"
-allowed_origins = ["https://watchpost.example.net", "https://hub-host.example.net:8443"]
+allowed_origins = ["https://picket.example.net", "https://hub-host.example.net:8443"]
 
 [node_listen]
 address = "192.0.2.12"
 port = 8792
 
 [internal_tls]
-tls_certificate = "/etc/watchpost/tls/hub-node.crt"
+tls_certificate = "/etc/picket/tls/hub-node.crt"
 tls_key_credential = "hub-node-tls-key"
-ca = "/etc/watchpost/pki/ca.crt"
+ca = "/etc/picket/pki/ca.crt"
 
 [database]
-path = "/var/lib/watchpost/hub/hub.sqlite3"
+path = "/var/lib/picket/hub/hub.sqlite3"
 
 [[nodes]]
 node_id = "storage-main"
@@ -45,10 +45,10 @@ sign_in_window_seconds = 300
 sign_in_lockout_seconds = 900
 
 [totp]
-issuer = "Watchpost home"
+issuer = "Picket home"
 
 [exports]
-directory = "/var/lib/watchpost/hub/exports"
+directory = "/var/lib/picket/hub/exports"
 quota_bytes = 21474836480
 max_range_seconds = 3600
 retention_seconds = 86400

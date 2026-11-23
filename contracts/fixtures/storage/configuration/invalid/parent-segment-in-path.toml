@@ -2,7 +2,7 @@ schema = 1
 instance_id = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 
 [media]
-root = "/srv/watchpost/../../etc"
+root = "/srv/picket/../../etc"
 filesystem_uuid = "0a1b2c3d-0000-4000-8000-000000000001"
 reserve_bytes = 1
 segment_seconds = 300
@@ -18,6 +18,6 @@ max_bytes = 1
 [listen]
 address = "192.0.2.10"
 port = 8790
-tls_certificate = "/etc/watchpost/tls/storage.crt"
+tls_certificate = "/etc/picket/tls/storage.crt"
 tls_key_credential = "storage-tls-key"
-client_ca = "/etc/watchpost/pki/ca.crt"
+client_ca = "/etc/picket/pki/ca.crt"

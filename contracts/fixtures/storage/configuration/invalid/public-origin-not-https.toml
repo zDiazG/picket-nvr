@@ -2,7 +2,7 @@ schema = 1
 instance_id = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 
 [media]
-root = "/srv/watchpost/media"
+root = "/srv/picket/media"
 filesystem_uuid = "0a1b2c3d-0000-4000-8000-000000000001"
 reserve_bytes = 21474836480
 segment_seconds = 300
@@ -18,9 +18,9 @@ max_bytes = 53687091200
 [listen]
 address = "192.0.2.10"
 port = 8790
-tls_certificate = "/etc/watchpost/tls/storage.crt"
+tls_certificate = "/etc/picket/tls/storage.crt"
 tls_key_credential = "storage-tls-key"
-client_ca = "/etc/watchpost/pki/ca.crt"
+client_ca = "/etc/picket/pki/ca.crt"
 public_origin = "http://storage.example.org:8790"
 
 [[camera]]
@@ -35,5 +35,5 @@ sub_path = "/live/ch00_1"
 
 [notify.ntfy]
 server = "https://ntfy.example.org"
-topic = "watchpost-site"
+topic = "picket-site"
 token_credential = "ntfy-token"
