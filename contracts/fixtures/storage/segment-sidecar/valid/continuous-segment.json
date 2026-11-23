@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "instance_id": "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10",
+  "camera_id": "cam01",
+  "segment_id": "018f0a4c-2b7e-7c3a-9d1e-5f6a7b8c9d0e",
+  "kind": "continuous",
+  "relative_path": "continuous/cam01/2026/11/13/018f0a4c-2b7e-7c3a-9d1e-5f6a7b8c9d0e.mp4",
+  "start_utc": "2026-11-13T12:00:00.000Z",
+  "end_utc": "2026-11-13T12:05:00.000Z",
+  "precision": "millisecond",
+  "duration_ms": 300000,
+  "byte_length": 152433152,
+  "init_byte_length": 1024,
+  "sha256": "9f2c1d7e8a4b3c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5",
+  "container": "mp4",
+  "video_codec": "h264",
+  "audio_codec": "aac",
+  "created_utc": "2026-11-13T12:05:02.114Z",
+  "source": {
+    "node_id": "storage-main",
+    "profile": "secondary"
+  }
+}

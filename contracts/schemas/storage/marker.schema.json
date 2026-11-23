@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:watchpost:contracts:storage:marker:1",
+  "title": "Storage marker (layout version 1)",
+  "description": "Identity written to the state FORMAT file and to the media root's .watchpost-media.toml. The storage component refuses to start without a matching marker, with a different instance ID, or with a layout version it does not understand.",
+  "type": "object",
+  "required": ["version", "component", "instance_id", "creation_release"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "component": { "const": "storage" },
+    "instance_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "creation_release": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
+    }
+  }
+}

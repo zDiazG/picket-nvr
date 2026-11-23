@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "producer_id": "7b0f1c52-9d3e-4f6a-8a21-5c4d3e2f1a09",
+  "node_id": "vision-main",
+  "clip_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "camera_id": "cam02",
+  "start_utc": "2026-11-13T09:00:00.000Z",
+  "end_utc": "2026-11-13T09:00:10.000Z",
+  "precision": "millisecond",
+  "duration_ms": 10000,
+  "byte_length": 5242880,
+  "init_byte_length": 1024,
+  "sha256": "d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3",
+  "container": "mp4",
+  "video_codec": "h264",
+  "created_utc": "2026-11-13T09:00:10.200Z",
+  "source": { "profile": "main" },
+  "trigger": { "kind": "segment" },
+  "alignment": {
+    "requested_start_utc": "2026-11-13T09:00:00.000Z",
+    "requested_end_utc": "2026-11-13T09:00:10.000Z",
+    "start_shift_ms": 0,
+    "end_shift_ms": 0,
+    "first_keyframe_offset_ms": 0
+  }
+}

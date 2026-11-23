@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:watchpost:contracts:vision:clip-metadata:1",
+  "title": "Vision clip metadata (format 1)",
+  "description": "Written by a vision node next to each clip it cuts, before the upload starts, and kept in the spool until storage acknowledges the clip. It carries what PUT /v1/clips/{id} needs (clip_id, camera, producer_id, start, end, checksum) and what the storage sidecar of a clip records (container, codecs, sizes, precision), plus why the clip exists and how its edges were aligned to keyframes. Cross-field rules (end after start, duration_ms equal to the interval, init_byte_length within byte_length, aligned edges equal to requested edges moved by the shifts, trigger fields matching the trigger kind) are checked by the vision component's tests.",
+  "type": "object",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "uuidV7": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+    },
+    "utcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "unitScore": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "required": [
+    "version",
+    "producer_id",
+    "node_id",
+    "clip_id",
+    "camera_id",
+    "start_utc",
+    "end_utc",
+    "precision",
+    "duration_ms",
+    "byte_length",
+    "init_byte_length",
+    "sha256",
+    "container",
+    "video_codec",
+    "created_utc",
+    "source",
+    "trigger",
+    "alignment"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "producer_id": {
+      "$ref": "#/$defs/uuid",
+      "description": "Instance ID of the vision node. It is the producer_id of the upload and of the storage sidecar."
+    },
+    "node_id": {
+      "$ref": "#/$defs/identifier",
+      "description": "The node's name, as in source.node_id of the storage sidecar."
+    },
+    "clip_id": {
+      "$ref": "#/$defs/uuid",
+      "description": "Chosen by the node when it cuts the clip and kept for every retry. It is the {id} of PUT /v1/clips/{id}."
+    },
+    "camera_id": { "$ref": "#/$defs/identifier" },
+    "start_utc": {
+      "$ref": "#/$defs/utcTimestamp",
+      "description": "Start of the first frame in the file: the keyframe at or before the requested start."
+    },
+    "end_utc": {
+      "$ref": "#/$defs/utcTimestamp",
+      "description": "End of the last frame in the file. Half-open: the instant after the last frame."
+    },
+    "precision": { "enum": ["millisecond", "second"] },
+    "duration_ms": { "type": "integer", "minimum": 1 },
+    "byte_length": { "type": "integer", "minimum": 1, "maximum": 2147483648 },
+    "init_byte_length": { "type": "integer", "minimum": 0 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "container": { "const": "mp4" },
+    "video_codec": { "type": "string", "pattern": "^[a-z0-9]{2,16}$" },
+    "audio_codec": { "type": "string", "pattern": "^[a-z0-9]{2,16}$" },
+    "created_utc": { "$ref": "#/$defs/utcTimestamp" },
+    "source": {
+      "type": "object",
+      "required": ["profile"],
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "enum": ["main", "sub"],
+          "description": "Actual camera profile used to capture this clip."
+        }
+      }
+    },
+    "trigger": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": ["motion", "object", "manual", "segment"],
+          "description": "motion: a motion period; object: a detected object (event); manual: requested through the node; segment: recording mode all, a plain segment with no trigger."
+        },
+        "motion_score": {
+          "$ref": "#/$defs/unitScore",
+          "description": "Highest motion score in the clip, as a fraction of the sensitivity scale. Present for motion and object triggers when motion was measured."
+        },
+        "event_ids": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/uuidV7" },
+          "description": "Events that overlap the clip, so the hub can link event to footage."
+        },
+        "objects": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": ["label", "score"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string", "pattern": "^[a-z][a-z0-9_ ]{0,39}$" },
+              "score": { "$ref": "#/$defs/unitScore" },
+              "event_id": { "$ref": "#/$defs/uuidV7" }
+            }
+          }
+        },
+        "model": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "Detector model name that produced the objects."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "object" } }, "required": ["kind"] },
+          "then": { "required": ["objects", "model"] }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["manual", "segment"] } }, "required": ["kind"] },
+          "then": { "not": { "required": ["objects"] } }
+        }
+      ]
+    },
+    "alignment": {
+      "type": "object",
+      "description": "Clips are cut on keyframes without re-encoding, so the file starts at or before the requested start and ends at or after the requested end, never inside the requested interval.",
+      "required": ["requested_start_utc", "requested_end_utc", "start_shift_ms", "end_shift_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "requested_start_utc": {
+          "$ref": "#/$defs/utcTimestamp",
+          "description": "Trigger start minus the pre-capture time."
+        },
+        "requested_end_utc": {
+          "$ref": "#/$defs/utcTimestamp",
+          "description": "Trigger end plus the post-capture time."
+        },
+        "start_shift_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How much earlier than requested the file starts."
+        },
+        "end_shift_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How much later than requested the file ends."
+        },
+        "first_keyframe_offset_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Offset of the first sync sample from the start of the file. 0 when the file starts on a keyframe, which is the rule."
+        }
+      }
+    }
+  }
+}

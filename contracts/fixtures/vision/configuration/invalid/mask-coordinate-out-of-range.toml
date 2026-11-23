@@ -1,0 +1,30 @@
+schema = 1
+instance_id = "7b0f1c52-9d3e-4f6a-8a21-5c4d3e2f1a09"
+node_id = "vision-main"
+
+[listen]
+address = "192.0.2.11"
+port = 8791
+tls_certificate = "/etc/watchpost/tls/vision.crt"
+tls_key_credential = "vision-tls-key"
+client_ca = "/etc/watchpost/pki/ca.crt"
+
+[storage]
+url = "https://192.0.2.10:8790"
+instance_id = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
+
+[spool]
+path = "/var/lib/watchpost/vision/spool"
+max_bytes = 53687091200
+max_age_seconds = 86400
+
+[[camera]]
+id = "cam01"
+name = "Front door"
+onvif = "192.0.2.21:5000"
+profile = "main"
+restreamer_source = "cam01-main"
+credential = "camera-cam01"
+
+[camera.motion]
+masks = [[[0.0, 0.0], [1.5, 0.0], [0.5, 0.5]]]

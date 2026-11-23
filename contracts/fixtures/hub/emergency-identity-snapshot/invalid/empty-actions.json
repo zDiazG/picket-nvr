@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "generation": 1,
+  "issued_at": 1800000000,
+  "expires_at": 1800086400,
+  "accounts": [
+    {
+      "user_id": "5e11ef6c-2e5a-4ad0-a9f2-3dedb30e23fe",
+      "user_name": "viewer",
+      "verifier": "scrypt:32768:8:1:AAAAAAAAAAAAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "role": "viewer",
+      "grants": [{"camera_id": "front-door", "actions": []}]
+    }
+  ],
+  "signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

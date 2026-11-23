@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:watchpost:contracts:storage:segment-sidecar:1",
+  "title": "Segment sidecar (format 1)",
+  "description": "The commit record of one published continuous segment or uploaded clip. Written after the media file is final; its presence and checksum decide what is recorded. Cross-field rules (end after start, init length within the file, duration equal to the interval) are checked by the storage component's tests, because JSON Schema cannot express them.",
+  "type": "object",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "uuidV7": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+    },
+    "utcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "required": [
+    "version",
+    "instance_id",
+    "camera_id",
+    "segment_id",
+    "kind",
+    "relative_path",
+    "start_utc",
+    "end_utc",
+    "precision",
+    "duration_ms",
+    "byte_length",
+    "init_byte_length",
+    "sha256",
+    "container",
+    "video_codec",
+    "created_utc",
+    "source"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "instance_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "camera_id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "segment_id": {
+      "$ref": "#/$defs/uuidV7"
+    },
+    "kind": {
+      "enum": [
+        "continuous",
+        "clip"
+      ]
+    },
+    "relative_path": {
+      "type": "string",
+      "pattern": "^(continuous|clips)/[a-z0-9][a-z0-9-]{0,31}/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9a-f-]{36}\\.mp4$"
+    },
+    "start_utc": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "end_utc": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "precision": {
+      "enum": [
+        "millisecond",
+        "second"
+      ]
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "byte_length": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "init_byte_length": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "container": {
+      "const": "mp4"
+    },
+    "video_codec": {
+      "type": "string",
+      "pattern": "^[a-z0-9]{2,16}$"
+    },
+    "audio_codec": {
+      "type": "string",
+      "pattern": "^[a-z0-9]{2,16}$"
+    },
+    "created_utc": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "node_id",
+        "profile"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "profile": {
+          "enum": [
+            "primary",
+            "secondary",
+            "main",
+            "sub"
+          ]
+        },
+        "origin": {
+          "enum": [
+            "recorder",
+            "fallback"
+          ],
+          "description": "recorder: recorded by the storage node; fallback: spooled by another node and ingested later. Absent means recorder."
+        }
+      }
+    },
+    "producer_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "clip_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "category": {
+      "enum": [
+        "motion",
+        "object",
+        "manual",
+        "segment"
+      ],
+      "description": "Clips only: why the clip exists. Uploads may omit it; manual capture parts carry manual."
+    },
+    "capture": {
+      "type": "object",
+      "required": [
+        "session_id",
+        "part_index",
+        "requested_profile"
+      ],
+      "additionalProperties": false,
+      "description": "Clips only: the manual capture session this part belongs to (ADR-0033). Source profile is main or sub; fallback_reason is set when the part was assembled from sub.",
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "part_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requested_profile": {
+          "enum": [
+            "main",
+            "sub"
+          ]
+        },
+        "fallback_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "clip"
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "then": {
+    "required": [
+      "producer_id",
+      "clip_id"
+    ],
+    "properties": {
+      "relative_path": {
+        "pattern": "^clips/"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "relative_path": {
+        "pattern": "^continuous/"
+      }
+    },
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "category"
+          ]
+        },
+        {
+          "required": [
+            "capture"
+          ]
+        }
+      ]
+    },
+    "description": "Continuous segments carry no category and no capture block."
+  }
+}
