@@ -1,9 +1,9 @@
-# watchpost-web
+# picket-web
 
-The Watchpost NVR web interface, built with TypeScript, React, Vite and Tailwind. The hub
+The Picket NVR web interface, built with TypeScript, React, Vite and Tailwind. The hub
 serves the production build.
 
-Part of Watchpost NVR. Architecture, roadmap and decisions live in the main project
+Part of Picket NVR. Architecture, roadmap and decisions live in the main project
 repository.
 
 ## Features
@@ -66,7 +66,7 @@ the ones the hub accepts today. An admin sees every camera without grants.
 ### Sound
 
 - One camera at a time has sound. The choice (camera and volume) is kept in this browser
-  under `watchpost.audio`, is shared between tabs, and is cleared at sign-in and sign-out.
+  under `picket.audio`, is shared between tabs, and is cleared at sign-in and sign-out.
   Every other player stays muted.
 - The sound icon sits at the bottom right of each live and recorded picture. Muted, it is
   dim. With sound on, it fades after 2.5 s without pointer movement, comes back on hover, and
@@ -138,7 +138,7 @@ do too. Markers of expired footage are dimmed.
   `select-first` puts the menu on the left and the button on its right. On start, the button
   slides left into the menu's place, and the countdown takes the right side.
 - The default is `RECORD_LAYOUT` in `src/lib/capture.ts`. To try the other layout in one
-  browser, run `localStorage.setItem('watchpost.record.layout', 'select-first')` in the console
+  browser, run `localStorage.setItem('picket.record.layout', 'select-first')` in the console
   and reload. Remove the key to go back.
 
 **Playing a recording.** The archive plays through `/cameras/{id}/playlist?from&to` (HLS, from
@@ -180,7 +180,7 @@ the hub use UTC.
 - A floating pad moves by its header. It snaps to the corners, the bottom centre and the side
   middles of the page area, and to the window's left corner and middle when dropped close to
   one. It resizes from its left and right sides, from 140 to 360 px. The choices stay on this
-  device (`watchpost.ptz.view`).
+  device (`picket.ptz.view`).
 - The speed slider exists in code and is off (`SPEED_CONTROL`).
 - A 501 answer shows "Not available yet" and removes the pad. A 403 says the account may not
   move the camera. A 503 says the vision node cannot be reached.
@@ -284,7 +284,7 @@ npm ci
 npm run dev        # http://127.0.0.1:5173, proxies /api to the hub on 127.0.0.1:18800
 ```
 
-`WATCHPOST_HUB=http://host:port npm run dev` points the proxy elsewhere.
+`PICKET_HUB=http://host:port npm run dev` points the proxy elsewhere.
 
 Checks, in the order CI runs them:
 
@@ -312,11 +312,11 @@ Any other route answers 501 "not implemented".
 
 - Sign in as `demo`. The password is printed in the terminal. The sample accounts include one
   waiting for approval. A viewer sees only the cameras it has grants for.
-- `WATCHPOST_MOCK_FIRST_RUN=1` starts with no account and prints a setup token.
-- `WATCHPOST_MOCK_REAUTH=1` asks for the password before every admin change.
-- `WATCHPOST_MOCK_ROLE=viewer` (or `operator`) signs the demo user in with that role. The default
+- `PICKET_MOCK_FIRST_RUN=1` starts with no account and prints a setup token.
+- `PICKET_MOCK_REAUTH=1` asks for the password before every admin change.
+- `PICKET_MOCK_ROLE=viewer` (or `operator`) signs the demo user in with that role. The default
   is `admin`.
-- `WATCHPOST_MOCK_UNAVAILABLE=events,exports` answers 501 for the named areas: `events`,
+- `PICKET_MOCK_UNAVAILABLE=events,exports` answers 501 for the named areas: `events`,
   `exports`, `ptz`, `users`, `nodes`, `health-overview`, `about`, `notifications` and
   `appearance`.
 - Camera management: a password of `wrong-password` fails the probe, and an address starting
@@ -332,10 +332,10 @@ Any other route answers 501 "not implemented".
 ### API types
 
 `src/api/schema.d.ts` is generated from the hub contract (`hub.openapi.yaml` in
-watchpost-contracts, version 0.9.0 at the time of writing) and committed:
+picket-contracts, version 0.9.0 at the time of writing) and committed:
 
 ```sh
-CONTRACT=../watchpost-contracts/openapi/hub.openapi.yaml npm run gen:api
+CONTRACT=../picket-contracts/openapi/hub.openapi.yaml npm run gen:api
 ```
 
 ## Build and serve

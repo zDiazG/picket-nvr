@@ -3,8 +3,8 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { mockHub } from './mock/plugin.ts';
 
-const HUB = process.env.WATCHPOST_HUB ?? 'http://127.0.0.1:18800';
-const mock = process.env.WATCHPOST_MOCK === '1';
+const HUB = process.env.PICKET_HUB ?? 'http://127.0.0.1:18800';
+const mock = process.env.PICKET_MOCK === '1';
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), ...(mock ? [mockHub()] : [])],

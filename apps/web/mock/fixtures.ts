@@ -86,10 +86,10 @@ export function overview(cameras: { id: string; name: string; state: object }[])
 }
 
 export const about = {
-  name: 'Watchpost',
+  name: 'Picket',
   version: '0.5.0-mock',
   license: 'AGPL-3.0-or-later',
-  source_url: 'https://example.invalid/watchpost-source',
+  source_url: 'https://example.invalid/picket-source',
 };
 
 export const appearance = { default_theme: 'graphite', default_scale: 100, accent: null, locked: false, palettes: [] };

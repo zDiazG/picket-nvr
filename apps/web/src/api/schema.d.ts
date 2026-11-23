@@ -2421,7 +2421,7 @@ export interface components {
         };
         About: {
             /** @constant */
-            name: "Watchpost";
+            name: "Picket";
             version: string;
             commit?: string;
             /** @constant */
@@ -2794,7 +2794,7 @@ export interface operations {
             /** @description Signed in, or a second step is needed. */
             200: {
                 headers: {
-                    /** @description The session cookie, named __Host-watchpost-session. */
+                    /** @description The session cookie, named __Host-picket-session. */
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };

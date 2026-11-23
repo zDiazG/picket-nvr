@@ -5,7 +5,7 @@ export function Brand() {
         <circle cx="16" cy="16" r="9" fill="none" stroke="var(--accent)" strokeWidth="3.5" />
         <circle cx="16" cy="16" r="3" fill="var(--accent)" />
       </svg>
-      Watchpost
+      Picket
     </span>
   );
 }

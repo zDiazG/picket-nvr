@@ -1,5 +1,5 @@
 export type Theme = 'dark' | 'light';
-const KEY = 'watchpost.theme';
+const KEY = 'picket.theme';
 
 function stored(): Theme | null {
   try {

@@ -9,7 +9,7 @@ vi.mock('hls.js', async () => {
   return { default: m.FakeHls };
 });
 
-const KEY = 'watchpost.audio';
+const KEY = 'picket.audio';
 
 beforeEach(() => {
   resetHls();

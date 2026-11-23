@@ -25,9 +25,9 @@ describe('sidebar preference', () => {
   });
 
   it('ignores a damaged entry', () => {
-    localStorage.setItem('watchpost.sidebar.u-bad', '{"mode":"sideways"');
+    localStorage.setItem('picket.sidebar.u-bad', '{"mode":"sideways"');
     expect(readSidebar('u-bad')).toEqual(DEFAULT_SIDEBAR);
-    localStorage.setItem('watchpost.sidebar.u-bad2', '{"mode":"sideways"}');
+    localStorage.setItem('picket.sidebar.u-bad2', '{"mode":"sideways"}');
     expect(readSidebar('u-bad2').mode).toBe('expanded');
   });
 

@@ -18,7 +18,7 @@ export const DEFAULT_SIDEBAR: SidebarPref = { mode: 'expanded', collapsedAs: 'ra
 // The hub's per-user settings (PUT /me/settings) carry a theme, a scale and the camera
 // layout and nothing else, and the contract refuses unknown fields. Until it has a place
 // for this, the choice lives in this browser, one entry per user.
-const key = (userId: string) => `watchpost.sidebar.${userId}`;
+const key = (userId: string) => `picket.sidebar.${userId}`;
 
 function parse(raw: string | null): SidebarPref {
   try {

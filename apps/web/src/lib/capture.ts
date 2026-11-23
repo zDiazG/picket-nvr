@@ -28,11 +28,11 @@ export const LENGTH_CHOICES: ReadonlyArray<{ id: LengthChoice; label: string; se
  * left and the menu on its right, and the menu gives way to the countdown in place. `select-first`
  * puts the menu on the left and the two swap sides when a recording starts. This is the project
  * default; one browser can try the other with
- * `localStorage.setItem('watchpost.record.layout', 'select-first')` (remove the key to go back).
+ * `localStorage.setItem('picket.record.layout', 'select-first')` (remove the key to go back).
  */
 export type RecordLayout = 'button-first' | 'select-first';
 export const RECORD_LAYOUT: RecordLayout = 'button-first';
-const LAYOUT_KEY = 'watchpost.record.layout';
+const LAYOUT_KEY = 'picket.record.layout';
 
 export function recordLayout(): RecordLayout {
   try {

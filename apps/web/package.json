@@ -1,5 +1,5 @@
 {
-  "name": "watchpost-web",
+  "name": "picket-web",
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "dev:mock": "WATCHPOST_MOCK=1 vite",
+    "dev:mock": "PICKET_MOCK=1 vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "eslint .",

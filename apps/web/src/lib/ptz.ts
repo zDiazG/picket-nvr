@@ -62,7 +62,7 @@ export const HIDE_AFTER_USE_MS = 25_000;
 
 const DEFAULT_VIEW: PtzView = { floating: true, box: null, pinned: false };
 
-const VIEW_KEY = 'watchpost.ptz.view';
+const VIEW_KEY = 'picket.ptz.view';
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 export function readPtzView(): PtzView {

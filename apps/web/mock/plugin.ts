@@ -16,13 +16,13 @@ const RETENTION_MS = 30 * 24 * 3600_000;
 const DEMO_USER = 'demo';
 const DEMO_PASSWORD = 'demo-password-123';
 
-// WATCHPOST_MOCK_ROLE=viewer|operator|admin picks the demo user's role (default admin).
-// WATCHPOST_MOCK_UNAVAILABLE=events,exports answers 501 for those routes, to see the
+// PICKET_MOCK_ROLE=viewer|operator|admin picks the demo user's role (default admin).
+// PICKET_MOCK_UNAVAILABLE=events,exports answers 501 for those routes, to see the
 // "Not available yet" state. Names: events, exports, ptz, users, nodes, health-overview,
 // about, notifications, appearance. The timeline markers and the Recent clips list use
 // events and exports; the movement panel uses ptz (the Garage camera reports PTZ).
-// WATCHPOST_MOCK_FIRST_RUN=1 starts with no account; the setup token is printed at start.
-// WATCHPOST_MOCK_REAUTH=1 makes every admin change ask for the password first.
+// PICKET_MOCK_FIRST_RUN=1 starts with no account; the setup token is printed at start.
+// PICKET_MOCK_REAUTH=1 makes every admin change ask for the password first.
 // Camera management: a password of "wrong-password" is refused by the probe, an address
 // starting with 192.0.2.99 fails the stream test, and the camera ID "partial-demo" is
 // accepted by the storage node only (207 with the vision node unreachable). Removing
@@ -31,8 +31,8 @@ const DEMO_PASSWORD = 'demo-password-123';
 // Port discovery: "Find ports" answers 554 rtsp and 5000 onvif for any host; an address starting
 // with 192.0.2.98 has no open port, so its probe answers 422 onvif_port_not_found. A bare host
 // (no port) is refused on save with port_required, as the storage node does.
-const ROLE = ['viewer', 'operator'].includes(process.env.WATCHPOST_MOCK_ROLE ?? '') ? process.env.WATCHPOST_MOCK_ROLE! : 'admin';
-const UNAVAILABLE = new Set((process.env.WATCHPOST_MOCK_UNAVAILABLE ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+const ROLE = ['viewer', 'operator'].includes(process.env.PICKET_MOCK_ROLE ?? '') ? process.env.PICKET_MOCK_ROLE! : 'admin';
+const UNAVAILABLE = new Set((process.env.PICKET_MOCK_UNAVAILABLE ?? '').split(',').map((x) => x.trim()).filter(Boolean));
 
 // Camera management changes this list in memory. Logins are never stored: the mock only
 // remembers that one was set.
@@ -143,8 +143,8 @@ function m3u8(first: number, count: number, opts: { live: boolean; startMs?: num
 
 export function mockHub(): Plugin {
   const accounts = new Accounts(
-    process.env.WATCHPOST_MOCK_FIRST_RUN === '1' ? null : { user: DEMO_USER, password: DEMO_PASSWORD, role: ROLE as Role },
-    process.env.WATCHPOST_MOCK_REAUTH === '1',
+    process.env.PICKET_MOCK_FIRST_RUN === '1' ? null : { user: DEMO_USER, password: DEMO_PASSWORD, role: ROLE as Role },
+    process.env.PICKET_MOCK_REAUTH === '1',
   );
   if (ROLE === 'viewer') {
     const demo = accounts.users[0];
@@ -181,7 +181,7 @@ export function mockHub(): Plugin {
   const cookie = (token: string) => ({ 'Set-Cookie': `mock-session=${token}; HttpOnly; SameSite=Strict; Path=/` });
 
   return {
-    name: 'watchpost-mock-hub',
+    name: 'picket-mock-hub',
     apply: 'serve',
     configureServer(server) {
       server.config.logger.info(

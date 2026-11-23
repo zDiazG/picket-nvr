@@ -20,7 +20,7 @@ const NODE_FILE = `schema = 1
 instance_id = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 
 [media]
-root = "/srv/watchpost/media"
+root = "/srv/picket/media"
 
 [listen]
 address = "192.0.2.10"

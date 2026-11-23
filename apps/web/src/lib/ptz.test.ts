@@ -74,14 +74,14 @@ describe('PTZ view preference', () => {
   it('keeps floating and where the pad was left, with the width kept inside the allowed range', () => {
     writePtzView({ floating: true, box: { x: 40, y: 80, w: 240 }, pinned: false });
     expect(readPtzView()).toEqual({ floating: true, box: { x: 40, y: 80, w: 240 }, pinned: false });
-    localStorage.setItem('watchpost.ptz.view', JSON.stringify({ floating: true, box: { x: 1, y: 2, w: 9999 } }));
+    localStorage.setItem('picket.ptz.view', JSON.stringify({ floating: true, box: { x: 1, y: 2, w: 9999 } }));
     expect(readPtzView().box?.w).toBe(360);
   });
 
   it('falls back to the default when storage holds something unreadable', () => {
-    localStorage.setItem('watchpost.ptz.view', '{not json');
+    localStorage.setItem('picket.ptz.view', '{not json');
     expect(readPtzView()).toEqual({ floating: true, box: null, pinned: false });
-    localStorage.setItem('watchpost.ptz.view', JSON.stringify({ floating: false, box: { x: 'a' } }));
+    localStorage.setItem('picket.ptz.view', JSON.stringify({ floating: false, box: { x: 'a' } }));
     expect(readPtzView()).toEqual({ floating: false, box: null, pinned: false });
   });
 });

@@ -13,7 +13,7 @@ export interface AudioPreference {
   volume: number;
 }
 
-const KEY = 'watchpost.audio';
+const KEY = 'picket.audio';
 const DEFAULT: AudioPreference = { camera: null, volume: 1 };
 const MAX_CAMERA_ID = 200;
 

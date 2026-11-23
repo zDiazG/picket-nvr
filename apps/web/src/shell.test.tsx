@@ -114,7 +114,7 @@ describe('role gating of direct links', () => {
   });
 
   it('gives an admin every settings section', async () => {
-    hub(['admin'], { 'GET /about': () => json(200, { name: 'Watchpost', version: '0.5.0', license: 'AGPL-3.0-or-later', source_url: 'https://example.org/src' }) });
+    hub(['admin'], { 'GET /about': () => json(200, { name: 'Picket', version: '0.5.0', license: 'AGPL-3.0-or-later', source_url: 'https://example.org/src' }) });
     mount('#/settings');
     const sub = await screen.findByRole('navigation', { name: 'Settings' });
     expect(within(sub).getAllByRole('link').map((a) => a.textContent)).toEqual([
@@ -126,7 +126,7 @@ describe('role gating of direct links', () => {
       'Sign-up',
       'Nodes',
     ]);
-    expect(await screen.findByText(/Watchpost 0\.5\.0/)).toBeInTheDocument();
+    expect(await screen.findByText(/Picket 0\.5\.0/)).toBeInTheDocument();
   });
 });
 
@@ -219,7 +219,7 @@ describe('pages with data', () => {
   it('shows hub readiness, nodes and free space on the system page', async () => {
     hub(['operator'], {
       'GET /health': () => json(200, { ready: true }),
-      'GET /about': () => json(200, { name: 'Watchpost', version: '0.5.0', license: 'AGPL-3.0-or-later', source_url: 'https://example.org/src' }),
+      'GET /about': () => json(200, { name: 'Picket', version: '0.5.0', license: 'AGPL-3.0-or-later', source_url: 'https://example.org/src' }),
       'GET /health/overview': () =>
         json(200, {
           generated_utc: '2026-11-14T18:00:00Z',
@@ -256,7 +256,7 @@ describe('appearance', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     await user.click(screen.getByRole('radio', { name: 'Light' }));
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(localStorage.getItem('watchpost.theme')).toBe('light');
+    expect(localStorage.getItem('picket.theme')).toBe('light');
   });
 });
 

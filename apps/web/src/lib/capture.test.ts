@@ -70,9 +70,9 @@ describe('record layout', () => {
 
   it('is the project default unless this browser chose the other one', () => {
     expect(recordLayout()).toBe(RECORD_LAYOUT);
-    localStorage.setItem('watchpost.record.layout', 'select-first');
+    localStorage.setItem('picket.record.layout', 'select-first');
     expect(recordLayout()).toBe('select-first');
-    localStorage.setItem('watchpost.record.layout', 'nonsense');
+    localStorage.setItem('picket.record.layout', 'nonsense');
     expect(recordLayout()).toBe(RECORD_LAYOUT);
   });
 });

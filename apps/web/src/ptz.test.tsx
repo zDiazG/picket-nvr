@@ -218,7 +218,7 @@ describe('floating pad', () => {
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Dock' }));
     expect(region()).not.toHaveClass('fixed');
-    expect(JSON.parse(localStorage.getItem('watchpost.ptz.view') ?? '{}').floating).toBe(false);
+    expect(JSON.parse(localStorage.getItem('picket.ptz.view') ?? '{}').floating).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Float' }));
     expect(region()).toHaveClass('fixed');
   });
@@ -234,7 +234,7 @@ describe('floating pad', () => {
     pointer(handle, 'pointerup', 510, 310);
     expect(region.style.left).toBe('500px');
     expect(region.style.top).toBe('300px');
-    expect(JSON.parse(localStorage.getItem('watchpost.ptz.view') ?? '{}').box).toEqual({ x: 500, y: 300, w: 180 });
+    expect(JSON.parse(localStorage.getItem('picket.ptz.view') ?? '{}').box).toEqual({ x: 500, y: 300, w: 180 });
   });
 
   it('resizes from its sides between a smallest and a largest width, and the pad follows', async () => {
@@ -287,7 +287,7 @@ describe('floating pad hiding', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep open' }));
     wait(120_000);
     expect(shown()).toBe(true);
-    expect(JSON.parse(localStorage.getItem('watchpost.ptz.view') ?? '{}').pinned).toBe(true);
+    expect(JSON.parse(localStorage.getItem('picket.ptz.view') ?? '{}').pinned).toBe(true);
   });
 
   it('can be hidden at once and a Shift+arrow brings it back with the move', async () => {
