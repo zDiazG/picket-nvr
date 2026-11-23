@@ -1,0 +1,115 @@
+schema = 1
+instance_id = "7b0f1c52-9d3e-4f6a-8a21-5c4d3e2f1a09"
+node_id = "vision-main"
+
+[listen]
+address = "192.0.2.11"
+port = 8791
+tls_certificate = "/etc/picket/tls/vision.crt"
+tls_key_credential = "vision-tls-key"
+client_ca = "/etc/picket/pki/ca.crt"
+
+[storage]
+url = "https://192.0.2.10:8790"
+instance_id = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
+node_id = "storage-01"
+
+[hub]
+url = "https://192.0.2.12:8792"
+instance_id = "5a1d2e3f-4b5c-4d6e-9f70-8192a3b4c5d6"
+
+[restreamer]
+port = 8555
+
+[spool]
+path = "/var/lib/picket/vision/spool"
+max_bytes = 53687091200
+max_age_seconds = 86400
+
+fallback_after_seconds = 120
+
+[cache]
+path = "/var/cache/picket/vision"
+max_bytes = 10737418240
+max_age_seconds = 600
+headroom_seconds = 3600
+
+[recording]
+mode = "events"
+pre_capture_seconds = 5
+post_capture_seconds = 5
+
+[detection]
+enabled = true
+working_width = 1280
+working_height = 720
+tiles_per_second_budget = 40
+full_pass_interval_seconds = 10
+stationary_seconds = 10
+
+[detection.model]
+name = "ssd-mobilenet-v2"
+path = "/var/lib/picket/vision/models/ssd-mobilenet-v2.xml"
+sha256 = "9f2c1d7e8a4b3c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5"
+
+[events]
+open_after_frames = 3
+end_after_seconds = 10
+max_seconds = 600
+
+[outbox]
+max_bytes = 104857600
+max_age_seconds = 604800
+
+[[camera]]
+id = "cam01"
+name = "Front door"
+onvif = "192.0.2.21:5000"
+profile = "main"
+restreamer_source = "cam01-main"
+credential = "camera-cam01"
+
+[camera.recording]
+mode = "motion"
+pre_capture_seconds = 8
+
+[camera.motion]
+enabled = true
+sensitivity = 60
+min_area = 0.002
+masks = [
+  [[0.0, 0.0], [0.3, 0.0], [0.3, 0.2], [0.0, 0.2]],
+]
+
+[[camera.zone]]
+id = "porch"
+name = "Porch"
+polygon = [[0.2, 0.5], [0.8, 0.5], [0.9, 1.0], [0.1, 1.0]]
+entry_frames = 3
+
+[camera.detection]
+enabled = true
+target_fps = 5
+min_fps = 2
+score_threshold = 0.6
+labels = ["person", "car", "dog"]
+alert_labels = ["person"]
+alert_zones = ["porch"]
+
+[[camera.filter]]
+label = "car"
+min_score = 0.7
+min_area = 0.01
+max_area = 0.6
+min_aspect = 0.5
+max_aspect = 4.0
+
+[camera.snapshots]
+enabled = true
+max_age_days = 14
+max_bytes = 2147483648
+
+[notify.ntfy]
+server = "https://ntfy.example.org"
+topic = "picket-site"
+token_credential = "ntfy-token"

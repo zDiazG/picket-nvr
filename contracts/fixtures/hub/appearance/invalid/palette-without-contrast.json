@@ -1,0 +1,25 @@
+{
+  "default_theme": "graphite",
+  "default_scale": 100,
+  "accent": null,
+  "locked": false,
+  "palettes": [
+    {
+      "id": "night-amber",
+      "name": "Night amber",
+      "base": "graphite",
+      "tokens": {
+        "bg": "#10141a",
+        "surface": "#181d25",
+        "raised": "#222832",
+        "border": "#333b47",
+        "text": "#e8edf2",
+        "muted": "#9aa3ad",
+        "accent": "#d29922",
+        "accent_text": "#10141a",
+        "danger": "#f85149",
+        "ok": "#3fb950"
+      }
+    }
+  ]
+}

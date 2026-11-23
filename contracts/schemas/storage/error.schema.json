@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:picket:contracts:storage:error:1",
+  "title": "Error body of the storage node (contract 0.9.0)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "code",
+    "message",
+    "request_id"
+  ],
+  "properties": {
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "examples": [
+        "not_found",
+        "window_too_large",
+        "checksum_conflict"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "request_id": {
+      "type": "string",
+      "maxLength": 64
+    }
+  }
+}

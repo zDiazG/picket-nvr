@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:picket:contracts:hub:configuration:1",
+  "title": "Hub configuration (schema 1)",
+  "description": "The parsed TOML of /etc/picket/hub.toml after its drop-in directory is merged. Credentials appear only as names of files in the unit's credentials directory; no secret value is a configuration value. Host-level facts live here; every setting an operator changes after installation (users, grants, cameras, notification channels, appearance) is stored by the hub and edited in the web interface. The registry under nodes only seeds the hub's database at first start; after that the database is the registry. Cross-field rules JSON Schema cannot express (unique node IDs, idle_seconds not above absolute_seconds, the two listeners not sharing an address and port, the first allowed origin being the product origin) are checked by the hub's tests.",
+  "type": "object",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "absolutePath": {
+      "type": "string",
+      "pattern": "^/(?!.*(^|/)\\.\\.(/|$))[^\\u0000]+$"
+    },
+    "credentialName": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+    },
+    "httpsUrl": {
+      "type": "string",
+      "pattern": "^https://[^\\s]+$",
+      "maxLength": 255
+    },
+    "httpsOrigin": {
+      "type": "string",
+      "pattern": "^https://[^\\s/?#]+$",
+      "maxLength": 255,
+      "description": "Scheme, host and optional port, with no path. The Origin header of a request that changes state must equal one of them exactly."
+    },
+    "bindAddress": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    }
+  },
+  "required": ["schema", "instance_id", "node_id", "listen", "node_listen", "internal_tls", "database"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1 },
+    "instance_id": { "$ref": "#/$defs/uuid" },
+    "node_id": {
+      "$ref": "#/$defs/identifier",
+      "description": "Stable name of the hub in node certificates and in audit rows."
+    },
+    "listen": {
+      "type": "object",
+      "description": "The browser listener: the web interface and the API. TLS 1.2 or newer; there is no plain HTTP listener.",
+      "required": ["address", "port", "tls_certificate", "tls_key_credential", "allowed_origins"],
+      "additionalProperties": false,
+      "properties": {
+        "address": { "$ref": "#/$defs/bindAddress" },
+        "port": { "$ref": "#/$defs/port" },
+        "tls_certificate": { "$ref": "#/$defs/absolutePath" },
+        "tls_key_credential": { "$ref": "#/$defs/credentialName" },
+        "min_tls_version": { "enum": ["1.2", "1.3"], "default": "1.2" },
+        "allowed_origins": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/httpsOrigin" },
+          "description": "The product origin first, then fallback origins such as the device name. Cookies are bound to the origin they were set on."
+        }
+      }
+    },
+    "node_listen": {
+      "type": "object",
+      "description": "The listener nodes call for event delivery. Mutual TLS with the internal CA; never shown behind a browser origin.",
+      "required": ["address", "port"],
+      "additionalProperties": false,
+      "properties": {
+        "address": { "$ref": "#/$defs/bindAddress" },
+        "port": { "$ref": "#/$defs/port" }
+      }
+    },
+    "internal_tls": {
+      "type": "object",
+      "description": "The hub's identity toward nodes: its certificate for the node listener and for calls to nodes, and the internal CA that signs every peer.",
+      "required": ["tls_certificate", "tls_key_credential", "ca"],
+      "additionalProperties": false,
+      "properties": {
+        "tls_certificate": { "$ref": "#/$defs/absolutePath" },
+        "tls_key_credential": { "$ref": "#/$defs/credentialName" },
+        "ca": { "$ref": "#/$defs/absolutePath" }
+      }
+    },
+    "database": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/absolutePath",
+          "description": "The hub's SQLite file. Migrations run only through the upgrade command, never at start-up."
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Nodes to register when the database is empty. The fingerprint is the SHA-256 of the node certificate in DER form.",
+      "items": {
+        "type": "object",
+        "required": ["node_id", "role", "instance_id", "url", "certificate_fingerprint"],
+        "additionalProperties": false,
+        "properties": {
+          "node_id": { "$ref": "#/$defs/identifier" },
+          "role": { "enum": ["storage", "vision"] },
+          "instance_id": { "$ref": "#/$defs/uuid" },
+          "url": { "$ref": "#/$defs/httpsUrl" },
+          "certificate_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "sessions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idle_seconds": { "type": "integer", "minimum": 300, "maximum": 86400, "default": 1800 },
+        "absolute_seconds": { "type": "integer", "minimum": 3600, "maximum": 604800, "default": 43200 },
+        "recent_sign_in_seconds": { "type": "integer", "minimum": 60, "maximum": 1800, "default": 300 },
+        "sign_in_max_attempts": { "type": "integer", "minimum": 3, "maximum": 20, "default": 5 },
+        "sign_in_window_seconds": { "type": "integer", "minimum": 60, "maximum": 3600, "default": 300 },
+        "sign_in_lockout_seconds": { "type": "integer", "minimum": 60, "maximum": 86400, "default": 900 }
+      }
+    },
+    "totp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "pattern": "^[^:\\u0000-\\u001f]{1,64}$",
+          "default": "Picket",
+          "description": "Name an authenticator app shows for the account. It has no colon, which the otpauth label reserves."
+        }
+      }
+    },
+    "exports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "directory": { "$ref": "#/$defs/absolutePath" },
+        "quota_bytes": { "type": "integer", "minimum": 1 },
+        "max_range_seconds": { "type": "integer", "minimum": 60, "maximum": 86400, "default": 3600 },
+        "retention_seconds": { "type": "integer", "minimum": 60, "maximum": 604800, "default": 86400 }
+      }
+    },
+    "tunnel": {
+      "type": "object",
+      "description": "Optional upstream tunnel that exposes the browser listener beyond the local network. Off by default. It terminates only at the hub, never at a node.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "endpoint": { "$ref": "#/$defs/httpsUrl" },
+        "token_credential": { "$ref": "#/$defs/credentialName" }
+      },
+      "if": {
+        "required": ["enabled"],
+        "properties": { "enabled": { "const": true } }
+      },
+      "then": {
+        "required": ["endpoint", "token_credential"]
+      }
+    }
+  }
+}

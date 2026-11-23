@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:picket:contracts:hub:appearance:1",
+  "title": "Instance appearance (schema 1)",
+  "description": "The instance appearance the hub stores and serves: default theme, scale, accent override, custom palettes and the lock. Every palette and the accent carry the contrast ratios the hub computed; a ratio below 4.5 is never stored. Rules JSON Schema cannot express are checked by the hub's tests: the contrast values equal the ones computed from the colors, the palette pairs cover text, muted, accent, danger and ok on bg, surface and raised and accent_text on accent, palette IDs are unique, and a default theme of the form palette:<id> names a palette in the list.",
+  "type": "object",
+  "$defs": {
+    "identifier": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
+    "utcTimestamp": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "themeRef": { "type": "string", "pattern": "^(graphite|amoled|light|palette:[a-z0-9][a-z0-9-]{0,31})$" },
+    "scale": { "type": "integer", "minimum": 85, "maximum": 130, "multipleOf": 5 },
+    "hexColor": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+    "builtInTheme": { "enum": ["graphite", "amoled", "light"] },
+    "paletteTokenName": { "enum": ["bg", "surface", "raised", "border", "text", "muted", "accent", "accent_text", "danger", "ok"] },
+    "paletteTokens": {
+      "type": "object",
+      "required": ["bg", "surface", "raised", "border", "text", "muted", "accent", "accent_text", "danger", "ok"],
+      "additionalProperties": false,
+      "properties": {
+        "bg": { "$ref": "#/$defs/hexColor" },
+        "surface": { "$ref": "#/$defs/hexColor" },
+        "raised": { "$ref": "#/$defs/hexColor" },
+        "border": { "$ref": "#/$defs/hexColor" },
+        "text": { "$ref": "#/$defs/hexColor" },
+        "muted": { "$ref": "#/$defs/hexColor" },
+        "accent": { "$ref": "#/$defs/hexColor" },
+        "accent_text": { "$ref": "#/$defs/hexColor" },
+        "danger": { "$ref": "#/$defs/hexColor" },
+        "ok": { "$ref": "#/$defs/hexColor" }
+      }
+    },
+    "contrastReport": {
+      "type": "object",
+      "required": ["algorithm", "minimum_ratio", "checked_utc", "pairs"],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": { "const": "wcag-2.x" },
+        "minimum_ratio": { "const": 4.5 },
+        "checked_utc": { "$ref": "#/$defs/utcTimestamp" },
+        "pairs": {
+          "type": "array",
+          "minItems": 12,
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "required": ["foreground", "background", "ratio"],
+            "additionalProperties": false,
+            "properties": {
+              "foreground": { "$ref": "#/$defs/paletteTokenName" },
+              "background": { "$ref": "#/$defs/paletteTokenName" },
+              "ratio": { "type": "number", "minimum": 4.5, "maximum": 21 }
+            }
+          }
+        }
+      }
+    },
+    "accentContrast": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "required": ["theme", "background", "ratio"],
+        "additionalProperties": false,
+        "properties": {
+          "theme": { "$ref": "#/$defs/builtInTheme" },
+          "background": { "enum": ["bg", "surface"] },
+          "ratio": { "type": "number", "minimum": 4.5, "maximum": 21 }
+        }
+      }
+    },
+    "palette": {
+      "type": "object",
+      "required": ["id", "name", "base", "tokens", "contrast"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "base": { "$ref": "#/$defs/builtInTheme" },
+        "tokens": { "$ref": "#/$defs/paletteTokens" },
+        "contrast": { "$ref": "#/$defs/contrastReport" }
+      }
+    }
+  },
+  "required": ["default_theme", "default_scale", "accent", "locked", "palettes"],
+  "additionalProperties": false,
+  "properties": {
+    "default_theme": { "$ref": "#/$defs/themeRef" },
+    "default_scale": { "$ref": "#/$defs/scale" },
+    "accent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["color", "contrast"],
+          "additionalProperties": false,
+          "properties": {
+            "color": { "$ref": "#/$defs/hexColor" },
+            "contrast": { "$ref": "#/$defs/accentContrast" }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "locked": { "type": "boolean" },
+    "palettes": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/palette" }
+    }
+  }
+}

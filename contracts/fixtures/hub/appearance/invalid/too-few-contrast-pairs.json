@@ -1,0 +1,62 @@
+{
+  "default_theme": "graphite",
+  "default_scale": 100,
+  "accent": null,
+  "locked": false,
+  "palettes": [
+    {
+      "id": "night-amber",
+      "name": "Night amber",
+      "base": "graphite",
+      "tokens": {
+        "bg": "#10141a",
+        "surface": "#181d25",
+        "raised": "#222832",
+        "border": "#333b47",
+        "text": "#e8edf2",
+        "muted": "#9aa3ad",
+        "accent": "#d29922",
+        "accent_text": "#10141a",
+        "danger": "#f85149",
+        "ok": "#3fb950"
+      },
+      "contrast": {
+        "algorithm": "wcag-2.x",
+        "minimum_ratio": 4.5,
+        "checked_utc": "2026-11-14T09:30:00Z",
+        "pairs": [
+          {
+            "foreground": "text",
+            "background": "bg",
+            "ratio": 12.4
+          },
+          {
+            "foreground": "text",
+            "background": "surface",
+            "ratio": 11.3
+          },
+          {
+            "foreground": "text",
+            "background": "raised",
+            "ratio": 10.1
+          },
+          {
+            "foreground": "muted",
+            "background": "bg",
+            "ratio": 6.2
+          },
+          {
+            "foreground": "muted",
+            "background": "surface",
+            "ratio": 5.6
+          },
+          {
+            "foreground": "accent",
+            "background": "bg",
+            "ratio": 6.0
+          }
+        ]
+      }
+    }
+  ]
+}

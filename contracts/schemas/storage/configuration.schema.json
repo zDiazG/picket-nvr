@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:picket:contracts:storage:configuration:1",
+  "title": "Storage node configuration (schema 1)",
+  "description": "The parsed TOML of /etc/picket/storage.toml after its drop-in directory is merged. Credentials appear only as names of files in the unit's credentials directory; no secret value is a configuration value. The node has no recording-mode setting: it keeps all continuous footage of every camera until retention removes it (ADR-0025). The recording mode (default motion) is set on the vision node, which reports activity windows to storage.",
+  "type": "object",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "absolutePath": {
+      "type": "string",
+      "pattern": "^/(?!.*(^|/)\\.\\.(/|$))[^\\u0000]+$"
+    },
+    "credentialName": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+    },
+    "rtspPath": {
+      "type": "string",
+      "pattern": "^(?!(?:[^?]*/)?\\.\\.(?:[/?]|$))/[A-Za-z0-9._~!$&'()*+,;=:%/?-]{0,254}$",
+      "description": "Path and optional query of an RTSP URL on the camera: it starts with a slash and has no '..' segment. It is not a secret and carries no host."
+    },
+    "cameraId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+    }
+  },
+  "required": ["schema", "instance_id", "media", "retention", "listen"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "instance_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "media": {
+      "type": "object",
+      "required": ["root", "filesystem_uuid", "reserve_bytes", "segment_seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "root": { "$ref": "#/$defs/absolutePath" },
+        "filesystem_uuid": { "$ref": "#/$defs/uuid" },
+        "reserve_bytes": { "type": "integer", "minimum": 0 },
+        "segment_seconds": { "type": "integer", "minimum": 10, "maximum": 3600 },
+        "quarantine_max_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Upper bound for the quarantine directory. Absent means the component's own default."
+        }
+      }
+    },
+    "retention": {
+      "type": "object",
+      "required": ["continuous", "clips"],
+      "additionalProperties": false,
+      "properties": {
+        "continuous": {
+          "type": "object",
+          "required": ["max_age_days", "max_bytes_per_camera"],
+          "additionalProperties": false,
+          "properties": {
+            "max_age_days": { "type": "integer", "minimum": 1, "maximum": 3650 },
+            "max_bytes_per_camera": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "clips": {
+          "type": "object",
+          "required": ["max_age_days", "max_bytes"],
+          "additionalProperties": false,
+          "properties": {
+            "max_age_days": { "type": "integer", "minimum": 1, "maximum": 3650 },
+            "max_bytes": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "listen": {
+      "type": "object",
+      "required": ["address", "port", "tls_certificate", "tls_key_credential", "client_ca"],
+      "additionalProperties": false,
+      "properties": {
+        "address": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "tls_certificate": { "$ref": "#/$defs/absolutePath" },
+        "tls_key_credential": { "$ref": "#/$defs/credentialName" },
+        "client_ca": { "$ref": "#/$defs/absolutePath" },
+        "public_origin": {
+          "type": "string",
+          "pattern": "^https://[A-Za-z0-9.\\-\\[\\]:]{1,253}$",
+          "description": "Optional https origin (scheme, host and optional port, no path) under which other nodes and the emergency pages reach this node. Absent means the node does not state one."
+        }
+      }
+    },
+    "restream": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 8554,
+          "description": "Loopback port of the storage-local restreamer. Absent means 8554."
+        },
+        "live_relays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32,
+          "default": 4,
+          "description": "Most live streams the node relays to the hub at once over GET /v1/cameras/{camera}/live. Each one is a reader of the restreamer, not of the camera. 0 switches the relay off. Absent means 4."
+        }
+      }
+    },
+    "camera": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "vendor", "onvif", "profile", "credential"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/$defs/cameraId" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "vendor": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "onvif": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9.\\-\\[\\]:]+:[0-9]{1,5}$"
+          },
+          "profile": { "enum": ["main", "sub", "primary", "secondary"], "description": "24/7 recording profile. main and sub are canonical; primary is an alias of main and secondary of sub (ADR-0028)." },
+          "credential": { "$ref": "#/$defs/credentialName" },
+          "main_path": { "$ref": "#/$defs/rtspPath", "description": "Optional RTSP path of the camera's main profile. Absent keeps the restreamer's default." },
+          "sub_path": { "$ref": "#/$defs/rtspPath", "description": "Optional RTSP path of the camera's secondary profile. Absent keeps the restreamer's default." }
+        }
+      }
+    },
+    "notify": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ntfy": {
+          "type": "object",
+          "required": ["server", "topic", "token_credential"],
+          "additionalProperties": false,
+          "properties": {
+            "server": { "type": "string", "pattern": "^https://[^\\s]+$", "maxLength": 255 },
+            "topic": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "token_credential": { "$ref": "#/$defs/credentialName" }
+          }
+        }
+      }
+    }
+  }
+}

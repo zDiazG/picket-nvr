@@ -1,0 +1,24 @@
+{
+  "address": "192.0.2.50",
+  "onvif_port": 5000,
+  "ports": [
+    {
+      "port": 80,
+      "protocol": "http",
+      "function": "web interface or ONVIF device service",
+      "detail": "Server: example-cam"
+    },
+    {
+      "port": 554,
+      "protocol": "rtsp",
+      "function": "RTSP stream control (the default RTSP port)",
+      "detail": "RTSP/1.0 200 OK"
+    },
+    {
+      "port": 5000,
+      "protocol": "onvif",
+      "function": "ONVIF device service (vendor-common alternate)",
+      "detail": ""
+    }
+  ]
+}

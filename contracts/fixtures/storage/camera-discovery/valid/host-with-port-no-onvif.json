@@ -1,0 +1,12 @@
+{
+  "address": "192.0.2.51:8080",
+  "onvif_port": null,
+  "ports": [
+    {
+      "port": 8080,
+      "protocol": "http",
+      "function": "web interface or ONVIF device service (alternate)",
+      "detail": "Server: example-web"
+    }
+  ]
+}

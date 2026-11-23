@@ -1,0 +1,1066 @@
+openapi: 3.1.0
+info:
+  title: Picket vision node API
+  version: 0.3.0
+  summary: Node routes used by the hub.
+  description: >
+    Routes on the vision node's HTTPS listener that the hub calls. Every route
+    requires a client certificate issued by the internal certificate authority for
+    the hub role and the expected instance. The vision node calls the storage node
+    (clip and segment ingest, see the storage document) and the hub (event delivery,
+    see the hub document); those calls are not described here.
+
+    Errors use the Error schema with a stable code. Times are UTC RFC 3339 values
+    ending in Z. Ranges are half-open. No response contains a secret value, a camera
+    address or a camera credential. The hub never receives a camera password: the
+    settings routes show credentials only as the names of files.
+  license:
+    name: AGPL-3.0-or-later
+    identifier: AGPL-3.0-or-later
+servers:
+  - url: /
+security:
+  - nodeCertificate: []
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Node role, instance, readiness, per-camera capture, recording and detection state.
+      description: >
+        Capture, recording and detection are reported separately. A detection fault
+        never marks capture or recording as failed.
+      responses:
+        "200":
+          description: Health snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/cameras:
+    get:
+      operationId: listCameras
+      summary: Camera identifiers, names and probed capabilities.
+      description: Returns no address and no credential.
+      responses:
+        "200":
+          description: Cameras of this node.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cameras]
+                additionalProperties: false
+                properties:
+                  cameras:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Camera"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/cameras/{camera}/still:
+    get:
+      operationId: getStill
+      summary: The most recent decoded frame of one camera as a JPEG.
+      description: >
+        Served from the node's own decode path; it never opens a camera session. The
+        hub uses it for the camera grid and for the editors that draw masks and
+        zones. The capture time is in the Captured-At header. A frame older than
+        30 seconds is not served; the node answers 503 instead.
+      parameters:
+        - name: camera
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Identifier"
+        - name: max_width
+          in: query
+          required: false
+          description: Scale down to at most this width, keeping the aspect ratio. Never scales up.
+          schema:
+            type: integer
+            minimum: 64
+            maximum: 3840
+            default: 640
+      responses:
+        "200":
+          description: One JPEG frame.
+          headers:
+            Captured-At:
+              description: UTC time the frame was captured.
+              schema:
+                $ref: "#/components/schemas/UtcTimestamp"
+            Cache-Control:
+              description: Always no-store.
+              schema:
+                type: string
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: No recent frame. The camera is offline, capture is restarting or the node has just started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/cameras/{camera}/live:
+    post:
+      operationId: createLiveSession
+      summary: Create a live relay session for one camera.
+      description: >
+        Opens no new camera session: the relay reads the node's restreamer, which
+        holds the camera's single main-profile session. The caller chooses the
+        session ID. Repeating a request with the same session ID and the same
+        camera returns the existing session with 200. The response names the codec
+        and container so the caller can say which browsers can play it; the node
+        never transcodes and never falls back silently. If none of the accepted
+        video codecs matches the stream, the answer is 409 with code
+        codec_unsupported and no session is created. The session ends at
+        expires_utc unless renewed, on DELETE, when its WebSocket closes, or when
+        the camera or node stops. The node refuses more sessions than its
+        configured relay limit with 429 and code session_limit.
+      parameters:
+        - name: camera
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Identifier"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LiveSessionRequest"
+      responses:
+        "201":
+          description: Session created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveSession"
+        "200":
+          description: A session with this ID already exists for this camera.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The session ID belongs to another camera, or no accepted video codec matches the stream.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: The relay session limit is reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: The camera has no live stream right now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/live-sessions/{session}:
+    get:
+      operationId: connectLiveSession
+      summary: Upgrade to a WebSocket that carries the stream of one live session.
+      description: >
+        The connection must come from the same client certificate that created the
+        session. The node sends the restreamer's fragmented MP4 as binary messages,
+        starting with the initialization segment, for Media Source Extensions. One
+        socket carries one stream; a second connection to the same session is
+        refused with 409. The node closes the socket when the session ends.
+      parameters:
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: Upgrade
+          in: header
+          required: true
+          schema:
+            const: websocket
+        - name: Connection
+          in: header
+          required: true
+          schema:
+            const: Upgrade
+      responses:
+        "101":
+          description: Switching to WebSocket.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The session already has a connection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "410":
+          $ref: "#/components/responses/Gone"
+    delete:
+      operationId: deleteLiveSession
+      summary: End a live session.
+      description: >
+        Closes its WebSocket and releases the relay slot. Repeating the call after
+        the session ended returns 204, so a hub that revokes a grant can always
+        retry without knowing the outcome.
+      parameters:
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      responses:
+        "204":
+          description: The session is ended.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: renewLiveSession
+      summary: Extend a live session.
+      description: >
+        Sets expires_utc to now plus the session's valid_for_seconds, up to the
+        node's absolute limit. The hub renews while the viewer's grant holds.
+      parameters:
+        - name: session
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      responses:
+        "200":
+          description: Session extended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveSession"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+  /v1/ptz/{camera}:
+    post:
+      operationId: postPtzCommand
+      summary: Bounded move, stop or preset recall for one camera.
+      description: >
+        Same command shape as the storage node, plus preset recall. A move ends at
+        its duration even if no stop arrives, and the node also stops the camera
+        when its own control connection to the hub or the camera is lost. A repeated
+        command_id returns the prior outcome and is not executed again. Commands are
+        not retried by the node after an unknown outcome. Pan, tilt and zoom each
+        range from -1 to 1 and may be combined in one move; a zoom-only move zooms.
+      parameters:
+        - name: camera
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Identifier"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PtzCommand"
+      responses:
+        "202":
+          description: Command accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtzResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The camera does not support the requested action, or the preset does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: The camera control connection is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/ptz/{camera}/presets:
+    get:
+      operationId: listPtzPresets
+      summary: Presets the camera reports.
+      parameters:
+        - name: camera
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Identifier"
+      responses:
+        "200":
+          description: Presets of the camera. Empty when the camera has none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [presets]
+                additionalProperties: false
+                properties:
+                  presets:
+                    type: array
+                    maxItems: 256
+                    items:
+                      $ref: "#/components/schemas/PtzPreset"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The camera does not support presets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: The camera control connection is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/settings/schema:
+    get:
+      operationId: getSettingsSchema
+      summary: JSON Schema of the settings an operator may change.
+      description: >
+        A JSON Schema 2020-12 document that describes the managed subset of the
+        node configuration (cameras, recording, motion, zones, filters, detection,
+        spool and cache bounds, notifications). Host-level facts (identity, listen
+        block, certificate paths, peer URLs) are not in it. The hub renders forms
+        from this document, so a new setting needs no hub release.
+      responses:
+        "200":
+          description: The settings schema.
+          content:
+            application/schema+json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/settings:
+    get:
+      operationId: getSettings
+      summary: Effective settings, where each value came from, and the generation.
+      responses:
+        "200":
+          description: Effective settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsRead"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      operationId: patchSettings
+      summary: Validate and apply a change to the settings, or refuse it as a whole.
+      description: >
+        The body carries the generation the caller read and a JSON Merge Patch
+        (RFC 7396) of the settings tree; an array, such as the camera list, is
+        replaced whole. The node validates the result against its schema, writes the
+        managed drop-in atomically, keeps the previous generation and reloads. A
+        value pinned in a later drop-in is locked: a change that touches it is
+        refused with 422. With dry_run the node validates and returns the plan
+        without writing, so the hub can show a diff. Applying is not retried by the
+        node; a failed apply keeps the previous generation and says what was
+        partially done.
+      parameters:
+        - name: dry_run
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsChange"
+      responses:
+        "200":
+          description: Applied, or validated when dry_run is true.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The base generation is stale. Nothing was changed; read the settings again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: The change is invalid or touches a locked value. Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsRefusal"
+  /v1/notify:
+    put:
+      operationId: putNotifySettings
+      summary: Set notification channel settings and write-only channel secrets.
+      description: >
+        Same route and shape as the storage node. A secret value is accepted here
+        once and stored in the node's credential store. The response reports only
+        whether a secret is set.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotifySettingsWrite"
+      responses:
+        "200":
+          description: Settings stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotifySettingsRead"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/logs:
+    get:
+      operationId: listLogs
+      summary: Recent log lines of the node's own unit, already redacted.
+      description: >
+        Lines come from the node's journal, newest first, at most 500 per page and
+        at most 24 hours back. Secrets, camera addresses and credentials are removed
+        before the line leaves the node. The hub never stores the lines. A cursor
+        from an earlier page continues the same query; an expired cursor, because
+        the journal rotated, returns 410.
+      parameters:
+        - name: since
+          in: query
+          required: false
+          description: Oldest line wanted. Defaults to one hour before now; earlier than 24 hours is refused.
+          schema:
+            $ref: "#/components/schemas/UtcTimestamp"
+        - name: level
+          in: query
+          required: false
+          description: Lowest severity returned.
+          schema:
+            enum: [debug, info, warning, error]
+            default: info
+        - name: camera
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Identifier"
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 512
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: One page of log lines.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "410":
+          $ref: "#/components/responses/Gone"
+  /v1/metrics:
+    get:
+      operationId: getMetrics
+      summary: Bounded snapshot of resource use, per-camera rates and queue depths.
+      description: >
+        A snapshot of now, not a history. The hub keeps a short history in memory
+        and is not a metrics store.
+      responses:
+        "200":
+          description: Metrics snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Metrics"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+components:
+  securitySchemes:
+    nodeCertificate:
+      type: mutualTLS
+      description: Client certificate from the internal CA, with the hub role and the expected instance.
+  responses:
+    BadRequest:
+      description: The request is malformed or outside a limit.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: No valid client certificate, or the role or instance does not match.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: The item does not exist or the caller has no access. Both cases look the same.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Gone:
+      description: The session ended or expired, or the cursor expired.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Identifier:
+      type: string
+      pattern: "^[a-z0-9][a-z0-9-]{0,31}$"
+    Uuid:
+      type: string
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    UtcTimestamp:
+      type: string
+      format: date-time
+      pattern: "Z$"
+    Error:
+      type: object
+      required: [code, message, request_id]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_]*$"
+          examples: [not_found, codec_unsupported, session_limit, stale_generation]
+        message:
+          type: string
+          maxLength: 500
+        request_id:
+          type: string
+          maxLength: 64
+    Health:
+      type: object
+      required: [role, instance_id, version, ready, cameras, spool, open_alerts]
+      additionalProperties: false
+      properties:
+        role:
+          const: vision
+        instance_id:
+          $ref: "#/components/schemas/Uuid"
+        version:
+          type: string
+          maxLength: 40
+        ready:
+          type: boolean
+        cameras:
+          type: array
+          items:
+            type: object
+            required: [camera_id, capture, recording, detection, last_frame_utc]
+            additionalProperties: false
+            properties:
+              camera_id:
+                $ref: "#/components/schemas/Identifier"
+              capture:
+                description: >
+                  capturing: frames arrive; stalled: no frame for 20 seconds and a
+                  restart is pending; unreachable: the camera does not answer;
+                  stopped: capture is disabled.
+                enum: [capturing, stalled, unreachable, stopped]
+              recording:
+                description: >
+                  recording: segments are cut and kept by mode; caching: segments
+                  wait for a decision; spooling: storage is away and fallback
+                  recording writes to the spool; stopped: not recording.
+                enum: [recording, caching, spooling, stopped]
+              detection:
+                description: >
+                  running: inference runs inside the budget; off: disabled by
+                  configuration; unavailable: the runtime or model is missing, or
+                  throughput is below the floor; degraded: inference runs but the
+                  backlog is growing.
+                enum: [running, off, unavailable, degraded]
+              last_frame_utc:
+                oneOf:
+                  - $ref: "#/components/schemas/UtcTimestamp"
+                  - type: "null"
+              last_detection_utc:
+                description: Time of the last successful inference result. Absent when detection is off.
+                oneOf:
+                  - $ref: "#/components/schemas/UtcTimestamp"
+                  - type: "null"
+        detector:
+          type: object
+          description: Absent when detection is not configured.
+          required: [model_name, model_available]
+          additionalProperties: false
+          properties:
+            model_name:
+              type: string
+              maxLength: 64
+            model_available:
+              type: boolean
+            device:
+              enum: [gpu, cpu]
+        spool:
+          $ref: "#/components/schemas/SpoolState"
+        open_alerts:
+          type: integer
+          minimum: 0
+    SpoolState:
+      type: object
+      required: [used_bytes, max_bytes, storage_reachable, fallback_active]
+      additionalProperties: false
+      properties:
+        used_bytes:
+          type: integer
+          minimum: 0
+        max_bytes:
+          type: integer
+          minimum: 1
+        oldest_utc:
+          description: Time of the oldest spooled item, or null when the spool is empty.
+          oneOf:
+            - $ref: "#/components/schemas/UtcTimestamp"
+            - type: "null"
+        storage_reachable:
+          type: boolean
+        fallback_active:
+          type: boolean
+          description: True while the node records the 24/7 stream into the spool.
+    Camera:
+      type: object
+      required: [id, name, profile, capabilities]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Identifier"
+        name:
+          type: string
+          maxLength: 100
+        profile:
+          const: main
+        capabilities:
+          type: object
+          required: [ptz, zoom, presets]
+          additionalProperties: false
+          properties:
+            ptz:
+              type: boolean
+            zoom:
+              type: boolean
+            presets:
+              type: boolean
+    LiveSessionRequest:
+      type: object
+      required: [session_id, accept_video_codecs]
+      additionalProperties: false
+      properties:
+        session_id:
+          $ref: "#/components/schemas/Uuid"
+        accept_video_codecs:
+          type: array
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: string
+            pattern: "^[a-z0-9]{2,16}$"
+          description: Codecs the caller can pass on to a browser, in order of preference.
+        valid_for_seconds:
+          type: integer
+          minimum: 10
+          maximum: 600
+          default: 60
+          description: How long the session lasts without a renewal.
+    LiveSession:
+      type: object
+      required: [session_id, camera_id, container, video_codec, expires_utc, connect_path]
+      additionalProperties: false
+      properties:
+        session_id:
+          $ref: "#/components/schemas/Uuid"
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        container:
+          const: fmp4
+        video_codec:
+          type: string
+          pattern: "^[a-z0-9]{2,16}$"
+        audio_codec:
+          type: string
+          pattern: "^[a-z0-9]{2,16}$"
+        expires_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+        connect_path:
+          type: string
+          pattern: "^/v1/live-sessions/[0-9a-f-]{36}$"
+          description: Path of the WebSocket for this session.
+    PtzPreset:
+      type: object
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          description: The camera's own preset token.
+        name:
+          type: string
+          maxLength: 100
+    PtzCommand:
+      type: object
+      required: [command_id, lease_id, sequence, action]
+      additionalProperties: false
+      properties:
+        command_id:
+          $ref: "#/components/schemas/Uuid"
+        lease_id:
+          $ref: "#/components/schemas/Uuid"
+          description: Lease issued by the Hub's PTZ control route.
+        sequence:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Strictly increases for each command in the lease; delayed lower sequences are refused.
+        action:
+          enum: [move, stop, recall_preset]
+        pan:
+          type: number
+          minimum: -1
+          maximum: 1
+        tilt:
+          type: number
+          minimum: -1
+          maximum: 1
+        zoom:
+          type: number
+          minimum: -1
+          maximum: 1
+        duration_ms:
+          type: integer
+          minimum: 1
+          maximum: 5000
+          description: Required for move; the node stops the move at this time.
+        preset_id:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          description: Required for recall_preset; the camera's own preset token.
+      allOf:
+        - if:
+            properties:
+              action:
+                const: move
+          then:
+            required: [duration_ms]
+        - if:
+            properties:
+              action:
+                const: recall_preset
+          then:
+            required: [preset_id]
+    PtzResult:
+      type: object
+      required: [command_id, outcome]
+      additionalProperties: false
+      properties:
+        command_id:
+          $ref: "#/components/schemas/Uuid"
+        outcome:
+          enum: [accepted, duplicate]
+    SettingsRead:
+      type: object
+      required: [generation, values, sources]
+      additionalProperties: false
+      properties:
+        generation:
+          type: integer
+          minimum: 1
+          description: Grows with every applied change. A change must name the generation it was based on.
+        values:
+          type: object
+          description: Effective managed settings in the shape of the settings schema. Credentials appear as file names only.
+        sources:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            required: [path, file, locked]
+            additionalProperties: false
+            properties:
+              path:
+                type: string
+                maxLength: 255
+                description: JSON Pointer (RFC 6901) of the value in values.
+              file:
+                type: string
+                pattern: "^[A-Za-z0-9._-]{1,100}$"
+                description: Name of the configuration file that set the value, without a directory.
+              locked:
+                type: boolean
+                description: True when a pinned drop-in sets the value and the managed file cannot override it.
+    SettingsChange:
+      type: object
+      required: [base_generation, changes]
+      additionalProperties: false
+      properties:
+        base_generation:
+          type: integer
+          minimum: 1
+        changes:
+          type: object
+          description: JSON Merge Patch of the settings tree.
+    SettingsResult:
+      type: object
+      required: [generation, applied, restart_required]
+      additionalProperties: false
+      properties:
+        generation:
+          type: integer
+          minimum: 1
+          description: The generation after the change. Equal to base_generation for a dry run.
+        applied:
+          type: boolean
+          description: False for a dry run.
+        restart_required:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 255
+          description: JSON Pointers of changed values that take effect only after a restart.
+        diff:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            required: [path, change]
+            additionalProperties: false
+            properties:
+              path:
+                type: string
+                maxLength: 255
+              change:
+                enum: [added, changed, removed]
+              before:
+                description: Previous value. Never a secret.
+              after:
+                description: New value. Never a secret.
+    SettingsRefusal:
+      type: object
+      required: [code, message, request_id, violations]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_]*$"
+          examples: [invalid_settings, locked_value]
+        message:
+          type: string
+          maxLength: 500
+        request_id:
+          type: string
+          maxLength: 64
+        violations:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            required: [path, message]
+            additionalProperties: false
+            properties:
+              path:
+                type: string
+                maxLength: 255
+              message:
+                type: string
+                maxLength: 500
+              locked_by:
+                type: string
+                pattern: "^[A-Za-z0-9._-]{1,100}$"
+                description: Drop-in file that pins the value, when the violation is a locked value.
+    LogPage:
+      type: object
+      required: [entries, next_cursor]
+      additionalProperties: false
+      properties:
+        entries:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [time_utc, level, component, message]
+            additionalProperties: false
+            properties:
+              time_utc:
+                $ref: "#/components/schemas/UtcTimestamp"
+              level:
+                enum: [debug, info, warning, error]
+              component:
+                type: string
+                maxLength: 64
+              camera_id:
+                $ref: "#/components/schemas/Identifier"
+              message:
+                type: string
+                maxLength: 1000
+        next_cursor:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: "null"
+    Metrics:
+      type: object
+      required: [time_utc, resources, cameras, spool, outbox]
+      additionalProperties: false
+      properties:
+        time_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+        resources:
+          type: object
+          required: [cpu_percent, memory_bytes]
+          additionalProperties: false
+          properties:
+            cpu_percent:
+              type: number
+              minimum: 0
+            memory_bytes:
+              type: integer
+              minimum: 0
+            gpu_percent:
+              type: number
+              minimum: 0
+              maximum: 100
+        cameras:
+          type: array
+          items:
+            type: object
+            required: [camera_id, frame_rate, dropped_frames, queue_depth, capture_restarts]
+            additionalProperties: false
+            properties:
+              camera_id:
+                $ref: "#/components/schemas/Identifier"
+              frame_rate:
+                type: number
+                minimum: 0
+                description: Sampled frames per second reaching the reader over the last minute.
+              dropped_frames:
+                type: integer
+                minimum: 0
+                description: Frames dropped from the bounded queue since the node started.
+              queue_depth:
+                type: integer
+                minimum: 0
+              capture_restarts:
+                type: integer
+                minimum: 0
+                description: Capture restarts since the node started.
+              inference_backlog:
+                type: integer
+                minimum: 0
+                description: Tiles waiting for the inference worker. Absent when detection is off.
+              last_detection_age_seconds:
+                type: number
+                minimum: 0
+                description: Age of the last successful inference result. Absent when detection is off.
+        spool:
+          $ref: "#/components/schemas/SpoolState"
+        outbox:
+          type: object
+          required: [events_pending, used_bytes, dropped]
+          additionalProperties: false
+          properties:
+            events_pending:
+              type: integer
+              minimum: 0
+            used_bytes:
+              type: integer
+              minimum: 0
+            dropped:
+              type: integer
+              minimum: 0
+              description: Items dropped because the outbox or spool bound was reached, since the node started.
+    NotifySettingsWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        ntfy:
+          type: object
+          required: [server, topic]
+          additionalProperties: false
+          properties:
+            server:
+              type: string
+              pattern: "^https://[^\\s]+$"
+              maxLength: 255
+            topic:
+              type: string
+              minLength: 1
+              maxLength: 100
+            token:
+              type: string
+              writeOnly: true
+              minLength: 1
+              maxLength: 512
+              description: Written once to the credential store. Never returned.
+    NotifySettingsRead:
+      type: object
+      additionalProperties: false
+      properties:
+        ntfy:
+          type: object
+          required: [server, topic, token_set]
+          additionalProperties: false
+          properties:
+            server:
+              type: string
+            topic:
+              type: string
+            token_set:
+              type: boolean

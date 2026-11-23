@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:picket:contracts:storage:camera-discovery:1",
+  "title": "Camera port discovery result (storage node, contract 0.9.0)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "address",
+    "onvif_port",
+    "ports"
+  ],
+  "properties": {
+    "address": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[A-Za-z0-9.\\-\\[\\]:]{1,253}$"
+    },
+    "onvif_port": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ports": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/CameraDiscoveryPort"
+      }
+    }
+  },
+  "$defs": {
+    "CameraDiscoveryPort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "port",
+        "protocol",
+        "function",
+        "detail"
+      ],
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "rtsp",
+            "onvif",
+            "http",
+            "https",
+            "unknown"
+          ]
+        },
+        "function": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 120
+        }
+      }
+    }
+  }
+}
