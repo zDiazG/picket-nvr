@@ -196,7 +196,7 @@ does not stop the others.
 
 `restreamer.py` writes `<state-dir>/restreamer.yaml` with mode 0600. It writes the file
 again at each start and removes it on stop. The configuration listens for RTSP on
-`127.0.0.1` only, at `restream.port`. WebRTC and SRTP are off. The control API listens
+`127.0.0.1` only, at `restream.port`. WebRTC and SRTP are off. The RTSP listener has no authentication in this configuration: any account on the storage host that can connect to the loopback port can read the streams. The trust boundary is the host's local accounts. Enabling RTSP authentication needs the configuration keys of the pinned restreamer version and is tracked as follow-up work. The control API listens
 on a Unix socket, `<state-dir>/restreamer-api/api.sock`, in a directory that only the
 service user can enter (mode 0700). The API listens on no TCP port.
 
@@ -526,5 +526,5 @@ required.
 ## License
 
 The code and this README are licensed under AGPL-3.0-or-later. See [LICENSE](LICENSE).
-`provenance/imports.toml` lists the files copied or adapted from another project. Their
+`provenance/storage-imports.toml` lists the files copied or adapted from another project. Their
 license is also AGPL-3.0-or-later.

@@ -339,6 +339,10 @@ class Service:
         """One tick: retention, quarantine bound, alerts, status file. Safe to call from tests."""
         assert self.index is not None, "prepare() first"
         now = now or datetime.now(timezone.utc)
+        try:
+            root_checks.verify(self.root, self.config.instance_id)
+        except Exception as exc:  # the media root no longer matches its marker; touch nothing
+            return {"media_root": "refused", "reason": str(exc)}
         policy = retention.Policy(self.config.max_age_days, self.config.max_bytes_per_camera,
                                   self.config.reserve_bytes, clips_max_age_days=self.config.clips_max_age_days,
                                   clips_max_bytes=self.config.clips_max_bytes)

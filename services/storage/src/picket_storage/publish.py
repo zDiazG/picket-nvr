@@ -36,7 +36,8 @@ def utc_text(moment: datetime) -> str:
 
 def quarantine(root: Path, path: Path, reason: str) -> Path:
     """Move an item that failed verification into .quarantine with a reason file.
-    Nothing is deleted: the evidence stays for an operator."""
+    Nothing is deleted here. The quarantine bound in quarantined.py removes the oldest evidence
+    above its limit; an operator can always read the reason file beside the item."""
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     target_dir = root / ".quarantine"
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -51,6 +52,10 @@ def relative_path_for(kind: str, camera_id: str, start_utc: datetime, media_id: 
     """Where an item is published: the file name is the continuous segment ID or the clip ID."""
     folder = "clips" if kind == "clip" else "continuous"
     return f"{folder}/{camera_id}/{start_utc:%Y/%m/%d}/{media_id}.mp4"
+
+
+class MediaConflict(RuntimeError):
+    """A recording with this identifier is already published. Nothing is overwritten."""
 
 
 def publish_segment(
@@ -120,13 +125,21 @@ def publish_segment(
     final_media = root / relative
     final_json = final_media.with_suffix(".json")
     media.make_writable_directory(final_media.parent)
+    if final_media.exists() or final_json.exists():
+        quarantine(root, staged, "not published: identifier already in use")
+        raise MediaConflict("a recording with this identifier already exists")
 
     fd = os.open(staged, os.O_RDONLY)
     try:
         os.fsync(fd)
     finally:
         os.close(fd)
-    os.replace(staged, final_media)
+    try:
+        os.link(staged, final_media)  # no overwrite: fails if the name appeared after the check
+    except FileExistsError:
+        quarantine(root, staged, "not published: identifier already in use")
+        raise MediaConflict("a recording with this identifier already exists") from None
+    staged.unlink()
     os.chmod(final_media, 0o640)  # group may read (Nextcloud reader group); never write
     media.fsync_dir(final_media.parent)
     failpoint("after_media_rename", failpoint_at)
@@ -169,7 +182,11 @@ def publish_segment(
         os.fsync(stream.fileno())
     failpoint("after_sidecar_tmp", failpoint_at)
     os.chmod(temporary, 0o640)
-    os.replace(temporary, final_json)
+    try:
+        os.link(temporary, final_json)
+    except FileExistsError:
+        raise MediaConflict("a sidecar with this identifier already exists") from None
+    temporary.unlink()
     media.fsync_dir(final_json.parent)
     failpoint("after_sidecar_rename", failpoint_at)
     return sidecar

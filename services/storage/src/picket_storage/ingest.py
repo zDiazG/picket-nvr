@@ -36,7 +36,7 @@ from pathlib import Path
 from . import media, retention
 from .ids import valid_uuid
 from .node_routes import NodeContext, camera_of, timestamp
-from .publish import publish_segment, relative_path_for
+from .publish import MediaConflict, publish_segment, relative_path_for
 from .server import ApiError, Request, Response, Router
 from .timeutil import format_utc
 
@@ -194,6 +194,8 @@ def _ingest(request: Request, kind: str) -> Response:
                 options.update(segment_id=media_id, origin="fallback", profile=declared["profile"],
                                expected_init_bytes=declared["init_bytes"])
             sidecar = publish_segment(**options)
+        except MediaConflict as exc:
+            raise ApiError(409, "media_exists", "a recording with this identifier already exists") from exc
         except media.MediaError as exc:
             raise ApiError(400, "invalid_media", "the media could not be verified and was quarantined") from exc
         context.index.add_sidecar(sidecar)

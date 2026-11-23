@@ -715,7 +715,7 @@ def test_camera(request: Request) -> Response:
                 url = service.camera_source(target.camera)
                 code, out, err = runner(commands.ffprobe_args(seconds, url), None, seconds + 20)
                 if code != 0:
-                    raise commands.CommandError(commands.stream_reason(err.decode("utf-8", "replace")))
+                    raise commands.CommandError(commands.stream_reason(err.decode("utf-8", "replace"), target.secrets()))
                 return Response(200, _test_view(commands.summarize(out, seconds), "restreamer", began))
         client_factory = context.extra.get("onvif_client_factory") or commands.make_client
         result = run_direct(target, service, seconds, token, wants, runner, client_factory)

@@ -444,7 +444,12 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, media_root
                 try:
                     _extract(archive, members[arc], temp_media, entries[arc], 0o640)
                     _extract(archive, members[sidecar_arc], temp_sidecar, entries[sidecar_arc], 0o640)
-                    if not _link_new(temp_media, target) or not _link_new(temp_sidecar, sidecar_target):
+                    # Sidecar first: a clip is never left without its sidecar.
+                    if not _link_new(temp_sidecar, sidecar_target):
+                        counts["clips_skipped_existing"] += 1
+                        continue
+                    if not _link_new(temp_media, target):
+                        sidecar_target.unlink(missing_ok=True)
                         counts["clips_skipped_existing"] += 1
                         continue
                 finally:

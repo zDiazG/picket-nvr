@@ -21,7 +21,7 @@ created on the host with the command line (see ``main``).
   commands). Each account has a camera list, or all cameras, and may carry allowed source
   networks.
 
-The code starts from the camera utility's account module (see ``provenance/imports.toml``):
+The code starts from the camera utility's account module (see ``provenance/storage-imports.toml``):
 the database permission check, the constant-time dummy hash, the network normalization and
 the digest-keyed session table. The roles, throttling, timeouts, audit and command line are
 written for this node.
