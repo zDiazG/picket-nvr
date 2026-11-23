@@ -1,0 +1,81 @@
+# Security
+
+This page lists the trust boundaries in the code as it is, and what each one does and does
+not protect. Details and limits are in the component READMEs.
+
+## Browser to hub: sessions and CSRF
+
+- The hub listens on plain HTTP and expects a TLS-terminating proxy in front of it.
+- The session cookie is `__Host-picket-session`, `Secure`, `HttpOnly` and `SameSite=Strict`.
+  `session.secure_cookie = false` drops `Secure` and renames it `picket_session`; that is
+  for lab use without TLS.
+- The database stores only a hash of each session token. Sign-out deletes the session on the
+  server.
+- Each session has its own CSRF token. A request that changes state needs that token in
+  `X-CSRF-Token` and an `Origin` equal to `public_origin` or one of `extra_origins`.
+- Failed sign-ins are limited in 15-minute windows per user name and address, per address,
+  and per user name. The client address is the TCP peer, or the last `X-Forwarded-For` entry
+  when the peer is loopback or `trust_forwarded_for` is set. Set that option only when
+  nothing but the proxy can reach the hub's port.
+- Passwords are stored as Argon2id hashes. Account changes need a recent sign-in, and every
+  change is in the audit log.
+- Every response carries a content security policy with `script-src 'self'`.
+
+## Node mTLS
+
+Every call between hub and storage node uses mutual TLS with certificates from the internal
+CA. The hub accepts a storage node only when its certificate carries the exact URI
+`urn:picket:node:storage:<node_id>`. The storage node accepts a client only when its
+certificate chains to `listen.client_ca`, and then allows each route to named roles only.
+See [architecture.md](architecture.md#mtls-identities).
+
+The CA key stays on the admin machine with mode 0600, and `pki sign` refuses to run on a
+node. A node's key is generated on the node and is never printed. `pki revoke` adds a
+certificate to a deny list.
+
+## Emergency access on the storage node
+
+The storage node serves break-glass pages under `/emergency` so footage stays reachable
+while the hub is down. Browsers need no client certificate there. State-changing requests
+need a session cookie (`__Host-picket-emergency`, `Secure`, `HttpOnly`,
+`SameSite=Strict`), a matching `Origin` and the session's CSRF token.
+
+The hub sends the node a signed snapshot of active accounts at start and every five minutes.
+The signature is HMAC-SHA-256 with the systemd credential `hub-identity-hmac`, shared by hub
+and node. The node accepts a snapshot for at most 24 hours, then refuses federated sign-ins
+until a fresh one arrives.
+
+The snapshot holds no plaintext passwords, e-mail addresses, display names or hub sessions.
+It does hold a salted scrypt verifier for each account. Anyone who reads the hub database or
+the node's state directory can therefore guess those passwords offline. The password rules
+(at least 12 characters, a common-password list) limit the exposure. This is the price of
+emergency sign-in without the hub.
+
+## Loopback RTSP without authentication
+
+go2rtc on the storage node serves RTSP on `127.0.0.1` only, and without authentication. Any
+local account on the storage host that can connect to the loopback port can read every
+camera stream. The trust boundary is the set of local accounts on that host. Its control API
+is a Unix socket in a directory only the service user can enter, and it opens no TCP port.
+WebRTC and SRTP are off.
+
+Camera logins never appear in recorder arguments. They live in credential files of mode 0600
+and reach go2rtc only through its configuration file, also mode 0600.
+
+## The root helper
+
+`deploy/picket-root-helper` performs every privileged step of the deploy tool. Its rules:
+
+- It accepts one verb from a fixed table, with positional arguments it validates before it
+  changes anything. It never takes a shell command.
+- Every path must resolve under `/etc/picket`, `/opt/picket`, `/var/lib/picket` or a media
+  root registered in `/etc/picket/root-helper.toml`, with no symlink that leads out.
+- Content to install is read once from a staged file owned by root or the sudo caller.
+- Accounts it creates are always named `picket-<name>`.
+- Package files and the go2rtc binary are installed only when their SHA-256 matches the
+  helper's own table, after the deploy tool has checked the same digest.
+- It runs with `python3 -I` and the standard library only.
+- Exit status is 0 when done, 2 when refused and 1 on failure.
+
+Unattended runs need one sudoers rule: the deploying user may run the helper as root without
+a password, and nothing else (`picket-deploy bootstrap --print-sudoers`).

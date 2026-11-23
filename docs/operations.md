@@ -1,0 +1,110 @@
+# Operations
+
+This page covers a storage node installed with the deploy tool, a hub installed by hand,
+and upgrades and rollback of the storage node. Configuration keys are described in each
+component's README.
+
+## Installing a storage node
+
+The deploy tool is `deploy/picket-deploy`. It reads a host descriptor, by default
+`/etc/picket/host.toml`. `deploy/examples/storage-host.toml` is an example. Keep the real
+descriptor outside the repository. The only role the tool supports is `storage`.
+
+Validated hosts: Debian 12 and 13, Ubuntu 24.04 and Arch, with systemd 252 or newer and
+Python 3.11 or newer. Preflight warns on other distributions. The pinned go2rtc binary
+exists for `linux/amd64` only, so the tool refuses an arm64 host.
+
+The usual order, run as the deploying user:
+
+1. `picket-deploy preflight` runs read-only checks and prints one line per check.
+2. `picket-deploy bootstrap` installs what the role needs: packages, and the go2rtc binary
+   pinned in `manifest/artifacts.toml`, verified against its SHA-256. A failed run resumes
+   where it stopped. `--print-sudoers` prints the one sudoers rule that unattended runs need.
+3. `picket-deploy pki request --role storage ...` on the node creates its key and a signing
+   request. `pki sign` on the admin machine signs it. `pki install` on the node verifies the
+   result and installs key, certificate and CA certificate. `pki init` creates the CA once.
+4. Put the camera logins and the TLS key credential under `/etc/picket/credentials/`, with
+   the names the descriptor lists. A camera credential file holds one line,
+   `user:password`.
+5. `picket-deploy plan` prints what `apply` would change. `apply --start` makes the change:
+   system user and group, the media root registered with the root helper, the release
+   installed under `/opt/picket/storage/<version>` with `current` pointing at it, the
+   configuration skeleton (only when missing), the systemd unit `picket-storage.service`,
+   and the media marker. `--print-root-commands` prints the privileged steps as a script and
+   changes nothing.
+6. `picket-deploy status` shows the installed version, the unit state, a summary of
+   `status.json` and certificates that expire within 30 days.
+
+Every privileged step goes through `deploy/picket-root-helper`. See
+[security.md](security.md#the-root-helper).
+
+## Installing a hub
+
+The deploy tool has no hub role. The steps are in [apps/hub/README.md](../apps/hub/README.md):
+create a virtual environment from `requirements.lock`, write `hub.toml` from
+`apps/hub/examples/hub.toml`, and run `python -m picket_hub --config hub.toml`.
+
+The hub needs:
+
+- a certificate with role `hub` from the same CA (`picket-deploy pki request --role hub`);
+- the storage node's `base_url` and `node_id`;
+- the systemd credential `hub-identity-hmac`, with the same key as the storage node's
+  credential of that name, for the emergency identity sync;
+- a TLS-terminating proxy in front of its plain HTTP listener, and `public_origin` set to the
+  exact origin the browser uses;
+- the web build (`npm run build` in `apps/web/`) at the path `web_dist` names.
+
+The first admin is created in the browser with the one-time token the hub writes to
+`<data_dir>/setup-token`, or on the host with `python -m picket_hub.admin create-user`.
+
+## The media root
+
+The storage node writes under one directory, `media.root` in its configuration and
+`host.media_root` in the descriptor. The descriptor refuses a path inside a system
+directory such as `/etc`, `/var` or `/opt`, and a path that overlaps the install paths. The
+first `apply` writes the marker only into an empty directory (`lost+found` is ignored).
+
+The media root can be a bind mount of a subdirectory of an existing disk. This gives the
+product its own path without moving data that is already on the disk. `findmnt` reports the
+UUID of the underlying filesystem for a bind mount, so `filesystem_uuid` is the UUID of
+that disk. The reserve (`reserve_bytes`) is measured against free space on the whole
+filesystem, so other data on the same disk counts against it.
+
+## One recorder per camera
+
+Run one recorder for each camera at a time. Do not run a second storage node, or another
+recording program, against the same camera while a storage node records it. Most cameras
+allow few concurrent sessions, and two recorders would write two archives of the same
+period. The storage node does not detect another recorder; this rule is up to the operator.
+When moving a camera from another recorder, stop that recorder first, then start the
+storage node, and measure the gap from the segment times.
+
+Inside one node, recorders, the live relay and manual capture read the loopback restreamer,
+which holds the camera session. `cameras test --direct` opens a camera session of its own
+and counts it against the camera's budget in `<state-dir>/camera-sessions.json`.
+
+## Upgrade and rollback between storage releases
+
+Set `release_version` (and `release_source`) in the descriptor to the new release, then run
+`picket-deploy upgrade`. The steps: checks, stop the unit, back up and verify, install the
+new release directory, run the component's migration, switch `current`, start, and wait for
+a healthy unit (`--health-timeout`, 30 seconds by default). A failure after the backup
+restores it when the migration had started, switches `current` back and restarts the
+previous release. The new release directory stays installed.
+
+`picket-deploy rollback --yes` restores the backup taken before the last upgrade and
+switches back to the previous release. It refuses without `--yes`, when no pre-upgrade
+backup is recorded, when the backup belongs to another upgrade, or when the previous release
+directory is gone. State written since the upgrade is discarded.
+
+Both commands take the deploy lock and append to the deploy history in the deploy state
+directory.
+
+## Backup and restore
+
+`picket-deploy backup` runs the storage component's backup through the root helper. It
+refuses while the unit runs unless `--online` is given. `picket-deploy restore --archive
+PATH [--replace]` restores an archive that lies inside `/var/lib/picket`. The archive holds
+the state databases and the configuration, not the media. Credentials are not in the archive
+and have to be put back by hand. See
+[services/storage/README.md](../services/storage/README.md#backup-and-restore).
