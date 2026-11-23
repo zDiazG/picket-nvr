@@ -1,0 +1,8 @@
+#!/bin/sh
+# Component check: the interface definitions and their tests.
+set -eu
+cd "$(dirname "$0")/.."
+python3 -m venv .venv
+.venv/bin/pip install --quiet --requirement requirements-check.txt
+.venv/bin/python3 -W error::ResourceWarning tools/check_contracts.py
+.venv/bin/python3 -W error::ResourceWarning -m unittest discover -s tests -v
