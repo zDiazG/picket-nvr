@@ -1,0 +1,7 @@
+#!/bin/sh
+# Component check: the install tool and its tests. Container matrix scripts are linted here;
+# the matrix itself needs a container engine and runs outside this check.
+set -eu
+cd "$(dirname "$0")/.."
+PYTHONPATH=. python3 -W error::ResourceWarning -m unittest discover -s tests -v
+shellcheck --severity=warning tests/containers/run-matrix.sh
