@@ -342,7 +342,7 @@ def account_routes(api: APIRouter, *, hub_ref, config, ApiError, check_origin, c
         return user
 
     @api.post("/users/{user_id}/reject", status_code=204)
-    def reject_user(user_id: str, request: Request, admin: Admin):
+    def reject_user(user_id: str, request: Request, admin: RecentAdmin):
         check_user_id(user_id)
         try:
             accounts().reject(user_id)
@@ -362,7 +362,7 @@ def account_routes(api: APIRouter, *, hub_ref, config, ApiError, check_origin, c
         return Response(status_code=204)
 
     @api.delete("/users/{user_id}/sessions", status_code=204)
-    def revoke_sessions(user_id: str, request: Request, admin: Admin):
+    def revoke_sessions(user_id: str, request: Request, admin: RecentAdmin):
         check_user_id(user_id)
         try:
             accounts().revoke_sessions(user_id)
@@ -427,7 +427,7 @@ def account_routes(api: APIRouter, *, hub_ref, config, ApiError, check_origin, c
         return {"registration": accounts().registration()}
 
     @api.put("/settings/registration")
-    def put_registration(body: Registration, request: Request, admin: Admin):
+    def put_registration(body: Registration, request: Request, admin: RecentAdmin):
         accounts().set_registration(body.registration)
         audit(request, "settings.registration", actor=admin.user, target=("setting", "registration"))
         return {"registration": body.registration}

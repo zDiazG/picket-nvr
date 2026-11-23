@@ -42,7 +42,7 @@ The `create-user` line is optional; without it the first admin is made in the br
 setup token (see First run and accounts).
 
 The hub listens on plain HTTP and expects a TLS-terminating proxy in front of it. The session
-cookie is `__Host-picket-session` (Secure), so browsers use it only over HTTPS; `public_origin` must
+cookie is `__Host-picket-session` (Secure) when `session.secure_cookie` is true, the default, so browsers use it only over HTTPS; `public_origin` must
 be the exact origin the browser shows, port included.
 
 To publish it on the tailnet, run this on the hub host with the port from `[listen]`:
@@ -83,7 +83,7 @@ change at next sign-in. `set-password` on the command line does not.
 The Hub is the account authority for the storage node's emergency page. It keeps the Argon2 login
 hash and a separate salted scrypt verifier, then sends the active users who do not have to change
 their password, with their role and camera actions, in a signed snapshot at startup and every five
-minutes. Snapshots omit plaintext passwords, e-mail, display names and Hub sessions. Storage accepts
+minutes. Snapshots omit plaintext passwords, e-mail, display names and Hub sessions. They do include each active account's scrypt verifier, so a compromise of the hub or of the storage node allows offline guessing of those passwords. The minimum length and the common-password check limit the exposure. This trade-off keeps emergency access working without the hub. Storage accepts
 a snapshot for at most 24 hours, then refuses federated sign-ins until it receives a fresh one. Each
 origin issues its own session cookie. An existing account receives its emergency verifier after its
 next successful Hub sign-in; until then, that account is omitted from the storage snapshot because
@@ -266,7 +266,7 @@ never reaches another node.
 
 Differences from the contract 0.9.0, for the owners of the contract:
 
-- The cookie is named `__Host-picket-session`.
+- The cookie is named `__Host-picket-session` when `session.secure_cookie` is true (the default); without it, `picket_session`.
 - Live sessions are not a WebSocket. The hub serves the low-latency stream at `connect_path` followed by
   `/live.mp4`, and HLS at `playlist_path`. `/live` responses carry both paths.
 - The JSON playlist is not paged and carries `gaps`. `allow_cached` on coverage is accepted and ignored.

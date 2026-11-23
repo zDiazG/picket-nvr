@@ -123,6 +123,14 @@ class TestRequest(ProbeRequest):
     profile: Profile | None = None
 
 
+URL_CREDENTIALS = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
+
+
+def redact(text: str) -> str:
+    """Remove user:password@ from URLs in text that may reach a browser."""
+    return URL_CREDENTIALS.sub(r"\1***@", text)
+
+
 def node_target(body: ProbeRequest) -> dict:
     target: dict = {}
     if body.camera_id is not None:
@@ -197,7 +205,7 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
             status = exc.status if exc.status in (400, 404, 409, 422) else 422
             if status == 404:
                 raise ApiError(404, "not_found", "no such camera")
-            raise ApiError(status, code, (exc.message or "the storage node refused the request")[:500])
+            raise ApiError(status, code, redact(exc.message or "the storage node refused the request")[:500])
         raise ApiError(503, "node_unreachable", "the storage node cannot be reached")
 
     def remember(camera_id: str, name: str, group_id, profile: str | None) -> None:

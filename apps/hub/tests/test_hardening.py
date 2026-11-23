@@ -58,14 +58,14 @@ def test_clients_behind_a_loopback_proxy_are_throttled_apart(tmp_path, pki):
         assert browser.setup(config).status_code == 201
         for n in range(5):
             wrong = browser.post(f"{API}/session", json={"user_name": f"guess{n}", "password": "wrong"},
-                                 headers={"X-Forwarded-For": "100.64.0.9"})
+                                 headers={"X-Forwarded-For": "198.51.100.9"})
             assert wrong.status_code == 401
         locked = browser.post(f"{API}/session", json={"user_name": "guess9", "password": "wrong"},
-                              headers={"X-Forwarded-For": "100.64.0.9"})
+                              headers={"X-Forwarded-For": "198.51.100.9"})
         assert locked.status_code == 429
         assert browser.sign_in("owner").status_code == 200   # no header: the loopback key itself
         other = browser.post(f"{API}/session", json={"user_name": "owner", "password": "wrong"},
-                             headers={"X-Forwarded-For": "203.0.113.5, 100.64.0.7"})
+                             headers={"X-Forwarded-For": "203.0.113.5, 198.51.100.7"})
         assert other.status_code == 401   # judged by the last hop, which the proxy wrote
 
 
@@ -76,9 +76,9 @@ def test_a_direct_client_cannot_name_its_own_address(tmp_path, pki):
         browser = Browser(client)
         for n in range(5):
             browser.post(f"{API}/session", json={"user_name": f"guess{n}", "password": "wrong"},
-                         headers={"X-Forwarded-For": f"100.64.0.{n}"})
+                         headers={"X-Forwarded-For": f"198.51.100.{n}"})
         locked = browser.post(f"{API}/session", json={"user_name": "guess9", "password": "wrong"},
-                              headers={"X-Forwarded-For": "100.64.0.99"})
+                              headers={"X-Forwarded-For": "198.51.100.99"})
         assert locked.status_code == 429
 
 
