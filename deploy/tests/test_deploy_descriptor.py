@@ -9,7 +9,7 @@ from pathlib import Path
 import deploy_fakes as fakes
 from watchpost_deploy.descriptor import DescriptorError, load, parse
 
-EXAMPLE = fakes.ROOT / "deploy" / "examples" / "storage-host.toml"
+EXAMPLE = fakes.ROOT / "examples" / "storage-host.toml"
 
 
 def descriptor_with(**edits: str) -> str:
