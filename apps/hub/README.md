@@ -1,0 +1,315 @@
+# watchpost-hub
+
+The Watchpost NVR hub. It serves the web interface and the browser API under
+`/api/v1`, owns accounts and sessions, turns the camera's live stream from the storage node into
+a low-latency MP4 stream and HLS, and plays the 24/7 recording kept by the storage node.
+
+Part of [Watchpost NVR](https://github.com/zDiazG/watchpost-nvr). Architecture, roadmap and
+decisions live in that repository. The API is `openapi/hub.openapi.yaml` in
+`watchpost-contracts`.
+
+## Status
+
+First usable build, a subset of the API (contract 0.9.0). Implemented: first-run setup with a
+one-time token, sign-up with admin approval, sign-in and sign-out, password change,
+reauthentication, user and grant administration, the audit log, the registration setting,
+cameras and camera management (add, edit, delete, 24/7 profile, login, probe, port discovery, stream test), live
+view (low-latency MP4 and HLS), PTZ and presets, manual capture and clip listing, coverage,
+archive playlist, media relay, still image, the node list and node health, the system overview,
+the instance appearance, per-user preferences, `/health`, `/about`.
+Every other operation of the contract answers `501` with the standard error body.
+
+Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`POST`, `PATCH` and
+`DELETE /nodes`), events, exports, vision node, audio on the HLS fallback, WebSocket live transport,
+sending mail. The hub talks to one storage node.
+
+It runs on a staging host behind a tailnet HTTPS route, against a storage node that records
+one physical camera. The deploy tool has no hub role yet, so the steps below are manual.
+
+## Run
+
+Needs Python 3.11 or newer, FFmpeg (with `ffprobe`) and, for the tests, openssl.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install --require-hashes -r requirements.lock
+cp examples/hub.toml hub.toml          # then edit the paths, origin and cameras
+.venv/bin/python -m watchpost_hub.admin --config hub.toml create-user alice --role admin
+.venv/bin/python -m watchpost_hub --config hub.toml
+```
+
+The `create-user` line is optional; without it the first admin is made in the browser with the
+setup token (see First run and accounts).
+
+The hub listens on plain HTTP and expects a TLS-terminating proxy in front of it. The session
+cookie is `__Host-wp_session` (Secure), so browsers use it only over HTTPS; `public_origin` must
+be the exact origin the browser shows, port included.
+
+To publish it on the tailnet, run this on the hub host with the port from `[listen]`:
+
+```sh
+tailscale serve --bg --https=8443 http://127.0.0.1:18800
+tailscale serve status
+```
+
+Set `public_origin` to the address the status prints (for example
+`https://hub.example.ts.net:8443`) and restart the hub. `tailscale serve` needs root, or a user
+set as the Tailscale operator. The route is reachable from the tailnet only.
+
+### First run and accounts
+
+While no user exists, the hub writes a one-time token to `<data_dir>/setup-token` (mode 0600) and
+logs the path at start, never the token. Read it on the hub host and enter it on the setup page;
+`POST /api/v1/setup/admin` with the token creates the first admin and signs them in. After that,
+setup answers `409` and the file is deleted. A wrong token answers `403` and five wrong tokens in
+15 minutes from one address give `429`. `GET /api/v1/setup/state` tells the web interface, without
+a session, whether to show setup and whether to offer sign-up.
+
+`POST /api/v1/signup` creates a pending viewer with no grants. It answers `202` whether or not the
+name or e-mail address is taken. Every attempt counts: five per address per hour, then `429`. A
+password or name that breaks the rules answers `400`. Sign-up answers `403` until the first admin
+exists and while an admin has turned it off (`PUT /api/v1/settings/registration`). At most 200
+accounts wait for approval at once; more get the same `202` and are dropped. A pending account
+cannot sign in. An admin approves it with a role and camera grants, or rejects it, which deletes it.
+
+Names of new accounts from sign-up, first-admin setup and the admin API are 3 to 32 characters: a
+lowercase letter or digit, then lowercase letters, digits, dot, dash or underscore. The
+`create-user` command accepts up to 64 of the same characters. Names are unique without regard to
+case. Passwords are 12 to 256 characters. A password is refused if it is on a short list of common
+passwords, uses at most two different characters, or contains a user name of four or more
+characters. An account created by an admin, and a password reset through the API, force a password
+change at next sign-in. `set-password` on the command line does not.
+
+The Hub is the account authority for the storage node's emergency page. It keeps the Argon2 login
+hash and a separate salted scrypt verifier, then sends the active users who do not have to change
+their password, with their role and camera actions, in a signed snapshot at startup and every five
+minutes. Snapshots omit plaintext passwords, e-mail, display names and Hub sessions. Storage accepts
+a snapshot for at most 24 hours, then refuses federated sign-ins until it receives a fresh one. Each
+origin issues its own session cookie. An existing account receives its emergency verifier after its
+next successful Hub sign-in; until then, that account is omitted from the storage snapshot because
+the Hub cannot derive a scrypt hash from its Argon2 hash.
+
+The Hub service needs a systemd credential named `hub-identity-hmac`, containing the same random
+key as the storage service credential of that name. The key is 32 to 128 bytes. The file must be a
+regular file with no group or other permissions. Without it, the Hub remains available but cannot
+synchronize emergency identities. The sync is started or skipped at startup, so add the credential
+before the hub starts.
+
+User, grant and password changes need a sign-in or reauthentication in the last
+`session.recent_sign_in_seconds` (900 by default). The last active admin cannot be deleted, demoted
+or disabled. Disabling or demoting a user, and resetting their password, ends their sessions. Every
+change is in the audit log (`GET /api/v1/audit`); entries hold no password or token.
+
+Administration from the host (`python -m watchpost_hub.admin --config hub.toml ...`):
+
+| command | effect |
+| --- | --- |
+| `create-user NAME --role admin\|viewer [--email ADDRESS]` | new active account; the password comes from the terminal, stdin or `WATCHPOST_PASSWORD_FILE`. The break-glass path when no admin can sign in |
+| `set-password NAME` | new password; the user's sessions end |
+| `grant NAME CAMERA` | `view_live` and `view_archive` on one camera (admins see every camera); `ptz` is granted through the API |
+
+### Configuration
+
+`examples/hub.toml` shows the usual keys with their values. Keys it leaves out, with their
+defaults: `storage.timeout_seconds` (15), `live.start_timeout_seconds` (20), `live.ffmpeg` and
+`live.ffprobe` (`ffmpeg` and `ffprobe`), `session.recent_sign_in_seconds` (900) and
+`session.secure_cookie` (`true`; `false` is for plain-HTTP lab use only).
+
+The storage node is reached over mutual TLS with the
+hub certificate issued by the deploy tool (role `hub`). The hub trusts only the configured CA and
+requires the server certificate to carry exactly one node URI,
+`urn:watchpost:node:storage:<node_id>`; DNS names are not used for identity. The hub checks that
+name when the TLS handshake ends, before it sends the request, so a camera login in a request body
+never reaches another node.
+
+## How it works
+
+- **Accounts.** Argon2id hashes, sessions, settings and the audit log in SQLite under `data_dir`. A
+  database from an earlier build is upgraded in place at start. Only a hash of the session
+  token is stored, so a database copy cannot sign in. Sign-out deletes the session on the server.
+  Each session has its own random CSRF token, returned by sign-in and `GET /me`. Requests that change
+  state need that token in `X-CSRF-Token` and an `Origin` equal to `public_origin` (or `extra_origins`).
+  Failed sign-ins are counted in memory, in 15-minute windows, and give `429` with `Retry-After`:
+  five per (user name, source address) pair, five per source address whatever the name, and 50 per
+  user name from any address. A device that guesses wrong passwords for a known user locks out only
+  its own address; the 50-failure cap stops guessing spread over many addresses and also locks the
+  real user until the oldest failure ages out. The source address is the TCP peer. When the peer is
+  loopback, or `trust_forwarded_for` is true, it is the last entry of `X-Forwarded-For`, the one the
+  proxy wrote. Set `trust_forwarded_for` when the proxy runs on another host, and only if nothing
+  else can reach the hub's port, because a direct client could then name any address.
+- **Limits and file modes.** A request body over 256 KiB gets `413`. A request that sends its body
+  with `Transfer-Encoding` and no `Content-Length` gets `411`. The hub sets `data_dir` to mode 0700
+  and creates the database 0600, since the directory holds password hashes and live video.
+- **Nodes and system health.** The storage node in `[storage]` is the hub's only node. Every
+  `nodes.poll_seconds` (30 by default) the hub reads its `GET /v1/health` and keeps the last answer in
+  SQLite, with the time it was observed and the SHA-256 of the certificate the node presented. Three
+  polls in a row without a usable answer make the node `unreachable`; an answer with `ready: false`
+  is `not_ready`; a certificate from another CA or one that names another node is `refused`. A failed
+  poll never erases the snapshot: `GET /nodes/{id}/health` keeps returning it with its
+  `observed_utc` and `stale: true` once it is older than one minute, and an answer that lacks the
+  contract's fields or types is treated as a failed poll. `GET /health/overview` (admin) lists the
+  node with its free bytes against the reserve and its open alert count, and each camera with the
+  state taken from the same snapshot. In an outage those camera states are the last known ones, with
+  `node_reachable: false`, `stale: true`, `as_of_utc` of the last good poll and `offline_since_utc`.
+  `GET /cameras` takes the camera list from the configuration and the hub's own camera table. Each
+  camera's state comes from the node health snapshot, cached for 5 s. Its PTZ capabilities come from
+  the node's camera list, cached for 10 s.
+- **Appearance and preferences.** `GET /settings/appearance` (any signed-in user) returns the instance
+  default theme and scale, the accent, the lock and the custom palettes; before an admin saves anything
+  it is Graphite at 100 %, no accent, unlocked, no palettes. `PUT /settings/appearance` (admin, audited)
+  replaces it. The hub computes the WCAG 2.x contrast of every palette (text, muted, accent, danger and ok
+  against bg, surface and raised, and the accent label against the accent) and refuses the whole request
+  with `422` `contrast_too_low` and one violation per failing pair when any is below 4.5:1. A default theme
+  naming a missing palette is `422` `unknown_palette`. The accepted document is stored with the contrast
+  report and the check time. `GET` and `PUT /me/settings` keep a user's theme, scale and camera layout; null
+  means the instance default. While the instance is locked, a request that sets a theme or scale is `403`
+  `appearance_locked`, and the layout can still change. A user theme that names a palette an admin has since
+  removed reads as null. Groups do not exist yet, so a layout `group_id` is `422` `unknown_group`.
+- **Live.** `POST /cameras/{id}/live` creates a session (`201`; `200` when the session ID already
+  exists) and answers with `connect_path` and `playlist_path`, both under `/api/v1/live-sessions/{id}`.
+  A session is renewed while its viewer plays. It ends 30 s after the last renewal
+  (`live.session_ttl_seconds`), or at `DELETE /live-sessions/{id}`. A user holds at most 32 sessions;
+  more get `429`. Every request for a session checks the camera grant again. Two streams serve the
+  session:
+  - **Low-latency MP4.** `GET /live-sessions/{id}/live.mp4` is fragmented MP4: the initial segment,
+    then fragments. One reader per camera calls the storage node's `GET /v1/cameras/{id}/live` over
+    mutual TLS. It passes each fragment to every viewer as it arrives, so no segment is cut first. A
+    new viewer starts at the last keyframe the camera sent, so the picture appears at once. A viewer
+    that falls 256 fragments behind is dropped, and its player reconnects. The reader stops
+    `live.idle_stop_seconds` (60 by default) after the last viewer leaves. This stream always reads
+    the node: `restream_url` and `live.fallback_urls` do not apply to it. The bundled web interface
+    plays this stream with Media Source Extensions and uses HLS only where the browser cannot.
+    The node's live source carries the video as sent and the camera audio as AAC, and this path
+    passes both on unchanged.
+  - **HLS.** One FFmpeg per camera copies the video into HLS (fMP4, 2 s segments by default) in a
+    temporary directory under `data_dir`. Viewers share it. It is served as
+    `/api/v1/live-sessions/{id}/index.m3u8`, `init.mp4` and `segN.m4s`. Audio is dropped on this path
+    (`-an`); only the MP4 stream above carries sound. FFmpeg reads from (ADR-0029), chosen again at
+    every start: 1. the camera's `restream_url`, when the configuration sets one (same-host staging); 2.
+    the storage node's `GET /v1/cameras/{id}/live` over mutual TLS. The hub reads the response in Python,
+    which checks the node's URI identity, and pipes it to FFmpeg's stdin, so FFmpeg opens no connection
+    and the hub holds no camera credential; 3. when the node is unreachable or answers 5xx,
+    `live.fallback_urls.<camera>`, the RTSP restream of a vision node. Without a fallback the answer is
+    `503 camera_offline`. A node answer below 500 (for example an unknown camera) never triggers the
+    fallback. The stream stops `live.idle_stop_seconds` after the last session ended or went quiet.
+  - The hub never contacts a camera. `GET /cameras/{id}/still` takes one frame from the same source as
+    FFmpeg, so each still holds one relay slot on the node for a moment (the node allows
+    `restream.live_relays`, default 4). At most two stills are made at once, and a frame is reused for 5 s.
+- **Archive.** `GET /cameras/{id}/coverage` relays storage coverage for a window of at most 31 days.
+  `GET /cameras/{id}/playlist?from&to`
+  (at most 24 h) returns an HLS VOD playlist, or the contract's JSON object when the request says
+  `Accept: application/json`. Storage keeps independent fMP4 segments, each with its own initialization
+  part and timestamps starting at 0, so every entry has `EXT-X-DISCONTINUITY`, its own `EXT-X-MAP`
+  (`BYTERANGE init@0`), an `EXT-X-BYTERANGE` for the fragments and an `EXT-X-PROGRAM-DATE-TIME`.
+  Wall-clock time is per segment, so a gap in the footage never shortens the timeline. The JSON form adds
+  `gaps` (wall-clock holes between segments). `GET /media/{id}` relays storage with `Range`.
+  The hub keeps a table from media ID to camera, filled when it serves coverage, a playlist or a clip
+  listing, to check the grant; an ID it has never listed is `404`. A row that nobody has listed for
+  seven days is removed when a session opens.
+- **Segment times.** Storage coverage lists the media IDs of a recorded interval but no time per
+  segment, so the hub divides the interval by the segment count. That is exact for equal segments and
+  off by up to a few seconds at the end of a run. The media carries its own timestamps, so playback
+  is unaffected. Per-segment times in the coverage answer would remove the estimate.
+- **Camera management.** `POST /cameras`, `PATCH /cameras/{id}`, `PUT /cameras/{id}/credentials`,
+  `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role (all but
+  `PATCH` also a recent sign-in) and call the storage node's camera routes over mTLS (ADR-0028).
+  `POST /cameras/discover` takes `{"address"}`, a host or `host:port`, and returns the node's open ports
+  for that one host (the fixed list the node tries, no range scan; no login is sent). The hub passes a
+  bare host (no port) to the node unchanged, so the node refuses it with `port_required` on create and
+  PATCH; probe with a bare host finds the ONVIF port first and returns it in `discovery`. A login in the body is
+  forwarded once and never stored, logged, audited or returned; `use_login_of` names another camera
+  whose login the node reuses. The hub stores only ID, name, group, storage node and the reported 24/7
+  profile (`main` or `sub`) in its `cameras` table; the camera list is the configured cameras plus
+  these. `DELETE /cameras/{id}?keep_footage=true` (admin, recent sign-in, audited) removes the camera
+  on the storage node, which keeps its footage under retention, then drops the camera's row, grants and
+  live stream here. A node that does not answer gives `207` with `status: failed` and changes nothing.
+  `keep_footage=false` is `422 footage_removal_unsupported`. A camera in the hub's own `[[cameras]]`
+  is `409 camera_configured`; the node's `defined_by_main_file` and `defined_by_operator` pass through
+  as 409. The contract's "removing" state is not built: a failed removal is repeated by the admin.
+- **PTZ** (ADR-0030). `POST /cameras/{id}/ptz` (`move`, `stop`, `recall_preset`) and
+  `GET /cameras/{id}/presets` need the `ptz` grant (admins hold it): a camera the caller cannot see is
+  `404`, a visible one without the grant `403`. The hub holds no camera login and never contacts a
+  camera; it forwards the command to the storage node over mutual TLS, which probes the camera over
+  ONVIF and bounds every move. A vision node would come first, but the hub knows none yet. The node's
+  refusals keep their code: `409` `ptz_unsupported`, `zoom_unsupported`, `presets_unsupported`,
+  `ptz_busy`; `404` `preset_not_found`; `503` `ptz_unavailable` (the node cannot reach the camera) or
+  `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
+  camera list, cached for 10 seconds. After a failed refresh the last list is kept for 60 seconds, then
+  the capabilities read false. Commands are limited to 10
+  per second and 100 per minute per user and camera (`429`, `Retry-After`). `POST /cameras/{id}/ptz/control`
+  grants one browser session control of that camera for 30 seconds. Taking control sends a stop first.
+  The controller holds the camera for 15 seconds after its last command: another user of the same or a
+  lower rank gets `409` `ptz_control_held` with `Retry-After`, an admin takes a camera held by a viewer at
+  once, and the same user may take it from another tab. A node that does not answer a command within
+  20 seconds is `503` `node_unreachable`, so it cannot keep the camera's command queue waiting.
+  Commands carry a lease and increasing sequence; the hub and node reject commands from replaced leases
+  and delayed lower sequences. `ptz.move` is audited once per movement start: a move that arrives before
+  the previous one would have ended continues it and writes no row; `ptz.stop` and `ptz.preset` are audited each time.
+- **Manual capture** (ADR-0033, contracts 0.9.0 unreleased). `POST`, `GET` and `DELETE /cameras/{id}/capture`
+  start, read and stop the camera's manual recording for a user with the live grant. The hub sets the
+  deadline from `duration_seconds` (5 to 28800) and relays the session to the storage node, which owns it
+  and writes the parts (15 minutes each, main profile). A start while a session is active returns that
+  session with `200`. A start the node accepts returns `201`. The hub does not pass the node's status
+  through, so a repeated `request_id` that the node answers with `200` still gets `201`.
+  `GET /cameras/{id}/clips` lists the camera's clips and manual parts from the node. Each clip carries
+  `recorded_by`, an object with `kind` and, for `user`, `name`: `user` is the account that started a
+  manual recording (recorded from this version on; a manual part made earlier, whose starter is not known,
+  has `unknown`), `vision` is a motion or object clip, and `system` is any other clip. The live grant lists
+  the clips of the last 24 hours and plays each until 24 hours after it ends. The archive grant lists and
+  plays all of them, and an admin holds both. Listing a clip teaches the hub its camera, so
+  `GET /media/{clip_id}` plays the clips of the last listing (404 for one it has not listed, for a camera
+  the caller cannot see, or, with only the live grant, for one that ended more than 24 hours ago). Each
+  start and stop is audited.
+
+- **Web.** `web_dist` is served at `/` with a fallback to `index.html` for page routes. Every response
+  carries a strict content security policy (`script-src 'self'`; inline style attributes only).
+
+Differences from the contract 0.9.0, for the owners of the contract:
+
+- The cookie is named `__Host-wp_session`.
+- Live sessions are not a WebSocket. The hub serves the low-latency stream at `connect_path` followed by
+  `/live.mp4`, and HLS at `playlist_path`. `/live` responses carry both paths.
+- The JSON playlist is not paged and carries `gaps`. `allow_cached` on coverage is accepted and ignored.
+- The roles are `admin` and `viewer`, one per user; `operator` answers `422` `unsupported_role`.
+  Grants hold `view_live`, `view_archive` and `ptz` (`export` and `review` answer `422` `unsupported_action`) and name
+  a known camera (`422` `unknown_camera`).
+- The accent is checked at 3:1 against the page and card colors of the three built-in themes, not
+  4.5:1. No color can reach 4.5:1 on all six at once (it needs a luminance of at least 0.22 against the
+  dark card and at most 0.17 against the light one), so the contract rule would refuse every accent.
+  The label on the accent and every palette pair keep 4.5:1. The reported ratios can therefore be
+  below the 4.5 the schema allows for `accent.contrast`.
+- The contract uses `PUT` for `/settings/appearance` and `/me/settings`; the hub follows it.
+- A node the hub has never reached shows the all-zero instance ID and fingerprint, because the
+  contract requires both. Once seen, both are recorded as last observed and not pinned, so a renewed
+  certificate does not lock the node out. Identity stays the URI name in the certificate.
+- `GET /health/overview` is admin only, because the role `operator` does not exist yet. The hub raises
+  no alert of its own, so `open_alerts` is the count the node reports. The health snapshot has no
+  total disk size or retention figures because the node does not report them.
+- Adding a camera with `vision` set reports the vision node as `refused` `not_supported`, so the
+  answer is `207` `partial`.
+
+## Test
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install --require-hashes -r requirements-dev.lock
+.venv/bin/python -m pytest -q
+```
+
+The suite uses real HTTP through the ASGI app, real Argon2 and SQLite, FFmpeg against a synthetic RTSP
+camera, and a stub storage node over real mutual TLS (certificates from openssl). Tests skip when
+FFmpeg or openssl is missing, unless `WATCHPOST_REQUIRE_FFMPEG=1` or `WATCHPOST_REQUIRE_OPENSSL=1` is set
+(CI sets both).
+
+Dependencies are pinned with hashes. Regenerate after changing `pyproject.toml`:
+
+```sh
+pip-compile --generate-hashes --strip-extras -o requirements.lock pyproject.toml
+pip-compile --generate-hashes --extra dev -o requirements-dev.lock pyproject.toml
+```
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE).
+
+CI runs through Forgejo Actions on the designated private runner. GitHub is a replica.

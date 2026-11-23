@@ -1,0 +1,232 @@
+"""Instance appearance and per-user preferences (contract 0.6.0).
+
+The instance appearance is one JSON document in `settings`. The hub computes the WCAG 2.x contrast
+of every palette and of the accent when an admin saves it, refuses anything below 4.5:1 and stores
+the report with the document. A user's preferences are one row in `user_settings`.
+"""
+
+import json
+import time
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints
+
+from .auth import Session, utc
+from .db import Database
+
+MIN_RATIO = 4.5          # text and state colors against the page, card and raised colors of a palette
+# The accent is a fill and a line color, not body text (the label on it is checked at 4.5:1). The
+# contract asks for 4.5:1 against bg and surface of all three built-in themes at once, which no color
+# can meet: it would need a luminance of at least 0.22 against the dark card and at most 0.17 against
+# the light one. The hub enforces the 3:1 of WCAG 1.4.11 for non-text elements instead.
+ACCENT_MIN_RATIO = 3.0
+IDENTIFIER = r"^[a-z0-9][a-z0-9-]{0,31}$"
+BUILT_IN = ("graphite", "amoled", "light")
+
+# Page and card colors of the three built-in themes (ADR-0019). The accent is checked against these.
+THEME_BACKGROUNDS = {
+    "graphite": {"bg": "#0d1117", "surface": "#161b22"},
+    "amoled": {"bg": "#000000", "surface": "#0b0d10"},
+    "light": {"bg": "#ffffff", "surface": "#f6f8fa"},
+}
+# Text and state colors that must read on every background token of a palette, plus the label on the accent.
+FOREGROUNDS = ("text", "muted", "accent", "danger", "ok")
+BACKGROUNDS = ("bg", "surface", "raised")
+
+DEFAULT_APPEARANCE = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False,
+                      "palettes": []}
+DEFAULT_USER = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}}
+
+Identifier = Annotated[str, StringConstraints(pattern=IDENTIFIER)]
+HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$")]
+ThemeRef = Annotated[str, StringConstraints(pattern=r"^(graphite|amoled|light|palette:[a-z0-9][a-z0-9-]{0,31})$")]
+Scale = Annotated[StrictInt, Field(ge=85, le=130, multiple_of=5)]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Tokens(Strict):
+    bg: HexColor
+    surface: HexColor
+    raised: HexColor
+    border: HexColor
+    text: HexColor
+    muted: HexColor
+    accent: HexColor
+    accent_text: HexColor
+    danger: HexColor
+    ok: HexColor
+
+
+class PaletteIn(Strict):
+    id: Identifier
+    name: Annotated[str, Field(min_length=1, max_length=60)]
+    base: Literal["graphite", "amoled", "light"]
+    tokens: Tokens
+
+
+class AccentIn(Strict):
+    color: HexColor
+
+
+class AppearanceIn(Strict):
+    default_theme: ThemeRef
+    default_scale: Scale
+    accent: AccentIn | None
+    locked: StrictBool
+    palettes: Annotated[list[PaletteIn], Field(max_length=8)]
+
+
+class Layout(Strict):
+    group_id: Identifier | None
+    columns: Annotated[StrictInt, Field(ge=1, le=12)] | None
+
+
+class SettingsIn(Strict):
+    theme: ThemeRef | None
+    scale: Scale | None
+    camera_layout: Layout
+
+
+def luminance(color: str) -> float:
+    parts = []
+    for i in (1, 3, 5):
+        value = int(color[i:i + 2], 16) / 255
+        parts.append(value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+
+def ratio(first: str, second: str) -> float:
+    high, low = sorted((luminance(first), luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def palette_pairs(tokens: dict) -> list[tuple[str, str, float]]:
+    pairs = [(fg, bg, ratio(tokens[fg], tokens[bg])) for fg in FOREGROUNDS for bg in BACKGROUNDS]
+    pairs.append(("accent_text", "accent", ratio(tokens["accent_text"], tokens["accent"])))
+    return pairs
+
+
+def accent_pairs(color: str) -> list[tuple[str, str, float]]:
+    return [(theme, background, ratio(color, colors[background]))
+            for theme, colors in THEME_BACKGROUNDS.items() for background in ("bg", "surface")]
+
+
+class Preferences:
+    def __init__(self, db: Database, now=time.time) -> None:
+        self.db, self.now = db, now
+
+    # -- instance appearance -----------------------------------------------------------------
+    def appearance(self) -> dict:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()
+        return json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_APPEARANCE))
+
+    def check_appearance(self, document: dict) -> tuple[dict, list[dict], str | None]:
+        """The document to store, the violations that refuse it and the code for them."""
+        violations: list[dict] = []
+        ids = [p["id"] for p in document["palettes"]]
+        for index, palette_id in enumerate(ids):
+            if ids.count(palette_id) > 1 and ids.index(palette_id) != index:
+                violations.append({"path": f"palettes[{index}].id", "message": f"the palette ID {palette_id} is used twice"})
+        if violations:
+            return document, violations, "invalid_settings"
+        theme = document["default_theme"]
+        if theme.startswith("palette:") and theme[8:] not in ids:
+            return document, [{"path": "default_theme", "message": f"there is no palette {theme[8:]}"}], "unknown_palette"
+        stamp = utc(self.now())
+        palettes = []
+        for index, palette in enumerate(document["palettes"]):
+            pairs = palette_pairs(palette["tokens"])
+            for foreground, background, value in pairs:
+                if value < MIN_RATIO:
+                    violations.append({"path": f"palettes[{index}].tokens.{foreground}",
+                                       "message": f"{foreground} on {background} is {value:.2f}:1, below {MIN_RATIO}:1"})
+            palettes.append({**palette, "contrast": {
+                "algorithm": "wcag-2.x", "minimum_ratio": MIN_RATIO, "checked_utc": stamp,
+                "pairs": [{"foreground": f, "background": b, "ratio": round(v, 2)} for f, b, v in pairs]}})
+        accent = document["accent"]
+        if accent is not None:
+            contrast = accent_pairs(accent["color"])
+            for theme_name, background, value in contrast:
+                if value < ACCENT_MIN_RATIO:
+                    violations.append({"path": "accent.color",
+                                       "message": f"the accent on the {theme_name} {background} is {value:.2f}:1, "
+                                                  f"below {ACCENT_MIN_RATIO}:1"})
+            accent = {"color": accent["color"], "contrast": [{"theme": t, "background": b, "ratio": round(v, 2)}
+                                                             for t, b, v in contrast]}
+        stored = {**document, "accent": accent, "palettes": palettes}
+        return stored, violations, "contrast_too_low" if violations else None
+
+    def put_appearance(self, document: dict) -> None:
+        with self.db.connect() as conn:
+            conn.execute("INSERT INTO settings(key, value) VALUES ('appearance', ?) "
+                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(document),))
+
+    # -- one user ----------------------------------------------------------------------------
+    def user(self, user_id: str) -> dict:
+        """The stored preferences. A theme naming a palette that no longer exists reads as unset."""
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT value FROM user_settings WHERE user_id=?", (user_id,)).fetchone()
+        document = json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_USER))
+        theme = document["theme"]
+        if theme and theme.startswith("palette:") and theme[8:] not in {p["id"] for p in self.appearance()["palettes"]}:
+            document["theme"] = None
+        return document
+
+    def put_user(self, user_id: str, document: dict) -> None:
+        with self.db.connect() as conn:
+            conn.execute("INSERT INTO user_settings(user_id, value, updated_utc) VALUES (?,?,?) "
+                         "ON CONFLICT(user_id) DO UPDATE SET value=excluded.value, updated_utc=excluded.updated_utc",
+                         (user_id, json.dumps(document), utc(self.now())))
+
+
+def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> None:
+    def require_admin(session: SessionDep) -> Session:
+        if not session.user.is_admin:
+            raise ApiError(403, "forbidden", "this needs the admin role")
+        return session
+
+    Admin = Annotated[Session, Depends(require_admin)]
+
+    def refuse(code: str, message: str, violations: list[dict]) -> ApiError:
+        return ApiError(422, code, message, extra={"violations": violations[:200]})
+
+    @api.get("/settings/appearance")
+    def get_appearance(_session: SessionDep):
+        return hub_ref().preferences.appearance()
+
+    @api.put("/settings/appearance")
+    def put_appearance(body: AppearanceIn, request: Request, admin: Admin):
+        hub = hub_ref()
+        stored, violations, code = hub.preferences.check_appearance(body.model_dump())
+        if violations:
+            hub.accounts.audit("settings.appearance", "denied", actor=admin.user, address=client_key(request),
+                               target=("setting", "appearance"), request_id=request.state.request_id)
+            raise refuse(code, "the appearance was refused; nothing was changed", violations)
+        hub.preferences.put_appearance(stored)
+        hub.accounts.audit("settings.appearance", "success", actor=admin.user, address=client_key(request),
+                           target=("setting", "appearance"), request_id=request.state.request_id)
+        return stored
+
+    @api.get("/me/settings")
+    def get_my_settings(session: SessionDep):
+        return hub_ref().preferences.user(session.user.id)
+
+    @api.put("/me/settings")
+    def put_my_settings(body: SettingsIn, session: SessionDep):
+        preferences = hub_ref().preferences
+        appearance = preferences.appearance()
+        document = body.model_dump()
+        if appearance["locked"] and (document["theme"] is not None or document["scale"] is not None):
+            raise ApiError(403, "appearance_locked", "an administrator locked the theme and scale")
+        theme = document["theme"]
+        if theme and theme.startswith("palette:") and theme[8:] not in {p["id"] for p in appearance["palettes"]}:
+            raise ApiError(422, "unknown_palette", f"there is no palette {theme[8:]}")
+        if document["camera_layout"]["group_id"] is not None:
+            raise ApiError(422, "unknown_group", "this hub has no camera groups yet")
+        preferences.put_user(session.user.id, document)
+        return preferences.user(session.user.id)

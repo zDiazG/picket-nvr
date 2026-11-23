@@ -1,0 +1,246 @@
+"""Instance appearance and per-user preferences over real HTTP and SQLite."""
+
+import json
+import sqlite3
+from contextlib import closing
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.conftest import ORIGIN, PASSWORD, Browser, make_config, running
+from watchpost_hub import preferences
+
+API = "/api/v1"
+
+GRAPHITE = {"bg": "#0d1117", "surface": "#161b22", "raised": "#21262d", "border": "#30363d", "text": "#e6edf3",
+            "muted": "#9198a1", "accent": "#d29922", "accent_text": "#0d1117", "danger": "#f85149", "ok": "#3fb950"}
+
+
+ACCENT = "#9a7620"   # 3.96:1 or better on every built-in page and card color
+
+
+def appearance(**change) -> dict:
+    return {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False, "palettes": [],
+            **change}
+
+
+def palette(palette_id="harbour", **tokens) -> dict:
+    return {"id": palette_id, "name": "Harbour", "base": "graphite", "tokens": {**GRAPHITE, **tokens}}
+
+
+@pytest.fixture
+def admin(tmp_path, pki):
+    config = make_config(tmp_path, pki)
+    with running(config) as (app, browser):
+        assert browser.setup(config).status_code == 201
+        browser.app, browser.config = app, config
+        yield browser
+
+
+@pytest.fixture
+def viewer(admin):
+    created = admin.post(f"{API}/users", json={"user_name": "viewer1", "email": "v@example.org", "roles": ["viewer"],
+                                               "initial_password": "initial password 1"})
+    assert created.status_code == 201, created.text
+    other = Browser(TestClient(admin.app, base_url=ORIGIN))
+    first = other.sign_in("viewer1", "initial password 1")
+    other.client.put(f"{API}/me/password", headers={"Origin": ORIGIN, "X-CSRF-Token": first.json()["csrf_token"]},
+                     json={"current_password": "initial password 1", "new_password": PASSWORD})
+    assert other.sign_in("viewer1", PASSWORD).status_code == 200
+    return other
+
+
+def put(browser, document):
+    return browser.request("PUT", f"{API}/settings/appearance", json=document)
+
+
+def put_me(browser, **change):
+    body = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, **change}
+    return browser.request("PUT", f"{API}/me/settings", json=body)
+
+
+def test_contrast_matches_known_wcag_values():
+    assert round(preferences.ratio("#000000", "#ffffff"), 2) == 21.0
+    assert round(preferences.ratio("#767676", "#ffffff"), 2) == 4.54      # the usual AA grey on white
+    assert round(preferences.ratio("#777777", "#ffffff"), 2) == 4.48
+    assert preferences.ratio("#d29922", "#0d1117") == preferences.ratio("#0d1117", "#d29922")
+
+
+def test_the_built_in_themes_pass_their_own_rule():
+    from_adr = {"graphite": GRAPHITE,
+                "amoled": {"bg": "#000000", "surface": "#0b0d10", "raised": "#15181d", "text": "#e2e6ea",
+                           "muted": "#8b929a", "accent": "#d29922", "accent_text": "#000000", "danger": "#f85149",
+                           "ok": "#3fb950"},
+                "light": {"bg": "#ffffff", "surface": "#f6f8fa", "raised": "#eaeef2", "text": "#1f2328",
+                          "muted": "#59636e", "accent": "#855800", "accent_text": "#ffffff", "danger": "#cf222e",
+                          "ok": "#116329"}}
+    for name, tokens in from_adr.items():
+        assert all(r >= 4.5 for _, _, r in preferences.palette_pairs(tokens)), name
+    # no accent reaches 4.5:1 on every built-in background; amber is fine on dark and the light theme has its own
+    assert all(r >= 4.5 for _, _, r in preferences.accent_pairs("#d29922")[:4])
+    best = max(min(r for _, _, r in preferences.accent_pairs(f"#{v:02x}{v:02x}{v:02x}")) for v in range(256))
+    assert best < 4.5   # why the hub asks 3:1 of an accent
+
+
+def test_the_default_appearance_is_graphite_unlocked_without_palettes(admin, viewer):
+    expected = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False, "palettes": []}
+    assert admin.get(f"{API}/settings/appearance").json() == expected
+    assert viewer.get(f"{API}/settings/appearance").json() == expected          # any signed-in user reads it
+    assert Browser(TestClient(admin.app, base_url=ORIGIN)).get(f"{API}/settings/appearance").status_code == 401
+
+
+def test_an_admin_stores_an_appearance_with_its_contrast_report(admin):
+    document = appearance(default_theme="palette:harbour", default_scale=110, accent={"color": ACCENT},
+                          locked=True, palettes=[palette()])
+    response = put(admin, document)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["default_scale"] == 110 and body["locked"] is True and body["default_theme"] == "palette:harbour"
+    assert body["accent"]["color"] == ACCENT
+    assert [(c["theme"], c["background"]) for c in body["accent"]["contrast"]] == [
+        (t, b) for t in ("graphite", "amoled", "light") for b in ("bg", "surface")]
+    assert all(c["ratio"] >= 3.0 for c in body["accent"]["contrast"])
+    (stored,) = body["palettes"]
+    report = stored["contrast"]
+    assert report["algorithm"] == "wcag-2.x" and report["minimum_ratio"] == 4.5 and report["checked_utc"].endswith("Z")
+    assert len(report["pairs"]) == 16 and all(p["ratio"] >= 4.5 for p in report["pairs"])
+    assert {"foreground": "text", "background": "bg", "ratio": 16.02} in report["pairs"]
+    assert admin.get(f"{API}/settings/appearance").json() == body
+    entry = admin.get(f"{API}/audit?action=settings.appearance").json()["entries"][0]
+    assert entry["outcome"] == "success" and entry["target"] == {"type": "setting", "id": "appearance"}
+
+
+def test_a_failing_pair_refuses_the_whole_request_with_one_violation_per_pair(admin):
+    before = admin.get(f"{API}/settings/appearance").json()
+    bad = palette(text="#2a3038", muted="#303842")      # dark text on a dark page
+    response = put(admin, appearance(default_scale=120, palettes=[palette("good"), bad]))
+    assert response.status_code == 422
+    body = response.json()
+    assert body["code"] == "contrast_too_low" and body["request_id"]
+    assert set(body) == {"code", "message", "request_id", "violations"}
+    paths = [v["path"] for v in body["violations"]]
+    assert paths.count("palettes[1].tokens.text") == 3 and paths.count("palettes[1].tokens.muted") == 3
+    assert not any(p.startswith("palettes[0]") for p in paths)
+    assert all("below 4.5:1" in v["message"] for v in body["violations"])
+    assert admin.get(f"{API}/settings/appearance").json() == before            # nothing changed
+    denied = admin.get(f"{API}/audit?action=settings.appearance").json()["entries"][0]
+    assert denied["outcome"] == "denied"
+
+
+def test_the_label_on_the_accent_is_checked(admin):
+    response = put(admin, appearance(palettes=[palette(accent_text="#e0b040")]))
+    assert response.status_code == 422
+    assert [v["path"] for v in response.json()["violations"]] == ["palettes[0].tokens.accent_text"]
+
+
+def test_an_accent_must_read_on_all_three_built_in_themes(admin):
+    # the dark-theme amber is 2.5:1 on the light page, a pale yellow is 1.1:1 there
+    response = put(admin, appearance(accent={"color": "#ffee99"}))
+    assert response.status_code == 422 and response.json()["code"] == "contrast_too_low"
+    assert [v["path"] for v in response.json()["violations"]] == ["accent.color"] * 2   # light: bg and surface
+    assert put(admin, appearance(accent={"color": "#d29922"})).status_code == 422
+    assert put(admin, appearance(accent={"color": ACCENT})).status_code == 200
+
+
+def test_a_default_theme_must_name_an_existing_palette(admin):
+    response = put(admin, appearance(default_theme="palette:missing"))
+    assert response.status_code == 422 and response.json()["code"] == "unknown_palette"
+    assert put(admin, appearance(default_theme="palette:harbour", palettes=[palette()])).status_code == 200
+
+
+def test_duplicate_palette_ids_are_refused(admin):
+    response = put(admin, appearance(palettes=[palette(), palette()]))
+    assert response.status_code == 422 and response.json()["code"] == "invalid_settings"
+    assert response.json()["violations"][0]["path"] == "palettes[1].id"
+
+
+@pytest.mark.parametrize("change", [
+    {"default_scale": 84}, {"default_scale": 131}, {"default_scale": 102}, {"default_theme": "neon"},
+    {"accent": {"color": "#D29922"}}, {"locked": "yes"}, {"palettes": [palette()] * 9}, {"surprise": 1},
+    {"palettes": [{**palette(), "base": "neon"}]}, {"palettes": [palette("Bad Id")]},
+    {"palettes": [palette(bg="red")]}, {"palettes": [{**palette(), "name": ""}]},
+])
+def test_malformed_appearance_is_a_400(admin, change):
+    response = put(admin, {**appearance(), **change})
+    assert response.status_code == 400 and response.json()["code"] == "invalid_request", change
+
+
+def test_only_an_admin_writes_the_appearance(admin, viewer):
+    response = put(viewer, appearance(default_scale=90))
+    assert response.status_code == 403 and response.json()["code"] == "forbidden"
+    assert admin.get(f"{API}/settings/appearance").json()["default_scale"] == 100
+    no_csrf = admin.request("PUT", f"{API}/settings/appearance", csrf=False, json=appearance())
+    assert no_csrf.status_code == 403 and no_csrf.json()["code"] == "csrf_failed"
+
+
+def test_user_settings_start_empty_and_persist_per_user(admin, viewer):
+    empty = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}}
+    assert admin.get(f"{API}/me/settings").json() == empty
+    chosen = {"theme": "amoled", "scale": 115, "camera_layout": {"group_id": None, "columns": 4}}
+    assert put_me(admin, theme="amoled", scale=115, camera_layout=chosen["camera_layout"]).json() == chosen
+    assert admin.get(f"{API}/me/settings").json() == chosen
+    assert viewer.get(f"{API}/me/settings").json() == empty                      # another user is untouched
+    assert put_me(viewer, scale=90).status_code == 200
+    assert viewer.get(f"{API}/me/settings").json()["scale"] == 90 and admin.get(f"{API}/me/settings").json()["scale"] == 115
+
+
+def test_user_settings_survive_a_new_sign_in_and_a_restart(tmp_path, pki):
+    config = make_config(tmp_path, pki)
+    with running(config) as (_app, browser):
+        assert browser.setup(config).status_code == 201
+        assert put_me(browser, theme="light", scale=120).status_code == 200
+    with running(config) as (_app, browser):
+        assert browser.sign_in("owner").status_code == 200
+        assert browser.get(f"{API}/me/settings").json()["theme"] == "light"
+        assert browser.get(f"{API}/me/settings").json()["scale"] == 120
+
+
+@pytest.mark.parametrize("change", [
+    {"theme": "neon"}, {"scale": 80}, {"scale": 133}, {"camera_layout": {"group_id": None, "columns": 0}},
+    {"camera_layout": {"group_id": None, "columns": 13}}, {"camera_layout": {"group_id": None}},
+    {"camera_layout": {"group_id": "Bad Id", "columns": 2}}, {"surprise": 1},
+])
+def test_malformed_user_settings_are_a_400(admin, change):
+    assert put_me(admin, **change).status_code == 400, change
+
+
+def test_user_settings_need_a_known_palette_and_a_group_that_exists(admin):
+    response = put_me(admin, theme="palette:missing")
+    assert response.status_code == 422 and response.json()["code"] == "unknown_palette"
+    assert put(admin, appearance(palettes=[palette()])).status_code == 200
+    assert put_me(admin, theme="palette:harbour").status_code == 200
+    group = put_me(admin, camera_layout={"group_id": "front", "columns": 2})
+    assert group.status_code == 422 and group.json()["code"] == "unknown_group"
+
+
+def test_a_locked_instance_refuses_a_theme_or_scale_but_not_the_layout(admin, viewer):
+    assert put_me(viewer, theme="light", scale=95).status_code == 200
+    assert put(admin, appearance(locked=True)).status_code == 200
+    for change in ({"theme": "amoled"}, {"scale": 100}):
+        refused = put_me(viewer, **change)
+        assert refused.status_code == 403 and refused.json()["code"] == "appearance_locked", change
+    ok = put_me(viewer, camera_layout={"group_id": None, "columns": 3})        # no theme or scale set
+    assert ok.status_code == 200 and ok.json()["theme"] is None and ok.json()["scale"] is None
+    assert viewer.get(f"{API}/me/settings").json()["camera_layout"]["columns"] == 3
+
+
+def test_a_removed_palette_reads_as_an_unset_theme(admin):
+    assert put(admin, appearance(palettes=[palette()])).status_code == 200
+    assert put_me(admin, theme="palette:harbour").status_code == 200
+    assert put(admin, appearance()).status_code == 200
+    assert admin.get(f"{API}/me/settings").json()["theme"] is None
+
+
+def test_deleting_a_user_deletes_their_settings(admin, viewer):
+    assert put_me(viewer, scale=90).status_code == 200
+    user = next(u for u in admin.get(f"{API}/users").json()["users"] if u["user_name"] == "viewer1")
+    assert admin.delete(f"{API}/users/{user['id']}").status_code == 204
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw:
+        assert raw.execute("SELECT COUNT(*) FROM user_settings").fetchone()[0] == 0
+
+
+def test_the_stored_document_is_json_the_hub_wrote(admin):
+    assert put(admin, appearance(palettes=[palette()])).status_code == 200
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw:
+        value = raw.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()[0]
+    assert json.loads(value)["palettes"][0]["id"] == "harbour"
