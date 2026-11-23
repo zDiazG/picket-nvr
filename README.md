@@ -1,44 +1,53 @@
 # Picket NVR
 
-Picket NVR is a self-hosted network video recorder for IP cameras. It records
-cameras around the clock to local disks, serves live and recorded video to a
-browser, and runs on one machine or across several.
-
-The code is being brought into this repository one component at a time. At this
-commit the repository holds no runnable code. Each section below says what
-exists today.
-
-## Contents
-
-- [Components](#components)
-- [Deployment modes](#deployment-modes)
-- [Repository layout](#repository-layout)
-- [Status](#status)
-- [Development](#development)
-- [License](#license)
+Picket NVR is a self-hosted network video recorder for IP cameras. A storage node
+records each camera around the clock to a local disk. A hub serves live and recorded
+video, accounts and camera administration to a browser.
 
 ## Components
 
-| Component | Role | Language |
+| Component | Directory | Role |
 | --- | --- | --- |
-| Storage | Owns the recorded media: continuous recording, clips, retention, the media index, integrity checks, media access and recovery. Also controls PTZ and serves an emergency viewer that works without the Hub | Python, FFmpeg |
-| Hub | Accounts, permissions, the browser API, camera administration, and the gateway for live and recorded media | Python (FastAPI) |
-| Web | Browser interface, served by the Hub | TypeScript, React |
-| Vision | Captures camera streams into a bounded local buffer and uploads them to Storage. Motion and object detection are planned, not built | Python |
-| Contracts | OpenAPI and JSON Schema definitions for every service interface | YAML, JSON Schema |
+| Storage | `services/storage/` | Records cameras, keeps the media and its index, applies retention, relays live video and PTZ, runs manual capture, and serves an emergency viewer that works without the hub. Python, FFmpeg, go2rtc. |
+| Hub | `apps/hub/` | Accounts, sessions, the browser API under `/api/v1`, camera administration, and the gateway for live and recorded media. Python. |
+| Web | `apps/web/` | The browser interface. The hub serves its build. TypeScript, React. |
+| Contracts | `contracts/` | JSON Schemas and OpenAPI documents for every interface between components. |
+| Deploy tool | `deploy/` | Installs, upgrades, backs up and rolls back a storage node from a host descriptor, through a restricted root helper. |
 
-Services talk to each other only through the contracts, over mutual TLS. Each
-service installs, runs and upgrades on its own, so sharing one repository does
-not make them one program.
+## What is built and what is planned
+
+Built:
+
+- Continuous recording, the media index, retention, integrity checks, backup and restore
+  on the storage node.
+- Live view (low-latency MP4 and HLS), archive playback, PTZ with control leases, manual
+  capture and clip listing, through the hub and the web interface.
+- Accounts with admin approval, camera grants, the audit log, and camera administration
+  (add, edit, remove, probe, port discovery, stream test).
+- The emergency viewer on the storage node, with accounts the hub signs and sends.
+- The deploy tool for the storage role, and its internal certificate authority.
+
+Planned, not built:
+
+- The vision node: motion detection and object detection. The contracts describe its
+  interfaces; its code is not in this repository.
+- Notifications to users.
+- TOTP, exports, events from nodes, and node enrolment through the hub API. The hub answers
+  `501` for these routes.
+- A hub role in the deploy tool. The hub is installed by hand.
 
 ## Deployment modes
 
-- **Single host.** Every service on one machine.
-- **Distributed.** Storage on the machine that holds the disks, Hub and Web on
-  another. Storage keeps recording while the Hub is down.
+The configuration supports two layouts:
 
-Several Storage or Vision instances with explicit camera assignment is a design
-goal. It is not a current feature.
+- **Single host.** Storage and hub on one machine. The hub reaches the storage node over
+  mutual TLS on a local address.
+- **Distributed.** Storage on the machine that holds the disk, the hub on another. Storage
+  keeps recording while the hub is down.
+
+A first two-host installation runs: one storage node and one hub on separate machines.
+The hub talks to exactly one storage node. Several storage or vision nodes with camera
+assignment are not supported yet.
 
 ## Repository layout
 
@@ -46,40 +55,52 @@ goal. It is not a current feature.
 apps/hub/           Hub service
 apps/web/           Web interface
 services/storage/   Storage service
-services/vision/    Vision service
-contracts/          Service interface definitions and fixtures
-deploy/             Install, upgrade and rollback tooling
-tools/              Development tools
-tests/              Tests that run more than one component
-docs/               Architecture, operation and design decisions
+contracts/          Interface definitions, fixtures and their checker
+deploy/             Deploy tool, root helper, example descriptor
+manifest/           Component versions of a release and pinned third-party binaries
+provenance/         Records of code adapted from other projects
+tools/              Repository check and its tests
+docs/               Architecture, operation and security
 ```
 
-A directory appears when its component is added.
+## Documentation
 
-## Status
-
-| Component | In this repository |
-| --- | --- |
-| Contracts | Not yet |
-| Storage | Not yet |
-| Hub | Not yet |
-| Web | Not yet |
-| Vision | Not yet |
-| Deploy tooling | Not yet |
-
-Install instructions will be added with the deploy tooling.
+- [Architecture](docs/architecture.md): components, boundaries and node identity.
+- [Operations](docs/operations.md): installing a storage node and a hub, upgrade and rollback.
+- [Security](docs/security.md): trust boundaries and what each one protects.
+- Each component directory has a README with its configuration, commands and tests.
 
 ## Development
 
-- `main` holds promoted states. `dev` is the integration branch.
-- Changes land on `dev` through reviewed pull requests from topic branches.
-- `tools/check` runs the check of every component that is present. A component provides its
-  check as the executable `ci/check` in its directory. A listed component without that file
-  fails the run. Run `tools/check` before you open a pull request.
-- Each component lists its own requirements and test commands in its directory.
+Required tools: Python 3.11 or newer, Node.js 22 or newer with npm, FFmpeg with ffprobe,
+and openssl.
+
+`tools/check` at the repository root runs the check of each listed component: `contracts`,
+`apps/hub`, `apps/web` and `services/storage`. Each component provides its check as the
+executable `ci/check` in its directory. A listed component without that file fails the run,
+and a listed directory that does not exist is skipped. The deploy tool has its own
+`deploy/ci/check`, which `tools/check` does not call; it also needs `shellcheck`.
+
+```sh
+tools/check
+deploy/ci/check
+```
+
+`main` holds promoted states and `dev` is the integration branch.
+
+## Status
+
+| Component | State |
+| --- | --- |
+| Contracts | Hub and storage documents at 0.9.0, vision at 0.3.0. 0.9.0 is not released. |
+| Storage | Implemented and tested. Runs on a real host with one physical camera. |
+| Hub | First usable build. Part of the contract answers `501`. Talks to one storage node. |
+| Web | Built and served by the hub. Some pages are checked only against a mock hub. |
+| Deploy tool | Storage role only. |
+| Vision | Not in this repository. |
 
 ## License
 
-Picket NVR is licensed under the GNU Affero General Public License, version 3
-or later. See [LICENSE](LICENSE). Third-party code carries its notices next to
-it.
+Picket NVR is licensed under the GNU Affero General Public License, version 3 or later.
+See [LICENSE](LICENSE). Code adapted from other projects is listed under
+[provenance/](provenance/).
