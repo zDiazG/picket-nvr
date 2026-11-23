@@ -753,7 +753,7 @@ export interface paths {
         put?: never;
         /**
          * Add a camera on both nodes after a probe and a stream test.
-         * @description Applies the camera to the vision node (main profile), when one is given, and to the storage node (24/7 profile, default sub) and reports each node's result. The credentials are forwarded once over mTLS and written to each node's credential store; the hub never stores or returns them and stores only the camera ID, name, group and node assignment. connection.use_login_of reuses the login of a camera the node already has; the node resolves it. A camera one node accepted and the other refused is reported as such with status partial and is not rolled back silently. 201 means every node accepted; 207 means at least one did not and the body says which. Audited without the credentials.
+         * @description Applies the camera to the vision node (main profile), when one is given, and to the storage node (24/7 profile, default sub) and reports each node's result. The credentials are forwarded once over mTLS and written to each node's credential store; the hub never stores or returns them and stores only the camera ID, name, group and node assignment. connection.use_login_of reuses the login of a camera the node already has; the node resolves it. A camera one node accepted and the other refused is reported as such with status partial and is not rolled back silently. 201 means every node accepted; 207 means at least one did not and the body says which. Audited without the credentials. A bare host (no port) is refused with 400 port_required by the storage node, and the hub passes that on.
          */
         post: operations["createCamera"];
         delete?: never;
@@ -773,9 +773,29 @@ export interface paths {
         put?: never;
         /**
          * Ask a node to probe a camera and return its profiles and capabilities.
-         * @description The vision node probes, or the storage node when no vision node exists. The address and credentials are in the body only, are passed on in memory and are kept nowhere on the hub. Nothing is stored by the probe. Probes and tests run one at a time per camera and count against the stream session budget; a busy camera answers 409 with code probe_in_progress.
+         * @description The vision node probes, or the storage node when no vision node exists. The address and credentials are in the body only, are passed on in memory and are kept nowhere on the hub. Nothing is stored by the probe. Probes and tests run one at a time per camera and count against the stream session budget; a busy camera answers 409 with code probe_in_progress. A bare host (no port) runs port discovery on the node first; the result then carries discovery, and the ONVIF port found is probed.
          */
         post: operations["probeCamera"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the storage node which fixed ports of one address are open.
+         * @description The address is passed to the storage node in memory and is kept nowhere on the hub. Nothing is stored. The node tries only the fixed table of ports, with no credential and no address range; the storage contract gives the table and its limits. Use it to find a camera's port before a probe or an add.
+         */
+        post: operations["discoverCamera"];
         delete?: never;
         options?: never;
         head?: never;
@@ -824,7 +844,7 @@ export interface paths {
         head?: never;
         /**
          * Change a camera's name, group, 24/7 profile, address or vendor.
-         * @description group_id changes on the hub only. storage_profile, address, vendor and name are forwarded to the storage node, which applies them to new segments only, restarts only this camera's recorder and rolls back when the stream test fails (422 with the node's code). Detection settings stay on the node settings routes. Audited.
+         * @description group_id changes on the hub only. storage_profile, address, vendor and name are forwarded to the storage node, which applies them to new segments only, restarts only this camera's recorder and rolls back when the stream test fails (422 with the node's code). Detection settings stay on the node settings routes. A bare host (no port) is refused with 400 port_required by the storage node, and the hub passes that on. Audited.
          */
         patch: operations["patchCamera"];
         trace?: never;
@@ -2012,6 +2032,28 @@ export interface components {
          */
         StorageProfile: "main" | "sub" | "primary" | "secondary";
         ProfileToken: string;
+        CameraDiscoverRequest: {
+            /** @description A host, or a host and a port. Write-only. */
+            address: string;
+        };
+        /** @description Open ports of one address among the fixed table. Only these ports are tried: 554, 8554 and 10554 (rtsp), 5000 (onvif), 80, 8080 and 8000 (http) and 443 (https). */
+        CameraDiscovery: {
+            /** @description The host as the request sent it, with the port when the request named one. Nothing is stored. */
+            address: string;
+            /** @description The first port in ascending order that answered ONVIF; null when none did. */
+            onvif_port: number | null;
+            /** @description The open ports in ascending order. */
+            ports: components["schemas"]["CameraDiscoveryPort"][];
+        };
+        CameraDiscoveryPort: {
+            port: number;
+            /** @enum {string} */
+            protocol: "rtsp" | "onvif" | "http" | "https" | "unknown";
+            /** @description What the table says the port is for. */
+            function: string;
+            /** @description For RTSP the status line, for HTTP the Server header, otherwise empty. Never a credential, cookie or body. */
+            detail: string;
+        };
         CameraProbeRequest: {
             connection?: components["schemas"]["CameraConnection"];
             /** @description Probe a saved camera with the login its node holds. */
@@ -2044,6 +2086,8 @@ export interface components {
                 main: components["schemas"]["ProfileToken"] | null;
                 secondary: components["schemas"]["ProfileToken"] | null;
             };
+            /** @description Set when the address had no port: the discovery of its ports, with the ONVIF port that was probed. Null for an address with a port and for a probe of a configured camera. */
+            discovery?: components["schemas"]["CameraDiscovery"] | null;
         };
         /** @description A saved camera (camera_id) is read from the node's loopback stream and opens no camera session. A connection opens one direct session; profile_token or profile picks the stream (default sub). */
         CameraTestRequest: {
@@ -2104,7 +2148,7 @@ export interface components {
             name?: string;
             group_id?: components["schemas"]["Identifier"] | null;
             storage_profile?: components["schemas"]["StorageProfile"];
-            /** @description New ONVIF address. Write-only. */
+            /** @description New ONVIF address, host:port. Write-only. A bare host is refused with 400 port_required. */
             address?: string;
             vendor?: string;
             /** @description Read the stream after applying and roll back on failure. Absent means true. */
@@ -4125,6 +4169,34 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["Refused"];
             429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["NodeUnreachable"];
+        };
+    };
+    discoverCamera: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CameraDiscoverRequest"];
+            };
+        };
+        responses: {
+            /** @description The open ports of the address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraDiscovery"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             503: components["responses"]["NodeUnreachable"];
         };
     };

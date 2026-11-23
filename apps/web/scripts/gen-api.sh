@@ -1,9 +1,9 @@
 #!/bin/sh
 # Regenerate src/api/schema.d.ts from the hub OpenAPI contract.
-# CONTRACT overrides the default location (a sibling picket-contracts checkout).
+# CONTRACT overrides the default location (the contracts component of this repository).
 set -eu
 cd "$(dirname "$0")/.."
-CONTRACT="${CONTRACT:-../picket-contracts/openapi/hub.openapi.yaml}"
+CONTRACT="${CONTRACT:-../../contracts/openapi/hub.openapi.yaml}"
 [ -f "$CONTRACT" ] || { echo "contract not found: $CONTRACT (set CONTRACT=...)" >&2; exit 1; }
 VERSION=$(sed -n 's/^  version: *//p' "$CONTRACT" | head -1)
 npx openapi-typescript "$CONTRACT" -o src/api/schema.d.ts
