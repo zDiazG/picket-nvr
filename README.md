@@ -76,10 +76,12 @@ Required tools: Python 3.11 or newer, Node.js 22 or newer with npm, FFmpeg with 
 and openssl.
 
 `tools/check` at the repository root runs the check of each listed component: `contracts`,
-`apps/hub`, `apps/web` and `services/storage`. Each component provides its check as the
-executable `ci/check` in its directory. A listed component without that file fails the run,
-and a listed directory that does not exist is skipped. The deploy tool has its own
-`deploy/ci/check`, which `tools/check` does not call; it also needs `shellcheck`.
+`apps/hub`, `apps/web`, `services/storage` and `tests/integration`. Each component provides its
+check as the executable `ci/check` in its directory. A listed component without that file fails
+the run, and a listed directory that does not exist is skipped. `tests/integration` runs the
+storage node and the hub together with a synthetic camera; see its
+[README](tests/integration/README.md). The deploy tool has its own `deploy/ci/check`, which
+`tools/check` does not call; it also needs `shellcheck`.
 
 ```sh
 tools/check
