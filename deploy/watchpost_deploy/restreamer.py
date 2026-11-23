@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import extra_sources
 
-MANIFEST = Path(__file__).resolve().parents[3] / "manifest" / "artifacts.toml"
+MANIFEST = Path(__file__).resolve().parents[2] / "manifest" / "artifacts.toml"
 SECTION = "go2rtc"
 PLATFORMS = {"x86_64": "linux/amd64", "amd64": "linux/amd64", "aarch64": "linux/arm64", "arm64": "linux/arm64"}
 

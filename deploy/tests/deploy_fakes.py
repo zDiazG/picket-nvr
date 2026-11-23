@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools" / "deploy"))
+sys.path.insert(0, str(ROOT))
 
 from watchpost_deploy import descriptor as descriptor_module  # noqa: E402
 from watchpost_deploy import extra_sources, restreamer as restreamer_module  # noqa: E402
@@ -22,7 +22,7 @@ from watchpost_deploy.host import Host  # noqa: E402
 from watchpost_deploy.runner import HelperRunner, RootRunner, RunnerError  # noqa: E402
 from watchpost_deploy.host import tree_digest  # noqa: E402
 
-HELPER_PATH = ROOT / "tools" / "deploy" / "watchpost-root-helper"
+HELPER_PATH = ROOT / "watchpost-root-helper"
 FS_UUID = "0a1b2c3d-0000-4000-8000-000000000001"
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 MEDIA = "/srv/watchpost-media"
