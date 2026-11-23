@@ -1,0 +1,56 @@
+import { useCallback, useEffect, useState } from 'react';
+import { HubError } from '../api/client.ts';
+
+export type Resource<T> =
+  | { status: 'loading' }
+  | { status: 'ready'; data: T }
+  /** The hub answered 501: the feature is planned but not built. */
+  | { status: 'unavailable' }
+  | { status: 'forbidden' }
+  | { status: 'error'; message: string };
+
+export function toResource<T>(err: unknown): Resource<T> {
+  if (err instanceof HubError) {
+    if (err.status === 501) return { status: 'unavailable' };
+    if (err.status === 403) return { status: 'forbidden' };
+    return { status: 'error', message: err.message };
+  }
+  return { status: 'error', message: 'The hub cannot be reached.' };
+}
+
+interface Settled<T> {
+  load: unknown;
+  tick: number;
+  value: Resource<T>;
+}
+
+/**
+ * Loads one hub resource. Pass a `load` that is stable between renders (module function
+ * or useCallback); a new function starts a new request. `reload` repeats the request
+ * and keeps the previous data visible meanwhile.
+ */
+export function useResource<T>(load: (signal: AbortSignal) => Promise<T>): Resource<T> & { reload: () => void } {
+  const [tick, setTick] = useState(0);
+  const [settled, setSettled] = useState<Settled<T> | null>(null);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    load(ctl.signal)
+      .then((data) => {
+        if (!ctl.signal.aborted) setSettled({ load, tick, value: { status: 'ready', data } });
+      })
+      .catch((e: unknown) => {
+        if (!ctl.signal.aborted) setSettled({ load, tick, value: toResource<T>(e) });
+      });
+    return () => ctl.abort();
+  }, [load, tick]);
+
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  // A reload keeps showing the last data until the new answer arrives, so open panels
+  // and their messages stay in place.
+  const current: Resource<T> =
+    settled && settled.load === load && (settled.tick === tick || settled.value.status === 'ready')
+      ? settled.value
+      : { status: 'loading' };
+  return { ...current, reload };
+}

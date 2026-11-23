@@ -1,0 +1,164 @@
+import { useState, type FormEvent } from 'react';
+import { listCameras, patchCamera, putCameraCredentials } from '../api/client.ts';
+import type { Camera, CameraApplyResult, CameraCredentials, CameraPatch } from '../api/types.ts';
+import { PROFILE_LABEL, canonicalProfile, describeCameraError, type Profile } from '../lib/camera-admin.ts';
+import { useResource } from '../lib/resource.ts';
+import { ApplyResult, isComplete } from './ApplyResult.tsx';
+import { Card } from './ResourceView.tsx';
+
+type Note = { kind: 'ok' | 'error'; text: string } | null;
+
+/** Admin-only edit of a camera: name and 24/7 profile (PATCH), and the camera login (PUT credentials). */
+export function CameraSettings({ camera, onChanged }: { camera: Camera; onChanged: () => void }) {
+  return (
+    <div className="mt-3 grid gap-3 md:grid-cols-2">
+      <DetailsForm camera={camera} onChanged={onChanged} />
+      <LoginForm camera={camera} onChanged={onChanged} />
+    </div>
+  );
+}
+
+function DetailsForm({ camera, onChanged }: { camera: Camera; onChanged: () => void }) {
+  const current = canonicalProfile(camera.storage_profile);
+  const [name, setName] = useState(camera.name);
+  const [profile, setProfile] = useState<Profile | null>(current);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note>(null);
+
+  const patch: CameraPatch = {};
+  if (name.trim() !== camera.name) patch.name = name.trim();
+  if (profile && profile !== current) patch.storage_profile = profile;
+  const changed = Object.keys(patch).length > 0;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!changed || name.trim() === '') return;
+    setBusy(true);
+    setNote(null);
+    try {
+      await patchCamera(camera.id, patch);
+      setNote({ kind: 'ok', text: 'Saved.' });
+      onChanged();
+    } catch (err) {
+      // A refused profile change is rolled back by the node; the stored settings are unchanged.
+      setNote({ kind: 'error', text: describeCameraError(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Settings">
+      <form onSubmit={(e) => void submit(e)} className="space-y-3">
+        <label className="block space-y-1">
+          <span className="text-muted">Name</span>
+          <input className="field" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+        </label>
+        <fieldset className="space-y-1">
+          <legend className="mb-1 text-muted">24/7 recording profile</legend>
+          {(['sub', 'main'] as const).map((k) => (
+            <label key={k} className="flex items-center gap-2">
+              <input type="radio" name="edit-profile" checked={profile === k} onChange={() => setProfile(k)} />
+              {PROFILE_LABEL[k]}
+            </label>
+          ))}
+          <p className="text-xs text-muted">A new profile applies to new segments only. The storage node tests the stream and keeps the old profile if it fails.</p>
+        </fieldset>
+        <button type="submit" className="btn btn-primary" disabled={busy || !changed || name.trim() === ''}>
+          {busy ? 'Saving' : 'Save changes'}
+        </button>
+        <NoteLine note={note} />
+      </form>
+    </Card>
+  );
+}
+
+function LoginForm({ camera, onChanged }: { camera: Camera; onChanged: () => void }) {
+  const [mode, setMode] = useState<'enter' | 'reuse'>('enter');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [reuseId, setReuseId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<CameraApplyResult | null>(null);
+  const [note, setNote] = useState<Note>(null);
+  const cameras = useResource(listCameras);
+  const others = cameras.status === 'ready' ? cameras.data.filter((c) => c.id !== camera.id) : [];
+
+  const ready = mode === 'enter' ? username.trim() !== '' && password !== '' : reuseId !== '';
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!ready) return;
+    const body: CameraCredentials = mode === 'enter' ? { username: username.trim(), password } : { use_login_of: reuseId };
+    setBusy(true);
+    setNote(null);
+    setResult(null);
+    try {
+      const r = await putCameraCredentials(camera.id, body);
+      setResult(r);
+      if (isComplete(r)) onChanged();
+    } catch (err) {
+      setNote({ kind: 'error', text: describeCameraError(err) });
+    } finally {
+      // The login has been sent; nothing keeps it.
+      setUsername('');
+      setPassword('');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Camera login">
+      <form onSubmit={(e) => void submit(e)} className="space-y-3">
+        <p className="text-xs text-muted">The stored login is never shown. Enter a new one to replace it on the storage node.</p>
+        <fieldset className="space-y-1">
+          <legend className="sr-only">Source of the new login</legend>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="cred-mode" checked={mode === 'enter'} onChange={() => setMode('enter')} />
+            Enter a new login
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="cred-mode" checked={mode === 'reuse'} onChange={() => setMode('reuse')} />
+            Use the login of another camera
+          </label>
+        </fieldset>
+        {mode === 'enter' ? (
+          <>
+            <label className="block space-y-1">
+              <span className="text-muted">New user name</span>
+              <input className="field" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-muted">New password</span>
+              <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+            </label>
+          </>
+        ) : (
+          <label className="block space-y-1">
+            <span className="text-muted">Camera</span>
+            <select className="field" value={reuseId} onChange={(e) => setReuseId(e.target.value)}>
+              <option value="">Choose a camera</option>
+              {others.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+          {busy ? 'Changing' : 'Change login'}
+        </button>
+        <NoteLine note={note} />
+        {result && <ApplyResult result={result} doing="Login changed" />}
+      </form>
+    </Card>
+  );
+}
+
+function NoteLine({ note }: { note: Note }) {
+  if (!note) return null;
+  return note.kind === 'ok' ? (
+    <p role="status" className="text-ok">{note.text}</p>
+  ) : (
+    <p role="alert" className="text-danger">{note.text}</p>
+  );
+}

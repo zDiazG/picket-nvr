@@ -1,0 +1,172 @@
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { anchors, clampBox, defaultBox, edgeOf, nearestAnchor, resizeSide, snapBox, type Area, type Box, type Edge } from '../lib/float.ts';
+
+interface Props {
+  /** Where the panel was left. Null: the middle of the bottom of the page at the default width. */
+  box: Box | null;
+  onCommit: (box: Box) => void;
+  /** The drag handle, drawn at the top of the panel. Buttons inside it keep working. */
+  header: ReactNode;
+  children: ReactNode;
+  label: string;
+  /** False hides the panel and leaves a small tab on the window edge it sat closest to. */
+  open: boolean;
+  onOpen: () => void;
+  /** The pointer is over the panel or focus is inside it; a caller that hides the panel waits. */
+  onHold?: (held: boolean) => void;
+  /** Short text on the tab of a closed panel. */
+  tab: string;
+}
+
+type Drag = { kind: 'move' | 'left' | 'right'; startX: number; startY: number; from: Box };
+
+/** The page area beside the side menu and under the top bar. It follows the window and the menu. */
+function useArea(): Area {
+  const read = (): Area => ({
+    left: Math.max(0, document.querySelector('main')?.getBoundingClientRect().left ?? 0),
+    top: Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0),
+    vw: window.innerWidth,
+    vh: window.innerHeight,
+  });
+  const [area, setArea] = useState(read);
+  useEffect(() => {
+    const update = () =>
+      setArea((old) => {
+        const next = read();
+        return next.left === old.left && next.top === old.top && next.vw === old.vw && next.vh === old.vh ? old : next;
+      });
+    window.addEventListener('resize', update);
+    const main = document.querySelector('main');
+    const watch = main && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (main) watch?.observe(main);
+    return () => {
+      window.removeEventListener('resize', update);
+      watch?.disconnect();
+    };
+  }, []);
+  return area;
+}
+
+const AWAY: Record<Edge, string> = { bottom: 'translate-y-3', top: '-translate-y-3', left: '-translate-x-3', right: 'translate-x-3' };
+const CHEVRON: Record<Edge, string> = { bottom: 'M6 15l6-6 6 6', top: 'M6 9l6 6 6-6', left: 'M9 6l6 6-6 6', right: 'M15 6l-6 6 6 6' };
+
+/**
+ * A panel that floats over the page. It moves freely by its header and drops on a snap point
+ * when released close to one. Its left and right sides resize it between a smallest and a
+ * largest width, and what is inside follows the width. Closed, it fades toward its nearest
+ * window edge and a tab on that edge brings it back. Nothing listens while it is not dragged.
+ */
+export function FloatingBox({ box, onCommit, header, children, label, open, onOpen, onHold, tab }: Props) {
+  const ref = useRef<HTMLElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const [live, setLive] = useState<Box | null>(null);
+  const [mode, setMode] = useState<Drag['kind'] | null>(null);
+  const area = useArea();
+  const [h, setH] = useState(160);   // measured below; the panel's height follows its width
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => setH(el.offsetHeight));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  const shown = live ?? (box ? clampBox(box, h, area) : defaultBox(h, area));
+
+  const begin = (e: PointerEvent<HTMLElement>, kind: Drag['kind']) => {
+    if (e.button !== 0 || (kind === 'move' && (e.target as HTMLElement).closest('button, input, select, a'))) return;
+    const rect = ref.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    drag.current = { kind, startX: e.clientX, startY: e.clientY, from: { x: rect.left, y: rect.top, w: rect.width } };
+    setLive(drag.current.from);
+    setMode(kind);
+  };
+
+  const move = (e: PointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    const next = d.kind === 'move' ? { ...d.from, x: d.from.x + dx, y: d.from.y + dy } : resizeSide(d.from, d.kind, dx);
+    setLive(clampBox(next, h, area));
+  };
+
+  const end = () => {
+    const d = drag.current;
+    drag.current = null;
+    setMode(null);
+    if (!d || !live) return setLive(null);
+    const final = d.kind === 'move' ? snapBox(live, h, area) : live;
+    setLive(null);
+    onCommit(clampBox(final, h, area));
+  };
+
+  const dragging = live !== null;
+  const near = live && mode === 'move' ? nearestAnchor(live, h, area) : null;
+  const edge = edgeOf(shown, h, area);
+  const side = 'absolute inset-y-0 z-10 w-2 touch-none cursor-ew-resize';
+  const cx = shown.x + shown.w / 2;
+  const cy = shown.y + h / 2;
+  const tabPlace: CSSProperties =
+    edge === 'bottom' ? { left: cx, bottom: 0, transform: 'translateX(-50%)' }
+      : edge === 'top' ? { left: cx, top: area.top, transform: 'translateX(-50%)' }
+        : edge === 'left' ? { left: 0, top: cy, transform: 'translateY(-50%)' }
+          : { right: 0, top: cy, transform: 'translateY(-50%)' };
+  const tabShape = { bottom: 'rounded-t-lg border-b-0', top: 'rounded-b-lg border-t-0', left: 'rounded-r-lg border-l-0', right: 'rounded-l-lg border-r-0' }[edge];
+
+  return (
+    <>
+      {live && mode === 'move' && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-30">
+          {anchors(live.w, h, area).map((p) => (
+            <div
+              key={p.id}
+              className={`absolute rounded-lg border border-dashed transition-colors duration-150 ${near?.id === p.id ? 'border-accent bg-accent/15' : 'border-white/30'}`}
+              style={{ left: p.x, top: p.y, width: live.w, height: h }}
+            />
+          ))}
+        </div>
+      )}
+      <section
+        ref={ref}
+        aria-label={label}
+        inert={!open}
+        style={{ left: shown.x, top: shown.y, width: shown.w }}
+        onPointerEnter={() => onHold?.(true)}
+        onPointerLeave={() => onHold?.(false)}
+        onFocus={() => onHold?.(true)}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && onHold?.(false)}
+        className={`fixed z-40 select-none space-y-2 rounded-lg border border-line bg-panel p-2 shadow-xl ${
+          dragging ? '' : 'transition-[left,top,width,opacity,translate] duration-200'
+        } ${open ? 'opacity-100' : `pointer-events-none opacity-0 ${AWAY[edge]}`}`}
+      >
+        <span aria-hidden="true" className={`${side} -left-1`} onPointerDown={(e) => begin(e, 'left')} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />
+        <span aria-hidden="true" className={`${side} -right-1`} onPointerDown={(e) => begin(e, 'right')} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />
+        <div className="cursor-move touch-none" onPointerDown={(e) => begin(e, 'move')} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+          {header}
+        </div>
+        {children}
+      </section>
+      {!open && (
+        <div className="fixed z-40" style={tabPlace}>
+          <button
+            type="button"
+            className={`reveal flex items-center gap-1 border border-line bg-panel/90 px-2 py-1 text-xs font-semibold text-muted shadow-lg backdrop-blur hover:text-fg ${tabShape} ${
+              edge === 'left' || edge === 'right' ? 'flex-col' : ''
+            }`}
+            onClick={onOpen}
+            aria-label={`Show ${label.toLowerCase()}`}
+            title={`Show ${label.toLowerCase()}`}
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d={CHEVRON[edge]} />
+            </svg>
+            <span className={edge === 'left' || edge === 'right' ? '[writing-mode:vertical-rl]' : ''}>{tab}</span>
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

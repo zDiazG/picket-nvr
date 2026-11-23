@@ -1,0 +1,9 @@
+#!/bin/sh
+# Component check: install, lint, type-check, test and build the browser interface.
+set -eu
+cd "$(dirname "$0")/.."
+npm ci --no-audit --no-fund
+npm run lint
+npm run typecheck
+npm test
+npm run build
