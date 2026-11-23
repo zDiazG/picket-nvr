@@ -42,7 +42,7 @@ The `create-user` line is optional; without it the first admin is made in the br
 setup token (see First run and accounts).
 
 The hub listens on plain HTTP and expects a TLS-terminating proxy in front of it. The session
-cookie is `__Host-wp_session` (Secure), so browsers use it only over HTTPS; `public_origin` must
+cookie is `__Host-picket-session` (Secure), so browsers use it only over HTTPS; `public_origin` must
 be the exact origin the browser shows, port included.
 
 To publish it on the tailnet, run this on the hub host with the port from `[listen]`:
@@ -266,7 +266,7 @@ never reaches another node.
 
 Differences from the contract 0.9.0, for the owners of the contract:
 
-- The cookie is named `__Host-wp_session`.
+- The cookie is named `__Host-picket-session`.
 - Live sessions are not a WebSocket. The hub serves the low-latency stream at `connect_path` followed by
   `/live.mp4`, and HLS at `playlist_path`. `/live` responses carry both paths.
 - The JSON playlist is not paged and carries `gaps`. `allow_cached` on coverage is accepted and ignored.

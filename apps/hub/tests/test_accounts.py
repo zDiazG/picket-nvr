@@ -66,7 +66,7 @@ def test_the_setup_token_never_reaches_the_log_or_a_response(tmp_path, pki, capl
 def test_session_cookie_attributes(fresh):
     response = fresh.setup(fresh.config)
     header = cookie_header(response)
-    assert header.startswith("__Host-wp_session=")
+    assert header.startswith("__Host-picket-session=")
     attributes = {part.strip().lower() for part in header.split(";")[1:]}
     assert {"secure", "httponly", "samesite=strict", "path=/"} <= attributes, header
     assert not any(a.startswith("domain") for a in attributes)
@@ -250,12 +250,12 @@ def test_sign_out_revokes_the_session_on_the_server(fresh):
     """A copied cookie stops working at sign-out; nothing waits for it to expire."""
     setup = fresh.setup(fresh.config)
     fresh.csrf = setup.json()["csrf_token"]
-    cookie = fresh.client.cookies.get("__Host-wp_session")
+    cookie = fresh.client.cookies.get("__Host-picket-session")
     assert cookie
     assert fresh.delete("/api/v1/session").status_code == 204
     with closing(sqlite3.connect(fresh.config.data_dir / "hub.sqlite3")) as db:
         assert db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
-    replay = TestClient(fresh.client.app, base_url=ORIGIN, cookies={"__Host-wp_session": cookie})
+    replay = TestClient(fresh.client.app, base_url=ORIGIN, cookies={"__Host-picket-session": cookie})
     assert replay.get("/api/v1/me").status_code == 401
 
 

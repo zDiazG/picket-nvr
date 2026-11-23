@@ -56,7 +56,7 @@ class SessionConfig:
     idle_seconds: int = 12 * 3600
     absolute_seconds: int = 30 * 24 * 3600
     recent_sign_in_seconds: int = 900
-    cookie_name: str = "__Host-wp_session"
+    cookie_name: str = "__Host-picket-session"
     secure_cookie: bool = True
 
 
@@ -209,7 +209,7 @@ def parse(data: dict, base: Path) -> Config:
                               60, 10**8),
         recent_sign_in_seconds=_int(s_raw.get("recent_sign_in_seconds", sd.recent_sign_in_seconds),
                                     "session.recent_sign_in_seconds", 10, 10**5),
-        cookie_name=sd.cookie_name if secure else "wp_session", secure_cookie=secure)
+        cookie_name=sd.cookie_name if secure else "picket_session", secure_cookie=secure)
     a_raw = _table(data, "archive", {"segment_seconds"}, optional_table=True)
     archive = ArchiveConfig(_int(a_raw.get("segment_seconds", 300), "archive.segment_seconds", 1, 3600))
 
