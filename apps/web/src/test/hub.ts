@@ -1,0 +1,128 @@
+import { vi } from 'vitest';
+
+export type Handler = (req: { url: URL; method: string; headers: Headers; body: unknown }) => Response | Promise<Response>;
+
+export function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+export const apiError = (status: number, code: string, message = code) =>
+  json(status, { code, message, request_id: 'req-1' });
+
+export interface Call {
+  method: string;
+  path: string;
+  headers: Headers;
+  body: unknown;
+}
+
+/** Replaces fetch with a router keyed by "METHOD /path" (no /api/v1 prefix, no query). */
+export function stubHub(routes: Record<string, Handler>) {
+  const calls: Call[] = [];
+  const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+    const headers = new Headers(init?.headers as HeadersInit);
+    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
+    calls.push({ method, path, headers, body });
+    const h = routes[`${method} ${path}`];
+    if (!h) return apiError(404, 'not_found', `unrouted ${method} ${path}`);
+    return h({ url, method, headers, body });
+  });
+  vi.stubGlobal('fetch', fn);
+  return { calls, find: (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path) };
+}
+
+export const CSRF = 'csrf-token-abcdefghijklmnopqrstuvwxyz0123';
+
+export const ME = {
+  id: '00000000-0000-4000-8000-000000000001',
+  user_name: 'owner',
+  display_name: null,
+  roles: ['admin'],
+  totp_enabled: false,
+  must_change_password: false,
+  session: {
+    state: 'active',
+    csrf_token: CSRF,
+    idle_expires_utc: '2026-11-14T19:00:00Z',
+    absolute_expires_utc: '2026-11-15T06:00:00Z',
+    recent_sign_in_until_utc: '2026-11-14T18:05:00Z',
+  },
+};
+
+export const SESSION = ME.session;
+
+export function camera(id: string, name: string) {
+  return {
+    id,
+    name,
+    group_id: null,
+    capabilities: { ptz: false, zoom: false, presets: false },
+    state: {
+      capture: 'capturing',
+      recording: 'recording',
+      detection: 'off',
+      node_reachable: true,
+      offline_since_utc: null,
+      last_segment_utc: null,
+      as_of_utc: null,
+      stale: false,
+    },
+    actions: ['view_live', 'view_archive'],
+  };
+}
+
+export function liveSession(cameraId: string, id: string) {
+  return {
+    session_id: id,
+    camera_id: cameraId,
+    container: 'fmp4',
+    video_codec: 'h264',
+    expires_utc: '2026-11-14T19:00:00Z',
+    connect_path: `/api/v1/live-sessions/${id}`,
+    playlist_path: `/api/v1/live-sessions/${id}/index.m3u8`,
+    recheck_seconds: 30,
+  };
+}
+
+export function hubEvent(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id: `00000000-0000-4000-8000-${id.padStart(12, '0')}`,
+    camera_id: 'cam01',
+    producer_node_id: 'vision-1',
+    source: 'detector',
+    severity: 'detection',
+    label: 'person',
+    sub_label: null,
+    attributes: [],
+    description: null,
+    retain: false,
+    false_positive: null,
+    zones: [],
+    start_utc: '2026-11-14T10:00:00Z',
+    end_utc: '2026-11-14T10:00:20Z',
+    revision: 1,
+    state: 'closed',
+    footage: { state: 'available' },
+    has_thumbnail: false,
+    reviewed: false,
+    ...over,
+  };
+}
+
+export function exportJob(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id: `00000000-0000-4000-8000-${id.padStart(12, '0')}`,
+    camera_id: 'cam01',
+    from_utc: '2026-11-14T09:00:00Z',
+    to_utc: '2026-11-14T09:05:00Z',
+    state: 'ready',
+    byte_length: 52_000_000,
+    created_utc: '2026-11-14T09:10:00Z',
+    expires_utc: null,
+    created_by_user_id: ME.id,
+    failure_code: null,
+    ...over,
+  };
+}

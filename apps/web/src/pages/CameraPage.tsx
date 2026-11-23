@@ -1,0 +1,342 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { getCamera, getCoverage } from '../api/client.ts';
+import type { Camera, Interval } from '../api/types.ts';
+import { useHotkeys } from '../lib/keyboard.ts';
+import { useClips, type ClipItem } from '../lib/clips.ts';
+import { ClipPlayer } from '../components/ClipPlayer.tsx';
+import { DAY_MS, clampEnd, edgeForDay, presentEnd, spanEnding } from '../lib/window.ts';
+import { CoverageBar } from '../components/CoverageBar.tsx';
+import { HlsPlayer, type PlayerFailure } from '../components/HlsPlayer.tsx';
+import { LiveView } from '../components/LiveView.tsx';
+import { CaptureControl } from '../components/CaptureControl.tsx';
+import { PtzControl, canMove } from '../components/PtzControl.tsx';
+import { RecentClips } from '../components/RecentClips.tsx';
+import { Transport, togglePlayback, toggleFullscreen } from '../components/Transport.tsx';
+import { archiveWindow, browserTimeZone, dayBounds, formatClock, formatUtc, nowMs, parseClock, playlistUrl, ymdOf, type Window } from '../lib/time.ts';
+import { CaptureBadge } from './LivePage.tsx';
+
+/** What the J and L keys move, whatever step the menu holds. */
+const QUICK_SECONDS = 10;
+const DEFAULT_STEP_SECONDS = 60;
+
+export function failureText(f: PlayerFailure): string {
+  if (f.httpStatus === 410) return 'This footage has expired and was removed by retention.';
+  if (f.httpStatus === 404) return 'No recording was found for this time.';
+  if (f.httpStatus === 403 || f.httpStatus === 401) return 'You may not play this recording.';
+  return 'The recording could not be played.';
+}
+
+function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(nowMs);
+  useEffect(() => {
+    const t = setInterval(() => setNow(nowMs()), intervalMs);
+    return () => clearInterval(t);
+  }, [intervalMs]);
+  return now;
+}
+
+/** Remounts the page per camera so no state leaks between cameras. */
+/** Moves a player to a time in seconds; kept out of the component so the state it holds stays untouched. */
+function seekTo(player: HTMLVideoElement, seconds: number): void {
+  player.currentTime = seconds;
+}
+
+export function CameraRoute() {
+  const { id = '' } = useParams();
+  return <CameraPage key={id} id={id} />;
+}
+
+function CameraPage({ id }: { id: string }) {
+  const timeZone = useMemo(() => browserTimeZone(), []);
+  const now = useNow(30_000);
+  const today = ymdOf(now, timeZone);
+
+  const [camera, setCamera] = useState<Camera | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  // The right edge of the timeline; null follows the present (a few hours ahead of now).
+  const [pinnedEnd, setPinnedEnd] = useState<number | null>(null);
+  const [intervals, setIntervals] = useState<Interval[]>([]);
+  const [coverageError, setCoverageError] = useState<string | null>(null);
+  const [archive, setArchive] = useState<Window | null>(null);
+  /** A clip file playing in place of the recording: its URL, where it starts and where playback began. */
+  const [clip, setClip] = useState<{ url: string; start: number; end: number; at: number } | null>(null);
+  const [positionMs, setPositionMs] = useState<number | null>(null);
+  const [playError, setPlayError] = useState<string | null>(null);
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const [stepSeconds, setStepSeconds] = useState(DEFAULT_STEP_SECONDS);
+  const [speed, setSpeed] = useState(1);
+
+  const following = pinnedEnd === null;
+  const end = pinnedEnd ?? presentEnd(now);
+  const bounds = useMemo(() => spanEnding(end, timeZone), [end, timeZone]);
+  const range = useMemo(() => ({ fromMs: bounds.startMs, toMs: bounds.endMs }), [bounds]);
+  const dayClips = useClips(id, range, following ? 60_000 : null);
+
+  /** Moves the right edge; reaching the present edge again follows the present. */
+  const setEnd = useCallback(
+    (target: number) => {
+      const at = nowMs();
+      setPinnedEnd(target >= presentEnd(at) ? null : clampEnd(target, at));
+    },
+    [],
+  );
+  /** Shows the day of a moment when the bar does not already show it. */
+  const reveal = useCallback(
+    (ms: number) => {
+      if (ms < bounds.startMs || ms > bounds.endMs) setEnd(edgeForDay(ymdOf(ms, timeZone), nowMs(), timeZone));
+    },
+    [bounds, timeZone, setEnd],
+  );
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    getCamera(id, ctl.signal)
+      .then(setCamera)
+      .catch((e: unknown) => {
+        if (!ctl.signal.aborted) setCameraError(e instanceof Error ? e.message : 'Camera not found.');
+      });
+    return () => ctl.abort();
+  }, [id]);
+
+  // Coverage of the bar, up to now; refreshed each minute while the bar follows the present.
+  useEffect(() => {
+    const ctl = new AbortController();
+    const load = () => {
+      const to = Math.min(bounds.endMs, nowMs());
+      if (to <= bounds.startMs) {
+        setIntervals([]);
+        return;
+      }
+      getCoverage(id, formatUtc(bounds.startMs), formatUtc(to), ctl.signal)
+        .then((iv) => {
+          setIntervals(iv);
+          setCoverageError(null);
+        })
+        .catch((e: unknown) => {
+          if (!ctl.signal.aborted) setCoverageError(e instanceof Error ? e.message : 'Coverage could not be loaded.');
+        });
+    };
+    load();
+    const t = following ? setInterval(load, 60_000) : undefined;
+    return () => {
+      ctl.abort();
+      clearInterval(t);
+    };
+  }, [id, bounds, following]);
+
+  const markers = useMemo(() => (dayClips.status === 'ready' ? dayClips.data : []), [dayClips]);
+
+  /** The clip file that covers this moment, the newest when several do. Clips play in full HD. */
+  const clipAt = useCallback(
+    (ms: number): ClipItem | null => {
+      let found: ClipItem | null = null;
+      for (const m of markers) {
+        if (m.playUrl && m.endMs !== null && ms >= m.startMs && ms < m.endMs && (!found || m.startMs > found.startMs)) found = m;
+      }
+      return found;
+    },
+    [markers],
+  );
+
+  const play = useCallback(
+    (ms: number) => {
+      const hit = clipAt(ms);
+      if (hit?.playUrl && hit.endMs !== null) {
+        setPlayError(null);
+        setClip({ url: hit.playUrl, start: hit.startMs, end: hit.endMs, at: ms });
+        setPositionMs(ms);
+        setArchive({ fromMs: hit.startMs, toMs: hit.endMs });
+        return;
+      }
+      setClip(null);
+      reveal(ms);
+      const w = archiveWindow(ms, dayBounds(ymdOf(ms, timeZone), timeZone).endMs, nowMs());
+      if (!w) return;
+      setPlayError(null);
+      setPositionMs(w.fromMs);
+      setArchive(w);
+    },
+    [clipAt, reveal, timeZone],
+  );
+
+  const goLive = () => {
+    setClip(null);
+    setArchive(null);
+    setPositionMs(null);
+    setPlayError(null);
+    setPinnedEnd(null);
+  };
+
+  /** Moves the playback position, crossing midnight when needed. Stepping forward into the present goes live. */
+  const doJump = (seconds: number) => {
+    if (clip && archive) {
+      // Inside the clip the step stays on the clip file; past its ends the recording takes over.
+      const target = (positionMs ?? clip.at) + seconds * 1000;
+      if (video && target >= clip.start && target < clip.end) {
+        seekTo(video, (target - clip.start) / 1000);
+        setPositionMs(target);
+        return;
+      }
+      setClip(null);
+    }
+    const base = archive ? (positionMs ?? archive.fromMs) : nowMs();
+    const target = base + seconds * 1000;
+    if (target >= nowMs() - 1000) {
+      if (seconds > 0) goLive();
+      else return;
+      return;
+    }
+    reveal(target);
+    const w = archiveWindow(target, dayBounds(ymdOf(target, timeZone), timeZone).endMs, nowMs());
+    if (w) {
+      setPlayError(null);
+      setPositionMs(w.fromMs);
+      setArchive(w);
+    }
+  };
+
+  const goTo = (text: string): string | null => {
+    const ms = parseClock(text, ymdOf(end - 1, timeZone), timeZone);
+    if (ms === null) return 'Enter a time like 14:05 or 14:05:30.';
+    if (ms >= nowMs() - 1000) return 'That time has not happened yet.';
+    play(ms);
+    return null;
+  };
+
+  // Left and right step by the chosen amount; j and l move 10 s; k and space pause; g goes live; f is full screen.
+  useHotkeys({
+    ArrowLeft: () => doJump(-stepSeconds),
+    ArrowRight: () => doJump(stepSeconds),
+    j: () => doJump(-QUICK_SECONDS),
+    l: () => doJump(QUICK_SECONDS),
+    k: () => togglePlayback(video),
+    ' ': () => togglePlayback(video),
+    g: goLive,
+    f: () => toggleFullscreen(video),
+  });
+
+  const src = archive && !clip ? playlistUrl(id, archive.fromMs, archive.toMs) : null;
+  const panBy = (delta: number) => setEnd(end + delta);
+
+  if (cameraError) {
+    return (
+      <div className="space-y-2">
+        <p role="alert" className="text-danger">{cameraError}</p>
+        <Link to="/" className="text-accent hover:underline">Back to cameras</Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Link to="/" className="text-accent hover:underline">Cameras</Link>
+        <span className="text-muted" aria-hidden="true">/</span>
+        <h1 className="text-base font-semibold">{camera?.name ?? id}</h1>
+        {camera && <CaptureBadge camera={camera} />}
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-line bg-panel">
+        <div className="relative">
+        {clip ? (
+          <ClipPlayer
+            key={`${clip.url}@${clip.at}`}
+            src={clip.url}
+            start={clip.start}
+            at={clip.at}
+            mediaRef={setVideo}
+            className="aspect-video w-full"
+            onTime={setPositionMs}
+            onFailure={() => setPlayError('This clip could not be played.')}
+          />
+        ) : archive && src ? (
+          <HlsPlayer
+            key={src}
+            src={src}
+            audioId={id}
+            controls={false}
+            mediaRef={setVideo}
+            className="aspect-video w-full"
+            // Wall clock from the playlist when it has it; otherwise playlist time, which skips gaps.
+            onTime={(sec, wall) => setPositionMs(wall ?? archive.fromMs + sec * 1000)}
+            onFailure={(f) => setPlayError(failureText(f))}
+          />
+        ) : (
+          <LiveView key={id} cameraId={id} className="aspect-video w-full" mediaRef={setVideo} />
+        )}
+        {recording && <span className="rec-dot pointer-events-none absolute right-3 top-3" role="img" aria-label="Recording" />}
+        </div>
+        <div className="border-t border-line">
+          <Transport
+            video={video}
+            live={!archive}
+            badge={
+              <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${archive ? 'bg-panel2 text-muted' : 'bg-danger text-white'}`}>
+                {archive ? 'PLAYBACK' : 'LIVE'}
+              </span>
+            }
+            stepSeconds={stepSeconds}
+            onStepSeconds={setStepSeconds}
+            onStep={(d) => doJump(d * stepSeconds)}
+            onGoTo={goTo}
+            speed={speed}
+            onSpeed={setSpeed}
+            onLive={goLive}
+            extra={camera && <CaptureControl cameraId={camera.id} onActive={setRecording} />}
+          />
+          {((archive && positionMs !== null) || playError) && (
+            <div className="flex flex-wrap items-center gap-2 px-3 pb-2 text-sm">
+              {archive && positionMs !== null && (
+                <span className="tabular-nums" data-testid="position-label">
+                  {ymdOf(positionMs, timeZone)} {formatClock(positionMs, timeZone)}
+                </span>
+              )}
+              {playError && <span role="alert" className="text-danger">{playError}</span>}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <section className="space-y-2 rounded-lg border border-line bg-panel p-2" aria-label="Recordings">
+        <div className="flex flex-wrap items-center gap-1">
+          <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end - DAY_MS)} aria-label="Earlier by a day">
+            &lsaquo;
+          </button>
+          <input
+            type="date"
+            className="field !w-auto !min-h-7 !px-1.5 text-sm"
+            value={ymdOf(archive && positionMs !== null ? positionMs : end - 1, timeZone)}
+            max={today}
+            aria-label="Day"
+            onChange={(e) => e.target.value && setEnd(edgeForDay(e.target.value, nowMs(), timeZone))}
+          />
+          <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end + DAY_MS)} disabled={following} aria-label="Later by a day">
+            &rsaquo;
+          </button>
+          <button type="button" className="btn !min-h-7 !px-2 text-sm" onClick={() => setPinnedEnd(null)} disabled={following}>
+            Today
+          </button>
+        </div>
+        <CoverageBar
+          intervals={intervals}
+          fromMs={bounds.startMs}
+          toMs={bounds.endMs}
+          nowMs={now}
+          timeZone={timeZone}
+          positionMs={archive ? positionMs : following ? now : null}
+          onPick={play}
+          onPan={panBy}
+          items={markers}
+        />
+        {coverageError && <p role="alert" className="text-danger">{coverageError}</p>}
+        <p className="text-xs text-muted">Click the bar to play from that time. The ? lists the keys.</p>
+      </section>
+
+      {camera && canMove(camera) && <PtzControl camera={camera} />}
+
+      <RecentClips cameraId={id} cameraName={camera?.name ?? id} timeZone={timeZone} onPlay={play} />
+    </div>
+  );
+}

@@ -1,0 +1,471 @@
+# watchpost-web
+
+The Watchpost NVR web interface, built with TypeScript, React, Vite and Tailwind. The hub
+serves the production build.
+
+Part of Watchpost NVR. Architecture, roadmap and decisions live in the main project
+repository.
+
+## Features
+
+### Accounts and sign-in
+
+- First-run setup: the setup token from the hub's data directory, plus the first admin's
+  user name, e-mail, display name and password. The hub signs the new admin in.
+- Sign-in with the hub's cookie session. Unsafe requests carry the per-session token in
+  `X-CSRF-Token`. The token stays in memory and is read again from `GET /me` after a reload.
+- Sign-up from the sign-in page while the hub's registration setting is `approval`. The
+  page always ends on "Waiting for approval", because the hub gives the same answer whether
+  or not the name or e-mail is taken. A pending account cannot sign in.
+- Forced password change: a session in state `password_change_required` (new account, reset
+  password) shows only the change form and sign-out.
+- Recent sign-in. When the hub refuses an admin change with `recent_sign_in_required`, a
+  dialog asks for the password, calls `POST /session/reauth` and repeats the request once
+  (`src/components/ReauthDialog.tsx`, `request` in `src/api/client.ts`).
+- The one-time code step (TOTP) is not built. The page says so and offers sign-out.
+
+### Users (admin)
+
+List with status and role filters, a badge for accounts waiting for approval, create,
+approve with a role and camera grants, reject, change role, disable and enable, reset
+password, end sessions, camera grants and delete. The hub's refusals (last active admin,
+taken name or e-mail, common password) are shown in plain words. The page offers the roles
+`viewer` and `admin` and the grants "Live" (`view_live`) and "Recordings" (`view_archive`),
+the ones the hub accepts today. An admin sees every camera without grants.
+
+### Cameras (admin)
+
+- Add-camera wizard: name and ID, address, a login or "use the login of camera X", probe,
+  a stream test on the storage node, the 24/7 profile and save. An address typed without a port
+  offers "Find ports", which lists the camera ports open on that host and fills in `host:port`
+  when an ONVIF port answers. A save without a port is refused with a plain sentence, and the
+  wizard stays open so the address can be fixed. The stream test is kept per profile: a failed
+  main test does not block saving with the sub profile.
+- On the camera page: edit the name and profile, replace the login, and remove the camera.
+  Removal keeps the footage under retention, and the confirmation says so.
+- Import from TOML (see "Import configuration").
+- The login is write-only. It goes with the probe, the test and the save, is shown nowhere,
+  and is cleared once sent, so a retry asks for it again.
+- A `207` answer is shown per node as accepted, refused or unreachable. A partial result is
+  never reported as success.
+
+### Live grid (`/`)
+
+- One tile per camera the user may watch (`view_live`). Each tile creates a live session
+  (`POST /cameras/{id}/live`) and deletes it when the tile unmounts.
+- Video plays with Media Source Extensions from the session's `live.mp4` (`src/lib/mse.ts`).
+  The picture stays about one second behind the newest frame and jumps forward when it is
+  three seconds behind.
+- HLS (hls.js) plays the session's `index.m3u8` instead when the browser has no MSE, the
+  codec is not H.264, the stream fails before it starts, or it fails again after three
+  reconnects.
+- A failed stream is rebuilt with backoff. A refused one gets a new session.
+- Each tile shows the camera's state (`capturing`, `stale` or `offline`). A Move button opens
+  the PTZ pad when the camera has PTZ and the user holds the `ptz` action.
+
+### Sound
+
+- One camera at a time has sound. The choice (camera and volume) is kept in this browser
+  under `watchpost.audio`, is shared between tabs, and is cleared at sign-in and sign-out.
+  Every other player stays muted.
+- The sound icon sits at the bottom right of each live and recorded picture. Muted, it is
+  dim. With sound on, it fades after 2.5 s without pointer movement, comes back on hover, and
+  shows a volume slider with the percentage.
+- When the browser blocks sound before a user gesture, the icon says so. The next click or
+  key press on the page turns sound on.
+- Sound needs an AAC track in the stream. The player adds the `mp4a.40.2` codec to the source
+  buffer only when the initial segment carries an audio track (`audioCodec` in
+  `src/lib/mse.ts`). See "Contract gaps" for the live stream.
+- Clips use the browser's own controls, which include sound.
+
+### Camera page (`/camera/{id}`)
+
+The page has a header with the camera name and its state, the player, the day controls, the
+timeline, the transport row, the PTZ pad when available, and Recent clips.
+
+**Player.** The live picture shows a LIVE badge. A recording shows PLAYBACK. While a manual
+recording runs, a REC dot shows in the picture's top right corner.
+
+**Timeline window** (`src/lib/window.ts`).
+
+- The bar starts at midnight two days before the day under its right edge. Yesterday and the
+  day before are always shown in full, and today is shown up to now.
+- Its right edge follows the present by four hours. That part is the future: hatched and
+  empty.
+- Drag the bar to pan. Arrow keys past its edges pan too. The day buttons move by a day. A
+  day picked in the date box puts that day's end plus four hours at the right, never past the
+  present edge. Reaching the present follows it again, and Today returns to it. A pan reaches
+  back 60 days at most.
+- The bar is 27 px high. It has an hour scale whose labels thin out as the bar narrows, day
+  boundaries with the date, and a time readout under the pointer or the keyboard cursor.
+  Recorded, uncertain and gap colours have a legend.
+- A click on the bar plays from that time. The future cannot be played.
+- Keys with the bar focused: arrows move 1 min, Shift with arrows moves 10 min, Page Up and
+  Page Down move 1 h, Home and End go to the span's start and to the latest playable second,
+  and Enter or Space plays from the cursor.
+
+**Markers.** Clips and events show as 24 px squares above the bar, all the same size, with the
+icon of their kind. A manual clip has an accent border. An hour shows under a marker when there
+is room. A count badge marks a group. Hovering shows the range and what it is. Clips up to five
+minutes apart form one marker, and short clips (two minutes or less) up to ten minutes apart
+do too. Markers of expired footage are dimmed.
+
+**Transport.**
+
+- Play or pause. Step back and forward by the step: 10 s, 1 min (the default), 10 min, 1 h, or
+  a typed length such as `45s`, `5m` or `2h` (1 s to 24 h). Forward is disabled on the live
+  picture.
+- Speed of 0.5x, 1x, 1.5x, 2x or 4x for recordings. The live picture always plays at 1x.
+- A typed time to go to, such as `14:05` or `14:05:30`, in the browser's time zone.
+- The Record control, centred in the free space, then Go live, and the `?` button that lists
+  the keys.
+
+**Recording** (manual capture, `src/components/CaptureControl.tsx`, `src/lib/capture.ts`).
+
+- Record starts a recording of the camera's main stream for the length chosen in the menu:
+  5min, 15min, 30min, 1h, 1h 30min, 3h or Custom. The menu starts on 30min. A custom length
+  is a whole number of seconds or minutes from 5 s to 8 h. The user needs the live grant on
+  the camera.
+- The server holds the deadline. The page asks for the state every 10 s and shows the time
+  left as a countdown, such as `-1:30:00`.
+- While recording, the button reads Recording and a click stops it. The menu gives way to the
+  countdown. The fill and the REC dot breathe slowly, and a sheen crosses the label every six
+  seconds. Reduced motion turns the animation off.
+- Stopping keeps the parts already saved, and the note says so. Notes appear in a popup under
+  the control for 12 s. A click keeps the note, and a click elsewhere or Escape closes it.
+- Two arrangements exist. `button-first` (the project default) keeps the button on the left
+  and the menu on its right. The menu leaves downwards and the countdown comes from above.
+  `select-first` puts the menu on the left and the button on its right. On start, the button
+  slides left into the menu's place, and the countdown takes the right side.
+- The default is `RECORD_LAYOUT` in `src/lib/capture.ts`. To try the other layout in one
+  browser, run `localStorage.setItem('watchpost.record.layout', 'select-first')` in the console
+  and reload. Remove the key to go back.
+
+**Playing a recording.** The archive plays through `/cameras/{id}/playlist?from&to` (HLS, from
+the 24/7 sub stream). The position label shows the wall-clock time from the playlist. Stepping
+forward into the present returns to live.
+
+**Playing a clip.** A marker or a click on a clip plays the clip file itself, the main stream
+in full HD (FHD), with its sound and the browser's controls. Stepping inside the clip stays on
+the file. Past its ends, the recording takes over.
+
+**Keys.**
+
+- Left and right step by the chosen step. `j` and `l` move 10 s. `k` or Space plays or pauses.
+  `g` goes live. `f` toggles full screen.
+- The keys are ignored while a form control, a button or the timeline has focus.
+
+**Time zone.** Times, day boundaries and typed times use the browser's time zone. Requests to
+the hub use UTC.
+
+**PTZ pad** (`src/components/PtzControl.tsx`, `src/lib/ptz.ts`, `src/lib/float.ts`).
+
+- The pad shows when the camera reports PTZ and the user holds the `ptz` action. Zoom buttons
+  show when the camera reports zoom. Presets (from `GET /cameras/{id}/presets`) show when the
+  camera reports them. Recalling a preset sends `recall_preset`.
+- A press sends one move at speed 0.25 for 800 ms (`duration_ms`). The camera stops by itself.
+  The Stop button sends `stop`. Releasing the press sends nothing.
+- Each press needs a control lease (`POST /cameras/{id}/ptz/control`), which the page renews
+  before it expires. Each command carries an increasing sequence, so a delayed command cannot
+  restart movement after a stop or after another controller.
+- A lease that lapsed or was taken is taken again once, and the press is sent again.
+- A camera held by another user answers 409 `ptz_control_held`. The pad says how many seconds
+  to wait, from `Retry-After`.
+- Shift with the arrow keys pans and tilts. Shift with Page Up and Page Down zooms.
+- The pad floats over the page by default. Dock puts it under the timeline. Float returns it
+  to the page. Keep open (pin) stops it from hiding. Hide hides it at once.
+- A floating pad hides after 12 s when it was not used and 25 s after its last use. It waits
+  while the pointer is on it. A hidden pad leaves a PTZ tab on the window edge it sat closest
+  to.
+- A floating pad moves by its header. It snaps to the corners, the bottom centre and the side
+  middles of the page area, and to the window's left corner and middle when dropped close to
+  one. It resizes from its left and right sides, from 140 to 360 px. The choices stay on this
+  device (`watchpost.ptz.view`).
+- The speed slider exists in code and is off (`SPEED_CONTROL`).
+- A 501 answer shows "Not available yet" and removes the pad. A 403 says the account may not
+  move the camera. A 503 says the vision node cannot be reached.
+
+**Recent clips.**
+
+- The camera's clips from the last week, newest first, six shown. A filter offers All, Manual,
+  Motion and Scheduled. A link opens the Media page for this camera. The list refreshes each
+  minute.
+- Each row has a still picture, the heading (see "Clip titles"), and a detail line such as
+  `1min · manual · by <name>`. The line shows the length, the kind, who made the clip (`by
+  Vision`, `by system`), and the export state or `footage expired` when it applies.
+- Play plays a clip file in the row, with the browser's controls and its sound. An event with no
+  clip file plays the recording from the event's start. Download saves a file that exists.
+- Still pictures are taken in the browser from the first half second of the clip file, when the
+  row is near the screen. At most two are taken at a time. They stay for the page's life. Nothing
+  is transcoded.
+
+### Clip titles
+
+Titles read `Cam01 · Sun, 22/11/2026, 09:22:34am · FHD` (`stampOf` and `clipHeading` in
+`src/lib/clips.ts`):
+
+- the camera, with `Camera 01` shortened to `Cam01` (other names stay as written),
+- the start in the viewer's time zone: weekday, day/month/year, and a 12-hour clock with a
+  lowercase `am` or `pm`, built by hand so the browser language does not change it,
+- the quality: `FHD` for the main stream, `SD` for the sub stream. Events without a clip file
+  have no quality part.
+
+Each clip file names who made it: a user (the name, or `a removed user`), `Vision` for a
+detection, `system`, or `unknown` for recordings made before the hub kept the name.
+
+### Media page (`/media`)
+
+- Clip files of every camera the account may see, newest first, grouped as Today, Yesterday
+  and then by date.
+- Filters: cameras (also `?camera=ID` from a camera page), type (All, Manual, Motion) and period
+  (last 24 hours, last 7 days (the default), last 30 days). The page shows 24 cards and a Show
+  more button.
+- A card plays in place. Only one card plays at a time.
+- Access follows the grants. `view_archive` shows all of a camera's clips. `view_live` shows the
+  last 24 hours and the page marks such cameras "24 h". An admin holds both. A camera with
+  neither is not listed. The hub enforces the limit.
+
+### Events and exports
+
+- `/events`: events with camera and severity (alert, detection, motion) filters.
+- `/exports`: export jobs with their state, size and the quota in use, and a download link for
+  ready jobs. Starting an export is not built, and the page says so.
+
+### Side menu, themes and shell
+
+- A button at the top left collapses the menu to an icon rail, or hides it and brings it back.
+  The Appearance page under Settings offers the same choice as three radio buttons: Full, Icons
+  only and Hidden.
+  Below 1024 px the menu already is a rail, so the button hides it. The choice is kept per user in
+  this browser (`src/lib/sidebar.ts`).
+- Dark and light themes use CSS variables. The theme follows the OS until the user picks one.
+- The shell wraps every page. Phones get a bottom bar, widths from 768 px get an icon rail, and
+  widths from 1024 px get a labelled sidebar. The nav lists only the areas the signed-in role may
+  use.
+- Usable at phone width.
+
+## Pages
+
+| Route | Page | Roles | Hub routes it reads |
+| --- | --- | --- | --- |
+| `/` | Live grid | all | `GET /cameras`, `POST /cameras/{id}/live`, `DELETE /live-sessions/{id}` |
+| `/recordings` | Camera picker | all | `GET /cameras` |
+| `/camera/{id}` | Camera page: player, timeline, transport, recording, PTZ, Recent clips | all | `GET /cameras/{id}`, `/coverage`, `/playlist`, `/live`, `GET /cameras/{id}/clips`, `POST`, `GET`, `DELETE /cameras/{id}/capture`, `GET /events`, `GET /exports`, `POST /cameras/{id}/ptz/control`, `POST /cameras/{id}/ptz`, `GET /cameras/{id}/presets` |
+| `/media` | Clip files of every camera you may open, newest first, by day. A card plays in place | all | `GET /cameras`, `GET /cameras/{id}/clips`, `GET /media/{id}` |
+| `/events` | Events with camera and severity filters | all | `GET /events` |
+| `/exports` | Export jobs, quota, download link | all | `GET /exports`, `GET /exports/{id}/download` |
+| `/cameras`, `/cameras/{id}` | Camera list and detail; admins also edit name, profile and login, and remove the camera | admin, operator | `GET /cameras`, `PATCH /cameras/{id}`, `PUT /cameras/{id}/credentials`, `DELETE /cameras/{id}?keep_footage=true` |
+| `/cameras/import` | Import cameras from TOML: preview, merge or replace, per-camera results | admin | `GET /cameras`, `GET /nodes`, `POST /cameras`, `PATCH /cameras/{id}`, `DELETE /cameras/{id}?keep_footage=true` |
+| `/cameras/new` | Add-camera wizard: port discovery, probe, stream test, 24/7 profile, save | admin | `GET /nodes`, `POST /cameras/discover`, `POST /cameras/probe`, `POST /cameras/test`, `POST /cameras` |
+| `/users` | Users: filters, approval queue, create, role, status, password reset, sessions, grants, delete | admin | `/users`, `/users/{id}/*`, `/grants` |
+| `/settings/general` | Account and version | admin, operator | `GET /about`, `GET /me` |
+| `/settings/storage` | Free space against the reserve | admin, operator | `GET /health/overview` |
+| `/settings/notifications` | Your notification settings, read-only | all | `GET /me/notifications` |
+| `/settings/appearance` | Light and dark toggle, side menu choice, instance default | all | `GET /settings/appearance` |
+| `/settings/account` | Change your password | all | `PUT /me/password` |
+| `/settings/sign-up` | Sign-up on (with approval) or off | admin | `GET`, `PUT /settings/registration` |
+| `/settings/nodes` | Node registry | admin | `GET /nodes` |
+| `/system` | Hub readiness, nodes, free space, camera health | admin, operator | `GET /health`, `/health/overview`, `/about` |
+
+Roles follow `x-access` in the hub contract. A direct link to a page the role may not use
+shows "Not found" and does not call the hub. The hub still checks every request. The nav
+filter is a convenience, not the protection.
+
+When the hub answers a route with 501, the page shows "Not available yet" and what the page
+will do once the hub offers it. It never shows a success for work the hub did not do. A 403 or
+a 5xx shows the hub's message as an error.
+
+## Develop
+
+Needs Node 22.22.2 or newer and npm.
+
+```sh
+npm ci
+npm run dev        # http://127.0.0.1:5173, proxies /api to the hub on 127.0.0.1:18800
+```
+
+`WATCHPOST_HUB=http://host:port npm run dev` points the proxy elsewhere.
+
+Checks, in the order CI runs them:
+
+```sh
+npm run lint
+npm run typecheck
+npm test           # vitest, once; `npm run test:watch` keeps it running
+npm run build      # writes dist/; `npm run preview` serves it
+```
+
+### Mock mode
+
+`npm run dev:mock` runs the interface without the hub. A Vite plugin (`mock/plugin.ts`) answers
+the part of `/api/v1` the pages use, from memory:
+
+- sign-in, accounts (`mock/accounts.ts`: setup token, sign-up, approval, roles, grants, password
+  change, re-auth and the last-admin guard, with the hub's error codes),
+- cameras, coverage with gaps, live and archive playlists,
+- PTZ on the Garage camera, with three presets and the `duplicate` answer for a repeated command
+  ID,
+- sample events and exports, which feed the timeline markers and Recent clips,
+- simulated camera management.
+
+Any other route answers 501 "not implemented".
+
+- Sign in as `demo`. The password is printed in the terminal. The sample accounts include one
+  waiting for approval. A viewer sees only the cameras it has grants for.
+- `WATCHPOST_MOCK_FIRST_RUN=1` starts with no account and prints a setup token.
+- `WATCHPOST_MOCK_REAUTH=1` asks for the password before every admin change.
+- `WATCHPOST_MOCK_ROLE=viewer` (or `operator`) signs the demo user in with that role. The default
+  is `admin`.
+- `WATCHPOST_MOCK_UNAVAILABLE=events,exports` answers 501 for the named areas: `events`,
+  `exports`, `ptz`, `users`, `nodes`, `health-overview`, `about`, `notifications` and
+  `appearance`.
+- Camera management: a password of `wrong-password` fails the probe, and an address starting
+  with `192.0.2.99` fails the stream test. The ID `partial-demo` gives a `207` with the vision
+  node unreachable. Removing `partial-demo` answers `207` with the storage node unreachable, and
+  the camera stays. An ID that starts with `pinned` is refused with `409 defined_by_operator`.
+- The mock has no clip files (`/cameras/{id}/clips`, `/media/{id}`) and no manual recording
+  (`/cameras/{id}/capture`). Those answer 501 there. The Media page has no clips to list, the
+  Record control reports a failed request, and clip playback does not run.
+- The live and archive playlists need a test video once: `npm run mock:media` (needs FFmpeg).
+  The files go to the ignored `mock/media/`.
+
+### API types
+
+`src/api/schema.d.ts` is generated from the hub contract (`hub.openapi.yaml` in
+watchpost-contracts, version 0.9.0 at the time of writing) and committed:
+
+```sh
+CONTRACT=../watchpost-contracts/openapi/hub.openapi.yaml npm run gen:api
+```
+
+## Build and serve
+
+`npm run build` writes the static site to `dist/`. The router uses the URL hash, so the hub
+needs no rewrite rules. It serves `dist/` at the site root (`/index.html`, `/assets/*`) next to
+`/api/v1`. Point the hub's web directory setting at this folder.
+
+## Import configuration
+
+Replacement skips removals after any failed or partial change. Refresh the camera list and
+reconcile the per-camera results before retrying. Successful changes are not rolled back.
+Invalid plans send no requests.
+
+`/cameras/import` (admin) takes TOML pasted or loaded from a file, up to 256 KiB and 100
+cameras. The text may be a whole node configuration or only `[[camera]]` tables. Other
+sections are listed as not read. The preview is a parsed view of the cameras, not the file a
+node will hold. The hub sends each node what it needs, and the node writes its own managed
+file. Fields of a `[[camera]]` table:
+
+| Field | Meaning |
+| --- | --- |
+| `id` (required) | Lower case letters, digits and dashes, 32 characters at most. |
+| `name` (required) | 1 to 100 characters. |
+| `onvif` (required) | Camera address, `host` or `host:port`. `address` works as an alias. No scheme, path or bracketed IPv6 address. |
+| `profile` | 24/7 recording profile: `main`, `sub`, `primary` or `secondary`. Absent means `sub` for a new camera and no change for an existing one. |
+| `username`, `password` | The camera login, both or neither. Sent once and dropped. |
+| `use_login_of` | ID of a camera on the same node whose login to reuse. Not combined with `username`. |
+| `storage_node` | Storage node ID. Absent uses the node chosen on the page. |
+| `vendor` | Sent when an existing camera is updated; not sent for a new one. |
+| `verify` | `false` keeps a camera that is offline now. Absent means true. |
+
+`credential`, `main_path`, `sub_path`, `restreamer_source`, `recording`, `motion`, `detection`
+and `zone` belong to the node files. They are ignored with a warning. A new camera needs a
+login: its own, `use_login_of`, or one entered on the page for all of them.
+
+```toml
+[[camera]]
+id = "front-door"
+name = "Front door"
+onvif = "192.0.2.10:5000"
+profile = "sub"
+username = "viewer"
+password = "change-me"
+
+[[camera]]
+id = "garage"
+name = "Garage"
+onvif = "192.0.2.11:5000"
+use_login_of = "front-door"
+```
+
+With cameras already on the hub, the page offers two modes. Merge, the default and the
+recommended one, adds new cameras and updates the ones with the same ID (name, profile and
+vendor). The address changes only when its box is ticked, because the hub does not show
+addresses and a change restarts the node's stream relay. Merge leaves the other cameras alone.
+Replace also removes the cameras that are not in the text, behind a warning that names them and
+a checkbox. The footage stays under retention. Changes go out one camera at a time (additions,
+then updates, then removals), and each result is shown, including `207` and node refusals.
+Nothing is sent while any camera has an error. Passwords in the text or the login form are not
+shown in the preview. They are sent once, and the text and the form are cleared afterwards, so a
+retry asks for them again.
+
+[smol-toml](https://github.com/squirrelchat/smol-toml) 1.9.1 does the parsing (BSD-3-Clause,
+no dependencies, pinned). TOML has enough edge cases, such as multi-line and escaped strings,
+dotted keys and inline tables, that a subset parser written for this page would read some node
+files wrongly without saying so.
+
+## Hub dependencies
+
+- Served by the hub build described in its README: sign-in and accounts, cameras and their
+  management, live sessions, coverage, archive playlist, PTZ and presets, manual capture, clip
+  files and the media relay, the node list, and the settings routes used above.
+- Answered with 501 by the hub today: `GET /events` and `GET /exports`. The timeline markers and
+  the Events and Exports pages show nothing or "Not available yet" until the hub serves them.
+  Recent clips and the Media page read clip files and do not need them.
+
+## Planned, not built
+
+- Notification and retention settings (the pages are read-only or absent).
+- Starting exports from a camera's recordings.
+- Vision-node assignment in the add-camera wizard.
+- The TOTP step. The page explains it and offers sign-out.
+
+## Contract gaps (hub.openapi.yaml 0.9.0)
+
+- Live view. The contract describes a WebSocket that carries fMP4. The hub serves HLS files and
+  a `live.mp4` stream for each session. Its live session answer adds `playlist_path`, which the
+  0.9.0 `LiveSession` does not declare. The player takes `playlist_path` and uses `connect_path`
+  only when the answer has no `playlist_path` (`liveManifestPath` in
+  `src/components/LiveView.tsx`). The `live.mp4` stream is used only when the manifest path ends
+  in `index.m3u8`.
+- `UserSettings` (`PUT /me/settings`) holds a theme, a scale and the camera layout, and it
+  refuses other fields. The side menu choice therefore lives in this browser, per user
+  (`src/lib/sidebar.ts`). A field for it in the contract would let the choice follow the user
+  across devices.
+- `EventSource` is `detector`, `motion` or `manual`. There is no scheduled clip. The interface
+  maps the three it knows, and a `scheduled` source should the contract add one, to the clip kinds
+  Manual, Motion and Scheduled. No data produces Scheduled today. Exports count as manual clips.
+- PTZ refusals. A move held by another user answers 409 `ptz_control_held` with `Retry-After`,
+  and the pad shows the seconds. The hub README also lists 429 for the rate limit, with
+  `Retry-After`. The pad shows the hub's message for that answer and for other refusals.
+
+The archive playlist is HLS with `EXT-X-PROGRAM-DATE-TIME` per segment, as the contract describes
+from 0.5.0. The playhead marker takes its wall-clock time from it.
+
+## Status
+
+Served by the hub on a staging host. Sign-in, the camera page, the coverage bar with real gaps and
+click-to-play were checked there in headless Chromium against recordings from a physical camera.
+
+Open:
+
+- Firefox and mobile Chrome.
+- Live view on a physical camera, including live sound.
+- PTZ on a real camera. PTZ has not moved a real camera.
+- Manual recording, clip playback and the Media page against a hub with a camera.
+
+The shell and the pages beyond live and recordings are checked by unit tests against a stubbed
+hub and by the mock hub. They have not been run against a hub that serves those routes. The
+account pages (setup, sign-up, password change, re-auth, Users, sign-up setting) are checked by
+unit tests and the mock hub, and they have not run against the hub's account routes yet. The
+camera management pages, the removal and the import are checked by unit tests and the mock hub
+only. They have not run against the hub's camera routes or a camera. The transport, timeline,
+markers and PTZ pad are checked by unit tests and the mock hub. The recording control and the
+clip titles are checked by unit tests only.
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE).
+
+CI runs lint, typecheck, test and build from `.forgejo/workflows/test.yml` on the project's Forgejo
+runner. GitHub holds a replica.

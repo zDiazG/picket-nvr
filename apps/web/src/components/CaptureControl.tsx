@@ -1,0 +1,269 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MiniSelect } from './MiniSelect.tsx';
+import { getCapture, newSessionId, startCapture, stopCapture, HubError } from '../api/client.ts';
+import type { CaptureSession } from '../api/types.ts';
+import {
+  DEFAULT_CHOICE, LENGTH_CHOICES, captureError, customSeconds, lengthFor, recordLayout, remainingText,
+  type CustomUnit, type LengthChoice,
+} from '../lib/capture.ts';
+
+const REFRESH_MS = 10_000;
+/** How long the note stays when nobody touches it. Clicking it keeps it until a click elsewhere. */
+const NOTE_MS = 12_000;
+/** The menu leaves (or the sides swap) in this long. */
+const SWAP_MS = 220;
+const NOTE_WIDTH = 288;
+
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+interface Note {
+  text: string;
+  x: number;
+  y: number;
+  pinned: boolean;
+}
+
+/**
+ * Starts, shows and stops the manual recording of one camera (ADR-0033), as a compact row for
+ * the transport bar. The server holds the session and its deadline; this view only asks and
+ * shows what the hub answers. The length menu and the Record button sit side by side in the
+ * order set by `recordLayout()`; starting or stopping moves them with a short animation.
+ */
+export function CaptureControl({ cameraId, onActive }: { cameraId: string; onActive?: (recording: boolean) => void }) {
+  const [session, setSession] = useState<CaptureSession | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [note, setNote] = useState<Note | null>(null);
+  const [choice, setChoice] = useState<LengthChoice>(DEFAULT_CHOICE);
+  const [custom, setCustom] = useState('30');
+  const [unit, setUnit] = useState<CustomUnit>('minutes');
+  const [now, setNow] = useState(() => Date.now());
+  const [layout] = useState(recordLayout);
+  const alive = useRef(true);
+  const group = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const nodes = useRef<{ button: HTMLElement | null; slot: HTMLElement | null }>({ button: null, slot: null });
+  const before = useRef<{ button: number; slot: number } | null>(null);
+
+  /** Shows a note in a popup under the control; no text removes it. */
+  const say = useCallback((text: string | null) => {
+    if (!text) return setNote(null);
+    const box = group.current?.getBoundingClientRect();
+    const x = Math.max(8, Math.min(box?.left ?? 8, window.innerWidth - NOTE_WIDTH - 8));
+    setNote({ text, x, y: (box?.bottom ?? 0) + 6, pinned: false });
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const current = await getCapture(cameraId);
+      if (alive.current) setSession(current.state === 'completed' ? null : current);
+    } catch (error) {
+      if (!alive.current) return;
+      if (error instanceof HubError && error.status === 404) setSession(null);
+      else say(captureError(error));
+    } finally {
+      if (alive.current) setLoaded(true);
+    }
+  }, [cameraId, say]);
+
+  useEffect(() => {
+    alive.current = true;
+    const first = window.setTimeout(() => void refresh(), 0);
+    const poll = window.setInterval(() => void refresh(), REFRESH_MS);
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      alive.current = false;
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+    };
+  }, [refresh]);
+
+  // The note goes after a while, on a click elsewhere, on Escape, and when the page moves under it.
+  const shown = note !== null;
+  const pinned = note?.pinned === true;
+  useEffect(() => {
+    if (!shown) return;
+    const close = () => setNote(null);
+    const outside = (e: PointerEvent) => !popup.current?.contains(e.target as Node) && close();
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', key);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    const timer = pinned ? undefined : window.setTimeout(close, NOTE_MS);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+      window.clearTimeout(timer);
+    };
+  }, [shown, pinned]);
+
+  const recording = session !== null;
+  useEffect(() => onActive?.(recording), [recording, onActive]);
+
+  // Moving the two blocks to their new places: each starts where it was and slides to where it is.
+  const remember = () => {
+    before.current = {
+      button: nodes.current.button?.getBoundingClientRect().left ?? 0,
+      slot: nodes.current.slot?.getBoundingClientRect().left ?? 0,
+    };
+  };
+  useLayoutEffect(() => {
+    const from = before.current;
+    before.current = null;
+    if (!from || calm()) return;
+    for (const id of ['button', 'slot'] as const) {
+      const el = nodes.current[id];
+      if (!el) continue;
+      const dx = from[id] - el.getBoundingClientRect().left;
+      if (Math.abs(dx) < 2) continue;
+      el.style.transition = 'none';
+      el.style.transform = `translateX(${dx}px)`;
+      void el.offsetWidth;   // commit the start position before the move
+      el.style.transition = `transform ${SWAP_MS + 120}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
+      el.style.transform = '';
+    }
+  }, [recording]);
+
+  const seconds = lengthFor(choice, custom, unit);
+  const customInvalid = choice === 'custom' && customSeconds(custom, unit) === null;
+  const sideBySide = layout === 'button-first';   // the menu gives way in place; otherwise the two swap sides
+  const leave = () => {
+    if (!sideBySide || calm()) return Promise.resolve();
+    setLeaving(true);
+    return pause(SWAP_MS);
+  };
+
+  async function start() {
+    if (seconds === null) return;
+    setBusy(true);
+    say(null);
+    try {
+      const [created] = await Promise.all([startCapture(cameraId, newSessionId(), seconds), leave()]);
+      remember();
+      setSession(created);
+    } catch (error) {
+      say(captureError(error));
+    } finally {
+      setLeaving(false);
+      setBusy(false);
+    }
+  }
+
+  async function stop() {
+    setBusy(true);
+    say(null);
+    try {
+      await Promise.all([stopCapture(cameraId), leave()]);
+      remember();
+      setSession(null);
+      say('Recording stopped. The parts already saved are kept.');
+    } catch (error) {
+      say(captureError(error));
+    } finally {
+      setLeaving(false);
+      setBusy(false);
+    }
+  }
+
+  if (!loaded) return null;
+
+  const buttonFirst = sideBySide || recording;
+  const out = leaving ? 'slot-out' : '';
+  const button = recording ? (
+    <button
+      key="button"
+      ref={(el) => { nodes.current.button = el; }}
+      type="button"
+      className={`rec-button relative z-10 ${buttonFirst ? 'order-1' : 'order-2'}`}
+      onClick={stop}
+      disabled={busy}
+      aria-label="Stop recording"
+      title="Stop recording"
+    >
+      <span className="rec-sheen" aria-hidden="true" />
+      <span className="relative">Recording</span>
+    </button>
+  ) : (
+    <button
+      key="button"
+      ref={(el) => { nodes.current.button = el; }}
+      type="button"
+      className={`record-button relative z-10 ${buttonFirst ? 'order-1' : 'order-2'}`}
+      onClick={start}
+      disabled={busy || seconds === null}
+      aria-label="Record"
+    >
+      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-current" />
+      Record
+    </button>
+  );
+
+  const slot = (
+    <div
+      key="slot"
+      ref={(el) => { nodes.current.slot = el; }}
+      className={`relative z-0 flex items-center gap-1 ${buttonFirst ? 'order-2' : 'order-1'}`}
+    >
+      {recording ? (
+        <span
+          key="timer"
+          className={`slot-in min-w-[3.25rem] text-sm tabular-nums text-muted ${out}`}
+          data-testid="capture-remaining"
+          title="Time left"
+        >
+          {remainingText(session, now)}
+        </span>
+      ) : (
+        <span key="menu" className={`${out} flex items-center gap-1`}>
+          <MiniSelect aria-label="Length" value={choice} onChange={(e) => setChoice(e.target.value as LengthChoice)}>
+            {LENGTH_CHOICES.map((c) => (
+              <option key={c.id} value={c.id}>{c.label}</option>
+            ))}
+          </MiniSelect>
+          {choice === 'custom' && (
+            <>
+              <input
+                aria-label="Amount"
+                className="field !w-14 !min-h-7 !px-1.5 text-sm"
+                inputMode="numeric"
+                value={custom}
+                aria-invalid={customInvalid}
+                onChange={(e) => setCustom(e.target.value)}
+              />
+              <MiniSelect aria-label="Unit" value={unit} onChange={(e) => setUnit(e.target.value as CustomUnit)}>
+                <option value="seconds">seconds</option>
+                <option value="minutes">minutes</option>
+              </MiniSelect>
+              {customInvalid && <span className="text-sm text-danger">From 5 seconds to 8 hours.</span>}
+            </>
+          )}
+        </span>
+      )}
+    </div>
+  );
+
+  return (
+    <div ref={group} className="relative flex items-center gap-2" role="group" aria-label="Manual recording">
+      {button}
+      {slot}
+      {note && (
+        <div
+          ref={popup}
+          role="status"
+          aria-live="polite"
+          onClick={() => setNote((n) => (n ? { ...n, pinned: true } : n))}
+          className="reveal fixed z-50 cursor-default rounded-lg border border-line bg-panel px-3 py-2 text-sm shadow-xl"
+          style={{ left: note.x, top: note.y, width: NOTE_WIDTH }}
+        >
+          {note.text}
+        </div>
+      )}
+    </div>
+  );
+}

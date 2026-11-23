@@ -1,0 +1,310 @@
+import Hls, { type ErrorData, type HlsConfig } from 'hls.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { mseSupported, startMse } from '../lib/mse.ts';
+import { getAudioPreference, setAudioCamera, setAudioVolume, useAudioPreference } from '../lib/audio.ts';
+import { AudioControl } from './AudioControl.tsx';
+
+export type PlayerStatus = 'loading' | 'playing' | 'reconnecting' | 'error';
+
+export interface PlayerFailure {
+  /** HTTP status of the failing manifest or fragment request, when there was one. */
+  httpStatus: number | null;
+  message: string;
+}
+
+interface Props {
+  src: string | null;
+  /** Live streams chase the edge with low latency settings; VOD buffers further. */
+  live?: boolean;
+  muted?: boolean;
+  controls?: boolean;
+  /**
+   * Gives the player the viewer's sound control, keyed by camera. Sound is off unless the
+   * viewer turned it on for this camera; one camera at a time has sound. With this set, the
+   * native controls are replaced by the sound control, and `muted` and `controls` do not apply.
+   */
+  audioId?: string;
+  className?: string;
+  /** Gives the parent the video element, for its own transport controls. */
+  mediaRef?: (el: HTMLVideoElement | null) => void;
+  /**
+   * Called about once a second while playing, with the position in seconds of
+   * playlist time and, when the playlist carries EXT-X-PROGRAM-DATE-TIME, the wall
+   * clock time of the frame in ms. Playlist time leaves out gaps, wall time does not.
+   */
+  onTime?: (seconds: number, wallMs: number | null) => void;
+  /**
+   * The stream cannot recover on its own: the server refused it (401, 403, 404, 410)
+   * or retries ran out. The parent decides whether to ask for a new session.
+   */
+  onFailure?: (f: PlayerFailure) => void;
+  onStatus?: (s: PlayerStatus) => void;
+}
+
+export const LIVE_CONFIG: Partial<HlsConfig> = {
+  lowLatencyMode: true,
+  liveSyncDurationCount: 2,
+  liveMaxLatencyDurationCount: 6,
+  maxLiveSyncPlaybackRate: 1.15,
+  maxBufferLength: 6,
+  backBufferLength: 10,
+  manifestLoadingMaxRetry: 2,
+  levelLoadingMaxRetry: 2,
+  fragLoadingMaxRetry: 3,
+};
+
+export const VOD_CONFIG: Partial<HlsConfig> = {
+  lowLatencyMode: false,
+  maxBufferLength: 30,
+  maxMaxBufferLength: 60,
+  backBufferLength: 60,
+  startPosition: 0,
+};
+
+const REFUSED = new Set([401, 403, 404, 410]);
+const MAX_RETRIES = 6;
+/** The sound icon fades this long after the pointer stops moving over the player. */
+const IDLE_MS = 2500;
+
+export function backoffMs(attempt: number): number {
+  return Math.min(1000 * 2 ** attempt, 15_000);
+}
+
+export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, mediaRef, onTime, onFailure, onStatus }: Props) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const setVideo = useCallback(
+    (el: HTMLVideoElement | null) => {
+      videoRef.current = el;
+      mediaRef?.(el);
+    },
+    [mediaRef],
+  );
+  const [status, setStatus] = useState<PlayerStatus>('loading');
+  // Callbacks change on every render; keep the latest in refs so the stream is not rebuilt.
+  const cb = useRef({ onTime, onFailure, onStatus });
+  useEffect(() => {
+    cb.current = { onTime, onFailure, onStatus };
+  });
+
+  // Sound. The preference is shared: this player is audible only when it is the camera named there.
+  const pref = useAudioPreference();
+  const audible = audioId !== undefined && pref.camera === audioId;
+  // The browser refuses sound before a user gesture (a reload resets that). Play muted then,
+  // and the next gesture on the page enables it.
+  const [blocked, setBlocked] = useState(false);
+  // Pointer activity over the player wakes the sound icon; it fades again when the pointer rests.
+  const [awake, setAwake] = useState(false);
+  const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const wake = useCallback(() => {
+    setAwake(true);
+    clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(() => setAwake(false), IDLE_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(idleTimer.current), []);
+  const soundBlocked = audible && blocked;
+  const effectiveMuted = audioId === undefined ? muted : !(audible && !blocked);
+
+  const enableSound = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || audioId === undefined) return;
+    setAudioCamera(audioId);
+    setBlocked(false);
+    video.muted = false;
+    void video.play().catch((err: unknown) => {
+      if (isNotAllowed(err)) {
+        video.muted = true;
+        setBlocked(true);
+      }
+    });
+  }, [audioId]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video && audioId !== undefined) video.volume = pref.volume;
+  }, [audioId, pref.volume]);
+
+  // A block belongs to the audible camera only: when sound moves away, forget it (adjusted during render).
+  const [wasAudible, setWasAudible] = useState(audible);
+  if (wasAudible !== audible) {
+    setWasAudible(audible);
+    if (!audible) setBlocked(false);
+  }
+
+  // First gesture anywhere on the page after a blocked start enables sound for the audible camera.
+  useEffect(() => {
+    if (!soundBlocked || audioId === undefined) return;
+    const onGesture = () => {
+      if (getAudioPreference().camera === audioId) enableSound();
+    };
+    window.addEventListener('click', onGesture);
+    window.addEventListener('keydown', onGesture);
+    return () => {
+      window.removeEventListener('click', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+  }, [soundBlocked, audioId, enableSound]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !src) return;
+    let disposed = false;
+    let hls: Hls | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    let mediaRecovered = false;
+
+    const set = (s: PlayerStatus) => {
+      setStatus(s);
+      cb.current.onStatus?.(s);
+    };
+    const fail = (f: PlayerFailure) => {
+      set('error');
+      cb.current.onFailure?.(f);
+    };
+    // Starts playback. If the browser refuses sound, fall back to muted and say so.
+    const play = () => {
+      void video.play().catch((err: unknown) => {
+        if (disposed || video.muted || !isNotAllowed(err)) return;
+        video.muted = true;
+        setBlocked(true);
+        void video.play().catch(() => undefined);
+      });
+    };
+
+    const onPlaying = () => {
+      attempt = 0;
+      mediaRecovered = false;
+      set('playing');
+    };
+    const onTimeUpdate = () => cb.current.onTime?.(video.currentTime, hls?.playingDate?.getTime() ?? null);
+    const onWaiting = () => {
+      if (!video.paused) set('loading');
+    };
+    video.addEventListener('playing', onPlaying);
+    video.addEventListener('timeupdate', onTimeUpdate);
+    video.addEventListener('waiting', onWaiting);
+
+    const start = () => {
+      if (disposed) return;
+      hls?.destroy();
+      hls = null;
+      set(attempt === 0 ? 'loading' : 'reconnecting');
+
+      if (!Hls.isSupported()) {
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = src;
+          play();
+        } else {
+          fail({ httpStatus: null, message: 'This browser cannot play HLS.' });
+        }
+        return;
+      }
+
+      const h = new Hls(live ? LIVE_CONFIG : VOD_CONFIG);
+      hls = h;
+      h.on(Hls.Events.ERROR, (_e, data: ErrorData) => {
+        console.debug('hls', data.type, data.details, data.fatal ? 'fatal' : '');
+        if (!data.fatal || disposed) return;
+        const httpStatus = data.response?.code ?? null;
+        if (httpStatus !== null && REFUSED.has(httpStatus)) {
+          h.destroy();
+          fail({ httpStatus, message: data.details });
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
+          mediaRecovered = true;
+          h.recoverMediaError();
+          return;
+        }
+        if (attempt >= MAX_RETRIES) {
+          h.destroy();
+          fail({ httpStatus, message: data.details });
+          return;
+        }
+        // Network trouble or a stuck decoder: rebuild after a growing pause.
+        h.destroy();
+        set('reconnecting');
+        retryTimer = setTimeout(start, backoffMs(attempt++));
+      });
+      h.loadSource(src);
+      h.attachMedia(video);
+      h.on(Hls.Events.MANIFEST_PARSED, () => {
+        play();
+      });
+    };
+
+    // Live video goes through the hub's low-latency stream when the browser can play it; HLS is
+    // the fallback, and it is what a browser without Media Source Extensions uses.
+    let stopMse: (() => void) | null = null;
+    let mseRetries = 0;
+    const mseUrl = live && mseSupported() && src.endsWith('/index.m3u8') ? src.replace(/index\.m3u8$/, 'live.mp4') : null;
+    const beginMse = (url: string) => {
+      set(mseRetries === 0 ? 'loading' : 'reconnecting');
+      stopMse = startMse(video, url, {
+        onReady: play,
+        onFail: (wasPlaying) => {
+          stopMse = null;
+          if (disposed) return;
+          if (wasPlaying && mseRetries++ < 3) retryTimer = setTimeout(() => beginMse(url), 500);
+          else start();
+        },
+      });
+    };
+    if (mseUrl) beginMse(mseUrl);
+    else start();
+
+    return () => {
+      disposed = true;
+      stopMse?.();
+      clearTimeout(retryTimer);
+      video.removeEventListener('playing', onPlaying);
+      video.removeEventListener('timeupdate', onTimeUpdate);
+      video.removeEventListener('waiting', onWaiting);
+      hls?.destroy();
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [src, live]);
+
+  return (
+    <div className={`relative bg-black ${className ?? ''}`} onPointerMove={audioId === undefined ? undefined : wake} onPointerDown={audioId === undefined ? undefined : wake}>
+      <video
+        ref={setVideo}
+        className="h-full w-full object-contain"
+        muted={effectiveMuted}
+        controls={audioId === undefined ? controls : false}
+        playsInline
+        autoPlay
+      />
+      {src && status !== 'playing' && (
+        <div
+          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40 text-sm text-white"
+          role="status"
+        >
+          {status === 'loading' && 'Loading'}
+          {status === 'reconnecting' && 'Reconnecting'}
+          {status === 'error' && 'Stream unavailable'}
+        </div>
+      )}
+      {audioId !== undefined && (
+        <div className="absolute bottom-2 right-2 z-10">
+          <AudioControl
+            awake={awake}
+            on={audible && !blocked}
+            blocked={soundBlocked}
+            volume={pref.volume}
+            onToggle={() => {
+              if (audible && !blocked) setAudioCamera(null);
+              else enableSound();
+            }}
+            onVolume={setAudioVolume}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function isNotAllowed(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'NotAllowedError';
+}
