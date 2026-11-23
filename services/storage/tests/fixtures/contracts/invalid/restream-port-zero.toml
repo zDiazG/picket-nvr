@@ -1,0 +1,26 @@
+schema = 1
+instance_id = "5b1e7d22-9f4a-4c3e-8d2b-7a6f5e4d3c2b"
+
+[media]
+root = "/srv/watchpost/media"
+filesystem_uuid = "0a1b2c3d-0000-4000-8000-000000000002"
+reserve_bytes = 0
+segment_seconds = 60
+
+[retention.continuous]
+max_age_days = 1
+max_bytes_per_camera = 1
+
+[retention.clips]
+max_age_days = 1
+max_bytes = 1
+
+[listen]
+address = "2001:db8::10"
+port = 443
+tls_certificate = "/etc/watchpost/tls/storage.crt"
+tls_key_credential = "storage-tls-key"
+client_ca = "/etc/watchpost/pki/ca.crt"
+
+[restream]
+port = 0
