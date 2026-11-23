@@ -145,9 +145,10 @@ class Helper:
         self.restreamers = RESTREAMER_SHA256 if restreamers is None else frozenset(restreamers)
         self.extra_packages = EXTRA_PACKAGES if extra_packages is None else extra_packages
         if trusted_uids is None:
-            trusted_uids = {0}
-            if os.environ.get("SUDO_UID", "").isdigit():
-                trusted_uids.add(int(os.environ["SUDO_UID"]))
+            # Under sudo the staged sources are the caller's files. Root-owned files are not
+            # trusted sources: a caller must not be able to name a root-only file as input.
+            sudo_uid = os.environ.get("SUDO_UID", "")
+            trusted_uids = {int(sudo_uid)} if sudo_uid.isdigit() else {0}
         self.trusted_uids = trusted_uids
         self._chown = chown or self._real_chown
         self._run = run or self._real_run
@@ -160,8 +161,10 @@ class Helper:
 
     @staticmethod
     def _real_chown(path: Path, owner: str, group: str) -> None:
+        # A path under /proc/self/fd names an open file; it is followed, not the magic link.
+        follow = str(path).startswith("/proc/self/fd/")
         try:
-            os.chown(path, pwd.getpwnam(owner).pw_uid, grp.getgrnam(group).gr_gid, follow_symlinks=False)
+            os.chown(path, pwd.getpwnam(owner).pw_uid, grp.getgrnam(group).gr_gid, follow_symlinks=follow)
         except KeyError:
             raise Failed("unknown owner or group") from None
 
@@ -274,7 +277,7 @@ class Helper:
         return getattr(self, "verb_" + verb.replace("-", "_"))(*args)
 
     def _write_atomic(self, dest: Path, data: bytes, mode: int, owner: str, group: str, create_only: bool) -> str:
-        fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".wp-")
+        fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".picket-")
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)
@@ -310,14 +313,29 @@ class Helper:
         bits = self.mode_arg(mode, directory=True)
         real, prefix = self.resolve(path)
         self.check_media_file(path, prefix)
+        # The fixed roots hold the helper's own configuration. They stay root-owned and are never
+        # re-owned; a media root is data and may take the storage account's owner.
+        fixed_root = os.path.normpath(path) in FIXED_PREFIXES
+        if fixed_root and not create:
+            raise Refused("a fixed layout root keeps its owner and mode")
+        if fixed_root and (owner != "root" or group != "root" or bits & 0o022):
+            raise Refused("a fixed layout root is root-owned and not writable by others")
         if create and not os.path.lexists(real):
             if not real.parent.is_dir():
                 raise Refused("parent directory does not exist")
             os.mkdir(real, 0o700)
-        if not real.is_dir():
-            raise Refused("path is not a directory")
-        os.chmod(real, bits)
-        self._chown(real, owner, group)
+        fd = None
+        try:
+            fd = os.open(real, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            raise Refused("path is not a directory") from None
+        try:
+            # The mode follows the open directory. The owner is set on the name with lchown, which
+            # changes a link's own owner if the name was swapped, never its target's.
+            os.fchmod(fd, bits)
+            self._chown(real, owner, group)
+        finally:
+            os.close(fd)
         return "done"
 
     def verb_make_dir(self, path: str, owner: str, group: str, mode: str) -> str:
@@ -333,7 +351,7 @@ class Helper:
         tgt, _ = self.resolve(target, media_ok=False)
         if not inside(target, "/opt/picket") or os.path.dirname(target) != os.path.dirname(link) or not tgt.is_dir():
             raise Refused("target must be an installed sibling directory")
-        tmp = real.parent / f".wp-link-{os.getpid()}"
+        tmp = real.parent / f".picket-link-{os.getpid()}"
         if os.path.lexists(tmp):
             os.unlink(tmp)
         os.symlink(target, tmp)
@@ -365,10 +383,9 @@ class Helper:
                 total += os.lstat(Path(current) / name).st_size
         if count > TREE_MAX_FILES or total > TREE_MAX_BYTES:
             raise Refused("tree is too large")
-        stage = Path(tempfile.mkdtemp(dir=real.parent, prefix=".wp-tree-"))
+        stage = Path(tempfile.mkdtemp(dir=real.parent, prefix=".picket-tree-"))
         try:
-            shutil.copytree(source, stage / "tree", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-                            symlinks=False)
+            self._copy_tree_nofollow(source, stage / "tree")
             digest = tree_digest(stage / "tree")
             (stage / "tree" / ".tree-sha256").write_text(digest + "\n", encoding="utf-8")
             for current, dirs, files in os.walk(stage / "tree"):
@@ -379,6 +396,37 @@ class Helper:
         finally:
             shutil.rmtree(stage, ignore_errors=True)
         return "installed"
+
+    def _copy_tree_nofollow(self, source: Path, target: Path) -> None:
+        """Copy a tree entry by entry. Every file is opened with O_NOFOLLOW and rechecked, so a
+        link swapped in after the walk is refused instead of followed."""
+        target.mkdir(mode=0o755)
+        for entry in sorted(os.scandir(source), key=lambda e: e.name):
+            if entry.name == "__pycache__" or entry.name.endswith(".pyc"):
+                continue
+            info = os.lstat(entry.path)
+            destination = target / entry.name
+            if stat.S_ISDIR(info.st_mode):
+                self._copy_tree_nofollow(Path(entry.path), destination)
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                raise Refused("tree has an entry that is not a file or directory")
+            try:
+                fd = os.open(entry.path, os.O_RDONLY | os.O_NOFOLLOW)
+            except OSError:
+                raise Refused("tree entry changed while it was copied") from None
+            try:
+                opened = os.fstat(fd)
+                if not stat.S_ISREG(opened.st_mode) or opened.st_uid not in self.trusted_uids:
+                    raise Refused("tree entry changed while it was copied")
+                out = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+                try:
+                    with os.fdopen(fd, "rb", closefd=False) as src, os.fdopen(out, "wb", closefd=False) as dst:
+                        shutil.copyfileobj(src, dst, 1024 * 1024)
+                finally:
+                    os.close(out)
+            finally:
+                os.close(fd)
 
     def verb_install_restreamer(self, dest: str, src: str, sha256: str) -> str:
         """Install the pinned restreamer binary at <prefix>/bin/restreamer, root-owned, mode 0755.
@@ -429,6 +477,8 @@ class Helper:
             if not match:
                 raise Refused("tmpfiles line is not a plain directory entry")
             self.resolve(match.group(1), media_ok=False)
+            if os.path.normpath(match.group(1)) in FIXED_PREFIXES or os.path.normpath(match.group(1)) in self.media_roots():
+                raise Refused("a tmpfiles line may not name a layout root")
             self.mode_arg(match.group(2)[1:], directory=True)
         folder = self.real("/etc/tmpfiles.d")
         folder.mkdir(parents=True, exist_ok=True)
@@ -541,7 +591,7 @@ class Helper:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
         except OSError:
             raise Refused("package file cannot be opened") from None
-        work = Path(tempfile.mkdtemp(prefix="wp-pkg-"))
+        work = Path(tempfile.mkdtemp(prefix="picket-pkg-"))
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_uid not in self.trusted_uids:
@@ -589,7 +639,7 @@ class Helper:
         base = self.real("/var/lib/picket")
         if not base.is_dir():
             raise Failed("/var/lib/picket does not exist")
-        stage = Path(tempfile.mkdtemp(dir=base, prefix=".wp-run-"))
+        stage = Path(tempfile.mkdtemp(dir=base, prefix=".picket-run-"))
         os.chmod(stage, 0o700)
         self._chown(stage, user, user)
         return stage
@@ -637,15 +687,16 @@ class Helper:
         with os.fdopen(fd, "rb") as handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
                 raise Failed("component output is not a regular file")
-            tmp = dest.parent / f".wp-out-{os.getpid()}"
+            tmp = dest.parent / f".picket-out-{os.getpid()}"
             out_fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             try:
-                with os.fdopen(out_fd, "wb") as out:
+                with os.fdopen(out_fd, "wb", closefd=False) as out:
                     shutil.copyfileobj(handle, out, 1024 * 1024)
-                os.chmod(tmp, mode)
-                self._chown(tmp, owner, group)
-                os.link(tmp, dest)
+                os.fchmod(out_fd, mode)
+                self._chown(Path(f"/proc/self/fd/{out_fd}"), owner, group)
+                os.link(f"/proc/self/fd/{out_fd}", dest, follow_symlinks=True)
             finally:
+                os.close(out_fd)
                 os.unlink(tmp)
 
     def _list_under(self, base: Path, parts: tuple[str, ...]) -> list[tuple[str, str]]:
@@ -739,10 +790,12 @@ class Helper:
         real_config.mkdir(parents=True, exist_ok=True)
         for name, kind in entries:
             target = real_config / name
+            if target == self.real(HELPER_CONFIG):
+                raise Refused("restore cannot replace the helper configuration")
             if os.path.lexists(target):
                 replaced.append(str(self._aside(target, stamp)))
             if kind == "dir":
-                tmp = Path(tempfile.mkdtemp(dir=real_config, prefix=".wp-restore-"))
+                tmp = Path(tempfile.mkdtemp(dir=real_config, prefix=".picket-restore-"))
                 os.chmod(tmp, 0o750)
                 self._chown(tmp, "root", user)
                 for child, child_kind in self._list_under(stage, ("config", name)):
@@ -865,14 +918,23 @@ class Helper:
         if not STATE_FILE_PATH.match(path):
             raise Refused("only FORMAT and status.json of a component under /var/lib/picket can be read")
         real = self.real(path)
-        if real.is_symlink():
-            raise Refused("the state file is a link; refusing to follow it")
-        if not real.is_file():
+        try:
+            fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
             return json.dumps({"mtime": None, "text": None})
-        info = real.stat()
-        if info.st_size > STATE_FILE_MAX:
-            raise Refused("the state file is larger than the helper reads")
-        return json.dumps({"mtime": info.st_mtime, "text": real.read_text(encoding="utf-8")})
+        except OSError:
+            raise Refused("the state file is a link or cannot be opened; refusing to follow it") from None
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise Refused("the state file is not a regular file")
+            if info.st_size > STATE_FILE_MAX:
+                raise Refused("the state file is larger than the helper reads")
+            try:
+                text = handle.read(STATE_FILE_MAX + 1).decode("utf-8")
+            except UnicodeDecodeError:
+                raise Refused("the state file is not UTF-8 text") from None
+        return json.dumps({"mtime": info.st_mtime, "text": text})
 
     def verb_ping(self) -> str:
         return "ok"

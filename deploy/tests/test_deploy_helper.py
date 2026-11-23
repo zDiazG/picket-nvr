@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from unittest import mock
 import tempfile
 import unittest
 from pathlib import Path
@@ -263,11 +264,36 @@ class HelperTests(unittest.TestCase):
         self.refused("write-unit", "../picket-storage.service", self.staged(good))
         self.refused("write-unit", "picket-storage.service.d", self.staged(good))
 
+    def test_sudo_caller_is_the_only_trusted_source(self) -> None:
+        # Root-owned files are never trusted as input when the helper runs under sudo.
+        caller = os.getuid() + 1
+        with mock.patch.dict(os.environ, {"SUDO_UID": str(caller)}):
+            self.assertEqual(self.module.Helper(root=self.root).trusted_uids, {caller})
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SUDO_UID", None)
+            self.assertEqual(self.module.Helper(root=self.root).trusted_uids, {0})
+
+    def test_a_fixed_layout_root_keeps_its_owner_and_mode(self) -> None:
+        self.refused("set-owner-mode", "/etc/picket", "root", "root", "0755")
+        self.refused("set-owner-mode", "/var/lib/picket", "picket-storage", "picket-storage", "0750")
+        self.refused("make-dir", "/etc/picket", "picket-storage", "root", "0755")
+        self.refused("make-dir", "/opt/picket", "root", "root", "0775")
+        self.assertEqual(self.chowns, [])
+
+    def test_restore_cannot_replace_the_helper_configuration(self) -> None:
+        (self.stage / "config").mkdir()
+        (self.stage / "config" / "root-helper.toml").write_text("schema = 1\n")
+        with self.assertRaises(self.module.Refused):
+            self.helper._install_restored(self.stage, "picket-storage", "/var/lib/picket/storage",
+                                          "/etc/picket", True)
+        self.assertFalse((self.root / "etc/picket/root-helper.toml").exists())
+
     def test_tmpfiles_validation(self) -> None:
         line = "d /var/lib/picket/storage 0750 picket-storage picket-storage -\n"
         self.assertEqual(self.helper.dispatch(["write-tmpfiles", "picket-storage", self.staged(line)]), "done")
         self.assertEqual(self.runs[-1][:2], ["systemd-tmpfiles", "--create"])
         for text in ("d /etc 0750 root root -\n", "R /var/lib/picket - - - -\n",
+                     "d /opt/picket 0755 root root -\n", "d /var/lib/picket 0750 picket-storage picket-storage -\n",
                      "d /var/lib/picket/x 4750 root root -\n", "d /var/lib/picket/../x 0750 root root -\n",
                      "d /var/lib/picket/x 0750 nobody root -\n", "L /var/lib/picket/x - - - - /etc/shadow\n", "\n"):
             with self.subTest(text=text):
