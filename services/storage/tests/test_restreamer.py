@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import fake_restreamer  # noqa: E402
-from watchpost_storage import restreamer  # noqa: E402
-from watchpost_storage.config import Camera  # noqa: E402
+from picket_storage import restreamer  # noqa: E402
+from picket_storage.config import Camera  # noqa: E402
 
 PASSWORD = "s3cr3t:pw/with@odd chars"
 USER = "admin"
@@ -89,7 +89,7 @@ class Generation(Base):
         self.assertIn("s3cr3t%3Apw%2Fwith%40odd%20chars", text)
 
     def test_stream_names_match_the_service(self) -> None:
-        from watchpost_storage.service import restream_url
+        from picket_storage.service import restream_url
         for profile, suffix in (("primary", "main"), ("secondary", "sub")):
             c = camera("cam01", profile)
             self.assertEqual(restreamer.stream_name(c), f"cam01_{suffix}")

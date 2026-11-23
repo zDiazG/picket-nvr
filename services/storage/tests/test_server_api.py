@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import api, pki  # noqa: E402
-from watchpost_storage import server  # noqa: E402
+from picket_storage import server  # noqa: E402
 
 
 def ok(request: server.Request) -> server.Response:
@@ -25,7 +25,7 @@ def ok(request: server.Request) -> server.Response:
 
 
 def boom(request: server.Request) -> server.Response:
-    raise RuntimeError("secret detail /etc/watchpost/private")
+    raise RuntimeError("secret detail /etc/picket/private")
 
 
 def disk_full(request: server.Request) -> server.Response:
@@ -107,7 +107,7 @@ class Listener(unittest.TestCase):
         self.assert_error(body, "method_not_allowed")
 
     def test_a_handler_failure_shows_no_detail_to_the_caller(self) -> None:
-        with self.assertLogs("watchpost_storage.server", "ERROR") as logged:
+        with self.assertLogs("picket_storage.server", "ERROR") as logged:
             status, response, body = self.call("GET", "/v1/boom", "hub")
         self.assertIn("secret detail", "\n".join(logged.output))   # the detail stays in the log
         self.assertEqual(status, 500)
@@ -116,19 +116,19 @@ class Listener(unittest.TestCase):
         self.assertNotIn("Traceback", str(body))
 
     def test_a_disk_error_in_a_handler_is_logged_and_answered(self) -> None:
-        with self.assertLogs("watchpost_storage.server", "ERROR") as logged:
+        with self.assertLogs("picket_storage.server", "ERROR") as logged:
             status, _response, body = self.call("GET", "/v1/disk-full", "hub")
         self.assertEqual(status, 507)
         self.assert_error(body, "insufficient_storage")
         self.assertNotIn("/srv/private", str(body))
         self.assertIn("No space left", "\n".join(logged.output))
-        with self.assertLogs("watchpost_storage.server", "ERROR"):
+        with self.assertLogs("picket_storage.server", "ERROR"):
             status, _response, body = self.call("GET", "/v1/disk-fault", "hub")
         self.assertEqual(status, 500)
         self.assert_error(body, "internal_error")
 
     def test_a_peer_that_went_away_gets_no_answer_and_no_error_log(self) -> None:
-        with self.assertNoLogs("watchpost_storage.server", "ERROR"):
+        with self.assertNoLogs("picket_storage.server", "ERROR"):
             with self.assertRaises((http.client.HTTPException, ConnectionError, ssl.SSLError)):
                 self.call("GET", "/v1/peer-gone", "hub")
 

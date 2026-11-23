@@ -5,7 +5,7 @@ name order (ADR-0009). Later files override earlier keys. Tables merge key by ke
 ``camera`` list merges by camera id, so a generated drop-in can add or replace one
 camera without restating the others; any other list is replaced whole.
 
-The checks mirror ``schemas/storage/configuration.schema.json`` in watchpost-contracts.
+The checks mirror ``schemas/storage/configuration.schema.json`` in picket-contracts.
 A test compares both against the contracts fixtures. Secrets never appear here: the
 configuration names credential files, it does not hold their contents.
 """
@@ -204,7 +204,7 @@ def parse(data: dict[str, Any]) -> Config:
                         {"max_age_days", "max_bytes_per_camera"}, "retention.")
     clips = _table(retention, "clips", {"max_age_days", "max_bytes"}, {"max_age_days", "max_bytes"}, "retention.")
     # public_origin is read here before the contracts schema carries it (follow-up in
-    # watchpost-contracts); the node ignores its absence.
+    # picket-contracts); the node ignores its absence.
     listen = _table(data, "listen", {"address", "port", "tls_certificate", "tls_key_credential", "client_ca",
                                      "public_origin"},
                     {"address", "port", "tls_certificate", "tls_key_credential", "client_ca"}, "")

@@ -13,9 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from watchpost_storage import retention  # noqa: E402
-from watchpost_storage.index import SCHEMA_VERSION, Index  # noqa: E402
-from watchpost_storage.timeutil import parse_utc  # noqa: E402
+from picket_storage import retention  # noqa: E402
+from picket_storage.index import SCHEMA_VERSION, Index  # noqa: E402
+from picket_storage.timeutil import parse_utc  # noqa: E402
 
 T0 = datetime(2026, 11, 14, 10, 0, 0, tzinfo=timezone.utc)
 

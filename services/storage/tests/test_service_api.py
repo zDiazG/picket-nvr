@@ -16,8 +16,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import pki, synthetic  # noqa: E402
 from harness.node import FS_UUID, INSTANCE  # noqa: E402
-from watchpost_storage import config, service as service_module  # noqa: E402
-from watchpost_storage.service import Service  # noqa: E402
+from picket_storage import config, service as service_module  # noqa: E402
+from picket_storage.service import Service  # noqa: E402
 
 
 class ServiceApi(unittest.TestCase):
@@ -28,7 +28,7 @@ class ServiceApi(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.media = self.base / "media"
         self.media.mkdir()
-        (self.media / ".watchpost-media.toml").write_text(
+        (self.media / ".picket-media.toml").write_text(
             f'version = 1\ncomponent = "storage"\ninstance_id = "{INSTANCE}"\ncreation_release = "0.1.0"\n')
         self.state = self.base / "state"
         self.credentials = self.base / "credentials"
@@ -41,12 +41,12 @@ class ServiceApi(unittest.TestCase):
 
     def configuration(self, certificate: Path | None = None) -> config.Config:
         text = (ROOT / "tests/fixtures/contracts/full-example.toml").read_text()
-        text = text.replace('root = "/srv/watchpost/media"', f'root = "{self.media}"')
+        text = text.replace('root = "/srv/picket/media"', f'root = "{self.media}"')
         text = text.replace("reserve_bytes = 21474836480", "reserve_bytes = 0")
         text = text.replace("segment_seconds = 300", "segment_seconds = 10")
         text = text.replace('address = "192.0.2.10"', 'address = "127.0.0.1"')
-        text = text.replace("/etc/watchpost/tls/storage.crt", str(certificate or self.server_cert))
-        text = text.replace("/etc/watchpost/pki/ca.crt", str(self.ca.certificate))
+        text = text.replace("/etc/picket/tls/storage.crt", str(certificate or self.server_cert))
+        text = text.replace("/etc/picket/pki/ca.crt", str(self.ca.certificate))
         path = self.base / "storage.toml"
         path.write_text(text)
         return config.load(path)

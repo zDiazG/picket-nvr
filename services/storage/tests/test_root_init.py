@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from watchpost_storage import root as media_root  # noqa: E402
+from picket_storage import root as media_root  # noqa: E402
 
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 

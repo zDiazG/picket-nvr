@@ -140,7 +140,7 @@ def evaluate(state: AlertState, conditions: list[Condition], now: datetime,
 
 def dispatch(events: list[Event], channels: list[Channel], state: AlertState) -> None:
     """Send each event on every channel. A failing channel is recorded and the rest still send."""
-    titles = {"open": "Watchpost alert", "repeat": "Watchpost alert (still open)", "recovered": "Watchpost recovered"}
+    titles = {"open": "Picket alert", "repeat": "Picket alert (still open)", "recovered": "Picket recovered"}
     for event in events:
         for channel in channels:
             try:

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness import synthetic  # noqa: E402
 from harness.fake_camera import FakeCamera, Faults  # noqa: E402
-from watchpost_storage import cameras, config  # noqa: E402
+from picket_storage import cameras, config  # noqa: E402
 
 BASE = ROOT / "tests" / "fixtures" / "contracts" / "no-cameras-yet.toml"
 USER, PASSWORD = "admin", "p@ss:w0rd'secret"
@@ -269,7 +269,7 @@ class Test(Env):
         self.run_cli("probe", "--camera", "cam01", expect=3)
 
     def test_the_loopback_url_matches_the_service(self) -> None:
-        from watchpost_storage import service
+        from picket_storage import service
         for profile in ("primary", "secondary"):
             camera = config.Camera("cam01", "n", "v", "127.0.0.1:1", profile, "camera-cam01")
             self.assertEqual(cameras.restream_url(8554, camera), service.restream_url(8554, camera))

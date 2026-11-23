@@ -14,9 +14,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness.node import NodeFixture  # noqa: E402
-from watchpost_storage import pins, retention  # noqa: E402
-from watchpost_storage.ids import uuid7  # noqa: E402
-from watchpost_storage.index import Index  # noqa: E402
+from picket_storage import pins, retention  # noqa: E402
+from picket_storage.ids import uuid7  # noqa: E402
+from picket_storage.index import Index  # noqa: E402
 
 NOW = datetime(2026, 11, 13, 12, 0, 0, tzinfo=timezone.utc)
 SIZE = 1000

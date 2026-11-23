@@ -11,7 +11,7 @@ process's arguments: the restreamer holds them.
 
 Run as a module for tests and for the M1.4 acceptance:
 
-    python3 -m watchpost_storage.recorder --root ROOT --camera cam01 \\
+    python3 -m picket_storage.recorder --root ROOT --camera cam01 \\
         --source rtsp://127.0.0.1:8554/cam01_sub --instance ID --run-seconds 20
 """
 

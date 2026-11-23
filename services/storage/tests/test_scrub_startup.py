@@ -17,10 +17,10 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
-from watchpost_storage import config, media, recovery  # noqa: E402
-from watchpost_storage.index import Index  # noqa: E402
-from watchpost_storage.publish import publish_segment  # noqa: E402
-from watchpost_storage.service import Service  # noqa: E402
+from picket_storage import config, media, recovery  # noqa: E402
+from picket_storage.index import Index  # noqa: E402
+from picket_storage.publish import publish_segment  # noqa: E402
+from picket_storage.service import Service  # noqa: E402
 
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 FS_UUID = "0a1b2c3d-0000-4000-8000-000000000001"
@@ -35,7 +35,7 @@ class Fixture(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.root = self.base / "media"
         self.root.mkdir()
-        (self.root / ".watchpost-media.toml").write_text(
+        (self.root / ".picket-media.toml").write_text(
             f'version = 1\ncomponent = "storage"\ninstance_id = "{INSTANCE}"\ncreation_release = "0.1.0"\n')
 
     def publish(self, number: int) -> Path:
@@ -110,7 +110,7 @@ class Ordering(Fixture):
             self.publish(number)
         source = synthetic.make_camera_like_source(self.base / "src.mkv", seconds=12.0)
         text = (ROOT / "tests/fixtures/contracts/full-example.toml").read_text()
-        text = text.replace('root = "/srv/watchpost/media"', f'root = "{self.root}"')
+        text = text.replace('root = "/srv/picket/media"', f'root = "{self.root}"')
         text = text.replace("segment_seconds = 300", "segment_seconds = 10")
         text = text.replace("reserve_bytes = 21474836480", "reserve_bytes = 0")
         (self.base / "storage.toml").write_text(text)

@@ -8,8 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from watchpost_storage import accounts  # noqa: E402
-from watchpost_storage.accounts import AccountError, AccountStore  # noqa: E402
+from picket_storage import accounts  # noqa: E402
+from picket_storage.accounts import AccountError, AccountStore  # noqa: E402
 
 PASSWORD = "correct horse battery"
 FAST = 2**4

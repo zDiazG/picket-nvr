@@ -13,9 +13,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness.node import NodeFixture, sidecar  # noqa: E402
-from watchpost_storage import node_routes  # noqa: E402
-from watchpost_storage.ids import uuid7  # noqa: E402
-from watchpost_storage.state import CursorExpired, StateDb  # noqa: E402
+from picket_storage import node_routes  # noqa: E402
+from picket_storage.ids import uuid7  # noqa: E402
+from picket_storage.state import CursorExpired, StateDb  # noqa: E402
 
 D = "2026-11-13T"
 

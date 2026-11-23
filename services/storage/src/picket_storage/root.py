@@ -5,8 +5,8 @@ that owns it, and sit on the filesystem that was configured for it. Any mismatch
 refuses the write. The service never creates a marker. ``init`` does, once, on an
 empty directory; adopting a directory that already holds files is not offered.
 
-  python3 -m watchpost_storage.root init --root PATH --instance-id UUID [--release R]
-  python3 -m watchpost_storage.root show --root PATH
+  python3 -m picket_storage.root init --root PATH --instance-id UUID [--release R]
+  python3 -m picket_storage.root show --root PATH
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from .release import RELEASE
 
 RELEASE_PATTERN = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$")
 
-MARKER = ".watchpost-media.toml"
+MARKER = ".picket-media.toml"
 
 
 class RootRefused(RuntimeError):
@@ -107,7 +107,7 @@ def init(root: Path, instance_id: str, release: str = RELEASE) -> Marker:
 
 def main(argv: list[str] | None = None, stdout=None) -> int:
     stdout = stdout or sys.stdout
-    parser = argparse.ArgumentParser(prog="python3 -m watchpost_storage.root",
+    parser = argparse.ArgumentParser(prog="python3 -m picket_storage.root",
                                      description="Create or show the media root marker.", allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
     create = sub.add_parser("init", allow_abbrev=False, help="write the marker on an empty directory")

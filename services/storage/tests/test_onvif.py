@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness.fake_camera import FakeCamera, Faults, STALE_HOST  # noqa: E402
-from watchpost_storage import onvif  # noqa: E402
+from picket_storage import onvif  # noqa: E402
 
 USER, PASSWORD = "admin", "s3cr3t-pass'word"
 

@@ -18,10 +18,10 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from watchpost_storage import capture, config as config_module, index as index_module  # noqa: E402
-from watchpost_storage.recorder import SEGMENT_MOVFLAGS  # noqa: E402
-from watchpost_storage.server import Router  # noqa: E402
-from watchpost_storage.timeutil import format_utc  # noqa: E402
+from picket_storage import capture, config as config_module, index as index_module  # noqa: E402
+from picket_storage.recorder import SEGMENT_MOVFLAGS  # noqa: E402
+from picket_storage.server import Router  # noqa: E402
+from picket_storage.timeutil import format_utc  # noqa: E402
 
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
@@ -266,7 +266,7 @@ class ClipListingTests(unittest.TestCase):
         self.assertEqual(caught.exception.status, 403)
 
     def test_bad_query_values_are_refused_with_a_code(self) -> None:
-        from watchpost_storage.server import ApiError
+        from picket_storage.server import ApiError
         for query in ({"camera": "cam01", "limit": "0"}, {"camera": "cam01", "category": "scheduled"},
                       {"camera": "cam01", "from": "2026-11-20T10:00:00", "to": "2026-11-20T11:00:00Z"},
                       {"camera": "cam01", "cursor": "not-a-cursor"}):

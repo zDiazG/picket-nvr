@@ -17,9 +17,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
-from watchpost_storage import retention  # noqa: E402
-from watchpost_storage.index import Index  # noqa: E402
-from watchpost_storage.publish import publish_segment  # noqa: E402
+from picket_storage import retention  # noqa: E402
+from picket_storage.index import Index  # noqa: E402
+from picket_storage.publish import publish_segment  # noqa: E402
 
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 START = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc)

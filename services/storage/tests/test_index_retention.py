@@ -20,9 +20,9 @@ sys.path.insert(0, SRC)
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import small_fs, synthetic  # noqa: E402
-from watchpost_storage import retention, root as media_root  # noqa: E402
-from watchpost_storage.index import Index  # noqa: E402
-from watchpost_storage.publish import publish_segment  # noqa: E402
+from picket_storage import retention, root as media_root  # noqa: E402
+from picket_storage.index import Index  # noqa: E402
+from picket_storage.publish import publish_segment  # noqa: E402
 
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 START = datetime(2026, 11, 13, 12, 0, 0, tzinfo=timezone.utc)
@@ -166,9 +166,9 @@ import sys, json, shutil, os
 sys.path.insert(0, {SRC!r})
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
-from watchpost_storage import retention, root as media_root
-from watchpost_storage.index import Index
-from watchpost_storage.publish import publish_segment
+from picket_storage import retention, root as media_root
+from picket_storage.index import Index
+from picket_storage.publish import publish_segment
 root = Path(mount) / "root"
 root.mkdir()
 (root / media_root.MARKER).write_text('version = 1\\ncomponent = "storage"\\ninstance_id = "{INSTANCE}"\\ncreation_release = "0.1.0"\\n')

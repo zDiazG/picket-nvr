@@ -524,7 +524,7 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, media_root
 # ---------------------------------------------------------------- command line
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python3 -m watchpost_storage.backup")
+    parser = argparse.ArgumentParser(prog="python3 -m picket_storage.backup")
     sub = parser.add_subparsers(dest="command", required=True)
     make = sub.add_parser("create", help="write one backup archive")
     make.add_argument("--config", type=Path, required=True)

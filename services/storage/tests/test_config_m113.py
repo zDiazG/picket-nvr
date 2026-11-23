@@ -11,11 +11,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from watchpost_storage import config  # noqa: E402
-from watchpost_storage.root import RootRefused  # noqa: E402
+from picket_storage import config  # noqa: E402
+from picket_storage.root import RootRefused  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "contracts"
-SIBLING = ROOT.parent.parent / "watchpost-contracts" / "fixtures" / "storage" / "configuration"
+SIBLING = ROOT.parent.parent / "picket-contracts" / "fixtures" / "storage" / "configuration"
 FS_UUID = "0a1b2c3d-0000-4000-8000-000000000001"
 
 
@@ -28,11 +28,11 @@ class ContractFixtures(unittest.TestCase):
 
     def test_the_full_example_has_the_expected_values(self) -> None:
         loaded = config.load(FIXTURES / "full-example.toml")
-        self.assertEqual(loaded.media_root, Path("/srv/watchpost/media"))
+        self.assertEqual(loaded.media_root, Path("/srv/picket/media"))
         self.assertEqual(loaded.segment_seconds, 300)
         self.assertEqual([c.id for c in loaded.cameras], ["cam01"])
         self.assertEqual(loaded.cameras[0].profile, "sub")   # "secondary" in the file is an alias
-        self.assertEqual(loaded.ntfy["topic"], "watchpost-site")
+        self.assertEqual(loaded.ntfy["topic"], "picket-site")
 
     def test_restream_port_and_quarantine_limit(self) -> None:
         both = config.load(FIXTURES / "restream-and-quarantine.toml")
@@ -80,7 +80,7 @@ class DropIns(unittest.TestCase):
         loaded = config.load(self.main)
         self.assertEqual(loaded.segment_seconds, 120)
         self.assertEqual(loaded.reserve_bytes, 5)
-        self.assertEqual(loaded.media_root, Path("/srv/watchpost/media"), "untouched keys survive")
+        self.assertEqual(loaded.media_root, Path("/srv/picket/media"), "untouched keys survive")
 
     def test_cameras_merge_by_id(self) -> None:
         self.drop("90-ui.toml",

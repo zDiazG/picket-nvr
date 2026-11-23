@@ -1,7 +1,7 @@
 """A throwaway certificate authority for tests, made with the openssl command line.
 
 Tests that need it call require_openssl(). A missing openssl skips the test, unless
-WATCHPOST_REQUIRE_OPENSSL=1 is set (CI sets it), in which case it fails.
+PICKET_REQUIRE_OPENSSL=1 is set (CI sets it), in which case it fails.
 Certificates are P-256, like the ones the deploy tool will issue (ADR-0005); the subject
 carries the role in OU and the node ID in CN.
 """
@@ -19,8 +19,8 @@ from pathlib import Path
 def require_openssl(test: unittest.TestCase) -> None:
     if shutil.which("openssl") is not None:
         return
-    if os.environ.get("WATCHPOST_REQUIRE_OPENSSL") == "1":
-        test.fail("openssl is required here (WATCHPOST_REQUIRE_OPENSSL=1)")
+    if os.environ.get("PICKET_REQUIRE_OPENSSL") == "1":
+        test.fail("openssl is required here (PICKET_REQUIRE_OPENSSL=1)")
     test.skipTest("openssl is not installed; the mutual TLS tests need it")
 
 

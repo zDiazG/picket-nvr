@@ -7,7 +7,7 @@ work runs in a child process: run_in_small_filesystem() starts that child, passe
 it the mount point, and returns what it reported.
 
 Tests that need it skip when the namespace cannot mount, unless
-WATCHPOST_REQUIRE_FS=1 is set (CI sets it), in which case that is a failure.
+PICKET_REQUIRE_FS=1 is set (CI sets it), in which case that is a failure.
 """
 
 from __future__ import annotations
@@ -49,8 +49,8 @@ def unshare_available() -> bool:
 def require_small_filesystem(test: unittest.TestCase) -> None:
     if unshare_available():
         return
-    if os.environ.get("WATCHPOST_REQUIRE_FS") == "1":
-        test.fail("a user namespace that mounts tmpfs is required here (WATCHPOST_REQUIRE_FS=1)")
+    if os.environ.get("PICKET_REQUIRE_FS") == "1":
+        test.fail("a user namespace that mounts tmpfs is required here (PICKET_REQUIRE_FS=1)")
     test.skipTest("cannot mount a size-limited tmpfs in a user namespace")
 
 

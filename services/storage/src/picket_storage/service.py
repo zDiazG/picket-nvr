@@ -482,9 +482,9 @@ def ntfy_channel(config: config_module.Config, credentials_dir: Path | None) -> 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run the Watchpost storage node.")
-    parser.add_argument("--config", type=Path, default=Path("/etc/watchpost/storage.toml"))
-    parser.add_argument("--state-dir", type=Path, default=Path("/var/lib/watchpost/storage"))
+    parser = argparse.ArgumentParser(description="Run the Picket storage node.")
+    parser.add_argument("--config", type=Path, default=Path("/etc/picket/storage.toml"))
+    parser.add_argument("--state-dir", type=Path, default=Path("/var/lib/picket/storage"))
     parser.add_argument("--credentials-dir", type=Path, default=None,
                         help="directory of credential files; defaults to $CREDENTIALS_DIRECTORY")
     parser.add_argument("--restream-port", type=int, default=None,
@@ -496,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     # Before anything is created: segments, sidecars, databases, the status file and the
-    # directories made on the way. The group (watchpost-read) keeps read access.
+    # directories made on the way. The group (picket-read) keeps read access.
     os.umask(UMASK)
     try:
         loaded = config_module.load(args.config, managed_dir=args.state_dir / "config.d")

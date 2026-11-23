@@ -16,8 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from watchpost_storage import portscan  # noqa: E402
-from watchpost_storage.portscan import PortSpec  # noqa: E402
+from picket_storage import portscan  # noqa: E402
+from picket_storage.portscan import PortSpec  # noqa: E402
 
 SOAP_ANSWER = (b'HTTP/1.1 200 OK\r\nContent-Type: application/soap+xml; charset=utf-8\r\n'
                b'Connection: close\r\n\r\n'

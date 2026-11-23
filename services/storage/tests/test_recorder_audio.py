@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from watchpost_storage import recorder  # noqa: E402
+from picket_storage import recorder  # noqa: E402
 
 SUB = "rtsp://127.0.0.1:8554/cam01_sub"
 MAIN = "rtsp://127.0.0.1:8554/cam01_main"

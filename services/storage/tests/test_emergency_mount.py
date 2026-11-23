@@ -18,11 +18,11 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import pki  # noqa: E402
 from harness.node import FS_UUID, INSTANCE  # noqa: E402
-from watchpost_storage import config, service as service_module  # noqa: E402
-from watchpost_storage.accounts import AccountStore, ACCOUNTS_FILE  # noqa: E402
-from watchpost_storage.emergency import PtzTarget  # noqa: E402
-from watchpost_storage.ids import uuid7  # noqa: E402
-from watchpost_storage.service import Service  # noqa: E402
+from picket_storage import config, service as service_module  # noqa: E402
+from picket_storage.accounts import AccountStore, ACCOUNTS_FILE  # noqa: E402
+from picket_storage.emergency import PtzTarget  # noqa: E402
+from picket_storage.ids import uuid7  # noqa: E402
+from picket_storage.service import Service  # noqa: E402
 
 ORIGIN = "https://storage.example.test:8443"
 PASSWORD = "correct horse battery"
@@ -37,7 +37,7 @@ class EmergencyMount(unittest.TestCase):
         base = Path(self.tmp.name)
         media = base / "media"
         media.mkdir()
-        (media / ".watchpost-media.toml").write_text(
+        (media / ".picket-media.toml").write_text(
             f'version = 1\ncomponent = "storage"\ninstance_id = "{INSTANCE}"\ncreation_release = "0.1.0"\n')
         credentials = base / "credentials"
         credentials.mkdir()
@@ -46,11 +46,11 @@ class EmergencyMount(unittest.TestCase):
         (credentials / "storage-tls-key").write_bytes(key.read_bytes())
         self.ca = ca
         text = re.sub(r'(?m)^public_origin = .*\n', "", (ROOT / "tests/fixtures/contracts/full-example.toml").read_text())
-        for old, new in (('root = "/srv/watchpost/media"', f'root = "{media}"'),
+        for old, new in (('root = "/srv/picket/media"', f'root = "{media}"'),
                          ("reserve_bytes = 21474836480", "reserve_bytes = 0"),
                          ('address = "192.0.2.10"', 'address = "127.0.0.1"'),
-                         ("/etc/watchpost/tls/storage.crt", str(certificate)),
-                         ("/etc/watchpost/pki/ca.crt", str(ca.certificate)),
+                         ("/etc/picket/tls/storage.crt", str(certificate)),
+                         ("/etc/picket/pki/ca.crt", str(ca.certificate)),
                          ('client_ca = ', f'public_origin = "{ORIGIN}"\nclient_ca = ')):
             self.assertIn(old, text)
             text = text.replace(old, new)
@@ -183,8 +183,8 @@ class PublicOrigin(unittest.TestCase):
 
 class PtzTargetsFromProbe(unittest.TestCase):
     def test_targets_come_from_the_probe_and_skip_failures(self) -> None:
-        from watchpost_storage import onvif
-        from watchpost_storage.onvif import Profile
+        from picket_storage import onvif
+        from picket_storage.onvif import Profile
 
         class Fake:
             behaviour: dict[str, object] = {}

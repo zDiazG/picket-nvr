@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from watchpost_storage import server
+from picket_storage import server
 from . import pki
 
 

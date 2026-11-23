@@ -37,10 +37,10 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 from urllib.parse import parse_qsl, urlsplit
 
-LOG = logging.getLogger("watchpost_storage.server")
+LOG = logging.getLogger("picket_storage.server")
 
 CONTRACT_VERSION = "0.9.0"
-VERSION_HEADER = "X-Watchpost-Contract-Version"
+VERSION_HEADER = "X-Picket-Contract-Version"
 REQUEST_ID_HEADER = "X-Request-Id"
 IDLE_TIMEOUT_SECONDS = 60.0
 MAX_TARGET_BYTES = 2048
@@ -240,7 +240,7 @@ def build_ssl_context(certificate: Path, key: Path, client_ca: Path) -> ssl.SSLC
 
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "watchpost-storage"
+    server_version = "picket-storage"
     sys_version = ""
     timeout = IDLE_TIMEOUT_SECONDS
 

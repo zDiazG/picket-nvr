@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness.node import FS_UUID, INSTANCE  # noqa: E402
-from watchpost_storage import service as service_module  # noqa: E402
+from picket_storage import service as service_module  # noqa: E402
 
 
 class ServiceUmask(unittest.TestCase):
@@ -24,10 +24,10 @@ class ServiceUmask(unittest.TestCase):
             base = Path(tmp)
             media = base / "media"
             media.mkdir()
-            (media / ".watchpost-media.toml").write_text(
+            (media / ".picket-media.toml").write_text(
                 f'version = 1\ncomponent = "storage"\ninstance_id = "{INSTANCE}"\ncreation_release = "0.1.0"\n')
             text = (ROOT / "tests/fixtures/contracts/full-example.toml").read_text()
-            text = text.replace('root = "/srv/watchpost/media"', f'root = "{media}"')
+            text = text.replace('root = "/srv/picket/media"', f'root = "{media}"')
             text = text.replace("reserve_bytes = 21474836480", "reserve_bytes = 0")
             (base / "storage.toml").write_text(text)
             state = base / "state" / "nested"

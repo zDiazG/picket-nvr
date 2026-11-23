@@ -1,6 +1,6 @@
 """Bring the state directory to the format this release uses, before the service starts.
 
-  python3 -m watchpost_storage.migrate --config PATH --state-dir DIR
+  python3 -m picket_storage.migrate --config PATH --state-dir DIR
 
 The deploy tool runs it between installing a release and starting the service. State
 format 1 is the only format there is, so for it (or for a directory the service has not
@@ -32,7 +32,7 @@ def migrate(state_dir: Path, instance_id: str) -> str:
 
 def main(argv: list[str] | None = None, stdout=None) -> int:
     stdout = stdout or sys.stdout
-    parser = argparse.ArgumentParser(prog="python3 -m watchpost_storage.migrate", allow_abbrev=False,
+    parser = argparse.ArgumentParser(prog="python3 -m picket_storage.migrate", allow_abbrev=False,
                                      description="Migrate the state directory to this release's format.")
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--state-dir", required=True, type=Path)

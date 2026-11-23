@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import fake_restreamer, synthetic  # noqa: E402
-from watchpost_storage import alerts  # noqa: E402
+from picket_storage import alerts  # noqa: E402
 import test_service_m113 as base  # noqa: E402
 
 INSTANCE, Recording = base.INSTANCE, base.Recording
@@ -41,8 +41,8 @@ class Conditions(unittest.TestCase):
 
 class PortFromConfiguration(unittest.TestCase):
     def test_the_configured_port_is_used_and_the_flag_value_wins(self) -> None:
-        from watchpost_storage import config
-        from watchpost_storage.service import Service
+        from picket_storage import config
+        from picket_storage.service import Service
         fixture = ROOT / "tests/fixtures/contracts/restream-and-quarantine.toml"
         loaded = config.load(fixture)
         self.assertEqual(Service(loaded, Path("/nonexistent")).restream_port, 8555)
@@ -61,7 +61,7 @@ class WithRestreamer(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.media = self.base / "media"
         self.media.mkdir()
-        (self.media / ".watchpost-media.toml").write_text(
+        (self.media / ".picket-media.toml").write_text(
             f'version = 1\ncomponent = "storage"\ninstance_id = "{INSTANCE}"\ncreation_release = "0.1.0"\n')
         self.state = self.base / "state"
         self.source = synthetic.make_camera_like_source(self.base / "src.mkv", seconds=12.0)

@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from harness.fake_camera import FakeCamera, Faults  # noqa: E402
 from harness.node import NodeFixture  # noqa: E402
-from watchpost_storage import camera_api, ptz_node  # noqa: E402
+from picket_storage import camera_api, ptz_node  # noqa: E402
 
 USER, SECRET = "admin", "s3cr3t-pass'word"
 COMMAND = "0b8f6c1e-5f0a-4d6e-9a53-2f6c1d9d4a{:02d}"

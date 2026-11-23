@@ -10,8 +10,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from watchpost_storage import identity_snapshot
-from watchpost_storage.accounts import AccountError, AccountStore, IdentitySnapshotConflict
+from picket_storage import identity_snapshot
+from picket_storage.accounts import AccountError, AccountStore, IdentitySnapshotConflict
 
 
 KEY = b"test-only-signing-key-that-is-long-enough"

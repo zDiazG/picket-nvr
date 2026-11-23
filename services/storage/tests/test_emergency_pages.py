@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness.emergency_env import EmergencyCase, IP, ORIGIN, PASSWORD, cookie_of, make_request  # noqa: E402
-from watchpost_storage.emergency import CSP, RestreamerProxy, SECURITY_HEADERS  # noqa: E402
-from watchpost_storage.emergency.segments import parse_range  # noqa: E402
+from picket_storage.emergency import CSP, RestreamerProxy, SECURITY_HEADERS  # noqa: E402
+from picket_storage.emergency.segments import parse_range  # noqa: E402
 
 DAY1 = "2026-11-12"
 DAY2 = "2026-11-13"
@@ -407,7 +407,7 @@ class Errors(EmergencyCase):
     def test_a_handler_failure_is_a_500_page_without_details(self) -> None:
         token, _ = self.sign_in()
         self.app.h_home = lambda *a, **k: 1 / 0
-        with self.assertLogs("watchpost_storage.emergency.app", "ERROR"):
+        with self.assertLogs("picket_storage.emergency.app", "ERROR"):
             response = self.get("/emergency/", token)
         self.assertEqual(response.status, 500)
         self.assertNotIn("ZeroDivision", response.read_all().decode())

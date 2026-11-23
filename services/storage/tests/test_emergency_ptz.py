@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness.emergency_env import EmergencyCase, IP, make_request  # noqa: E402
 from harness.fake_camera import FakeCamera, Faults  # noqa: E402
-from watchpost_storage import onvif  # noqa: E402
-from watchpost_storage.emergency import PtzController, PtzTarget  # noqa: E402
+from picket_storage import onvif  # noqa: E402
+from picket_storage.emergency import PtzController, PtzTarget  # noqa: E402
 
 USER, SECRET = "admin", "s3cr3t-pass'word"
 

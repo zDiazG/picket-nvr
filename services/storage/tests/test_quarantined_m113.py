@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from watchpost_storage import quarantined  # noqa: E402
+from picket_storage import quarantined  # noqa: E402
 
 
 class Quarantine(unittest.TestCase):

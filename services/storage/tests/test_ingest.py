@@ -14,9 +14,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
 from harness.node import NodeFixture  # noqa: E402
-from watchpost_storage import ingest, media  # noqa: E402
-from watchpost_storage.ids import uuid7  # noqa: E402
-from watchpost_storage.state import StateDb  # noqa: E402
+from picket_storage import ingest, media  # noqa: E402
+from picket_storage.ids import uuid7  # noqa: E402
+from picket_storage.state import StateDb  # noqa: E402
 
 CLIP = "11111111-2222-4333-8444-555555555555"
 PRODUCER = "66666666-7777-4888-8999-000000000000"
@@ -145,7 +145,7 @@ class Clips(IngestCase):
         self.assertTrue(self.quarantined())
 
     def test_a_restart_reconciles_clips_like_segments(self) -> None:
-        from watchpost_storage import recovery
+        from picket_storage import recovery
         self.put_clip()
         orphan = self.media / "clips/cam01/2026/11/13" / "99999999-2222-4333-8444-555555555555.mp4"
         orphan.write_bytes(b"no sidecar")
@@ -218,7 +218,7 @@ class Segments(IngestCase):
         segment, _ = self.put_segment()
         self.node.service.index.rebuild(self.media, self.node.config.instance_id)
         coverage = self.node.service.index.coverage_detail(
-            "cam01", *[__import__("watchpost_storage.timeutil", fromlist=["x"]).parse_utc(t) for t in
+            "cam01", *[__import__("picket_storage.timeutil", fromlist=["x"]).parse_utc(t) for t in
                        ("2026-11-13T11:00:00Z", "2026-11-13T13:00:00Z")])
         self.assertEqual((coverage[0]["origin"], coverage[0]["source_node_id"]), ("fallback", "vision-01"))
 

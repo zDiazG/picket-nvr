@@ -26,10 +26,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 from harness.fake_camera import FakeCamera  # noqa: E402
 from harness.node import NodeFixture  # noqa: E402
 from harness.rtsp_live import LiveRtspSource  # noqa: E402
-from watchpost_storage import camera_api, config, portscan, restreamer  # noqa: E402
+from picket_storage import camera_api, config, portscan, restreamer  # noqa: E402
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
-REQUIRE_FFMPEG = os.environ.get("WATCHPOST_REQUIRE_FFMPEG") == "1"
+REQUIRE_FFMPEG = os.environ.get("PICKET_REQUIRE_FFMPEG") == "1"
 PASSWORD = "s3cr3t:pw/with@odd chars"
 
 

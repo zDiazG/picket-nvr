@@ -8,10 +8,10 @@ import unittest
 from pathlib import Path
 from urllib.parse import urlencode
 
-from watchpost_storage.accounts import AccountStore
-from watchpost_storage.emergency import COOKIE, EmergencyApp, Request
-from watchpost_storage.index import Index
-from watchpost_storage.ids import uuid7
+from picket_storage.accounts import AccountStore
+from picket_storage.emergency import COOKIE, EmergencyApp, Request
+from picket_storage.index import Index
+from picket_storage.ids import uuid7
 
 ORIGIN = "https://storage.example.test:8443"
 PASSWORD = "correct horse battery"

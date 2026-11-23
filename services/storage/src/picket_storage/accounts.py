@@ -652,7 +652,7 @@ def read_password(password_file: str | None, stdin=None) -> str:
 
 def main(argv: list[str] | None = None, stdin=None, stdout=None) -> int:
     stdout = stdout or sys.stdout
-    parser = argparse.ArgumentParser(prog="python3 -m watchpost_storage.accounts",
+    parser = argparse.ArgumentParser(prog="python3 -m picket_storage.accounts",
                                      description="Manage break-glass accounts of the emergency page.",
                                      allow_abbrev=False)
     # No abbreviations: a prefix of --password-file must never be accepted as a password argument.

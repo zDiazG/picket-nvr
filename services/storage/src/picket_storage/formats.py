@@ -2,10 +2,10 @@
 
 ``LAYOUT`` ships with the code (package data) and holds the media layout version this
 code writes. ``<state-dir>/FORMAT`` records the state format version the state directory
-was created with, in the marker schema of watchpost-contracts: its ``version`` is the
+was created with, in the marker schema of picket-contracts: its ``version`` is the
 state format version. The service writes FORMAT on its first start and refuses a state
 directory whose FORMAT is newer than this code understands or belongs to another instance.
-Upgrading across formats is the job of ``watchpost_storage.migrate``.
+Upgrading across formats is the job of ``picket_storage.migrate``.
 """
 
 from __future__ import annotations

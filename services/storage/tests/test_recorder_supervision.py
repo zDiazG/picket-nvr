@@ -18,8 +18,8 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
-from watchpost_storage import publish, recorder as recorder_module  # noqa: E402
-from watchpost_storage.recorder import CameraRecorder  # noqa: E402
+from picket_storage import publish, recorder as recorder_module  # noqa: E402
+from picket_storage.recorder import CameraRecorder  # noqa: E402
 
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 SOURCE = "rtsp://127.0.0.1:9/cam01_sub"
@@ -69,7 +69,7 @@ class FakeFfmpeg(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.root = self.base / "root"
         self.root.mkdir()
-        (self.root / ".watchpost-media.toml").write_text(
+        (self.root / ".picket-media.toml").write_text(
             f'version = 1\ncomponent = "storage"\ninstance_id = "{INSTANCE}"\ncreation_release = "0.1.0"\n')
         self.fake = self.base / "fake-ffmpeg"
         self.fake.write_text(FAKE.format(python=sys.executable))

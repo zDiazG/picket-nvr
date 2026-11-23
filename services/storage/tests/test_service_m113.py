@@ -16,9 +16,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
-from watchpost_storage import alerts, config, quarantined, retention  # noqa: E402
-from watchpost_storage.root import RootRefused  # noqa: E402
-from watchpost_storage.service import Service, restream_url  # noqa: E402
+from picket_storage import alerts, config, quarantined, retention  # noqa: E402
+from picket_storage.root import RootRefused  # noqa: E402
+from picket_storage.service import Service, restream_url  # noqa: E402
 
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 FS_UUID = "0a1b2c3d-0000-4000-8000-000000000001"
@@ -42,7 +42,7 @@ class Lifecycle(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.media = self.base / "media"
         self.media.mkdir()
-        (self.media / ".watchpost-media.toml").write_text(
+        (self.media / ".picket-media.toml").write_text(
             f'version = 1\ncomponent = "storage"\ninstance_id = "{INSTANCE}"\ncreation_release = "0.1.0"\n')
         self.state = self.base / "state"
         self.source = synthetic.make_camera_like_source(self.base / "src.mkv", seconds=12.0)
@@ -50,7 +50,7 @@ class Lifecycle(unittest.TestCase):
 
     def configuration(self, cameras: str = "cam01") -> config.Config:
         text = (ROOT / "tests/fixtures/contracts/full-example.toml").read_text()
-        text = text.replace('root = "/srv/watchpost/media"', f'root = "{self.media}"')
+        text = text.replace('root = "/srv/picket/media"', f'root = "{self.media}"')
         text = text.replace("segment_seconds = 300", "segment_seconds = 10")
         text = text.replace("reserve_bytes = 21474836480", "reserve_bytes = 0")   # the test disk is small
         if cameras != "cam01":
@@ -76,10 +76,10 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaises(RootRefused):
             service.prepare()
         self.assertFalse((self.state / "index.sqlite3").exists())
-        self.assertEqual(sorted(p.name for p in self.media.iterdir()), [".watchpost-media.toml"])
+        self.assertEqual(sorted(p.name for p in self.media.iterdir()), [".picket-media.toml"])
 
     def test_another_instances_root_stops_the_start(self) -> None:
-        (self.media / ".watchpost-media.toml").write_text(
+        (self.media / ".picket-media.toml").write_text(
             'version = 1\ncomponent = "storage"\ninstance_id = "99999999-9999-4999-8999-999999999999"\n'
             'creation_release = "0.1.0"\n')
         with self.assertRaises(RootRefused):
@@ -99,7 +99,7 @@ class Lifecycle(unittest.TestCase):
         written = json.loads((self.state / "status.json").read_text())
         self.assertEqual(written["instance_id"], INSTANCE)
         # The index is closed after shutdown; a fresh one agrees with the sidecars on disk.
-        from watchpost_storage.index import Index
+        from picket_storage.index import Index
         check = Index(self.state / "index.sqlite3")
         try:
             rows = check.db.execute("SELECT COUNT(*) FROM segments").fetchone()[0]

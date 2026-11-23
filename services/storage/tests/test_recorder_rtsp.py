@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from harness import synthetic  # noqa: E402
 from harness.rtsp_live import LiveRtspSource  # noqa: E402
 from test_recorder_m14 import INSTANCE, recorder_command, start, stop_group  # noqa: E402
-from watchpost_storage import media, recovery  # noqa: E402
+from picket_storage import media, recovery  # noqa: E402
 
 
 def sidecars(root: Path) -> list[Path]:

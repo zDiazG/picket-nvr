@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import fake_restreamer  # noqa: E402
-from watchpost_storage import config, restreamer  # noqa: E402
+from picket_storage import config, restreamer  # noqa: E402
 
 
 def wait_for(condition, seconds: float = 10.0) -> bool:

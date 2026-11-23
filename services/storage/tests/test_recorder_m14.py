@@ -2,7 +2,7 @@
 second camera that keeps recording while the first is offline.
 
 The media source is a synthetic file read at real-time speed. When the environment
-variable WATCHPOST_RESTREAM_URL names a loopback restreamer for the real camera, the
+variable PICKET_RESTREAM_URL names a loopback restreamer for the real camera, the
 two-camera test also records that camera alongside the synthetic one.
 """
 
@@ -22,8 +22,8 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
-from watchpost_storage import media, recovery  # noqa: E402
-from watchpost_storage.publish import FAILPOINTS  # noqa: E402
+from picket_storage import media, recovery  # noqa: E402
+from picket_storage.publish import FAILPOINTS  # noqa: E402
 
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 KILLED = 137
@@ -32,7 +32,7 @@ KILLED = 137
 def prepare_root(root: Path) -> Path:
     """Create a media root the way initialization would: a directory with the marker."""
     root.mkdir(parents=True, exist_ok=True)
-    (root / ".watchpost-media.toml").write_text(
+    (root / ".picket-media.toml").write_text(
         f'version = 1\ncomponent = "storage"\ninstance_id = "{INSTANCE}"\ncreation_release = "0.1.0"\n',
         encoding="utf-8")
     return root
@@ -41,7 +41,7 @@ def prepare_root(root: Path) -> Path:
 def recorder_command(root: Path, camera: str, source: str, run_seconds: float, failpoint: str | None = None) -> list[str]:
     prepare_root(root)
     command = [
-        sys.executable, "-m", "watchpost_storage.recorder",
+        sys.executable, "-m", "picket_storage.recorder",
         "--root", str(root), "--camera", camera, "--source", source,
         "--instance", INSTANCE, "--segment-seconds", "3", "--run-seconds", str(run_seconds),
     ]
@@ -187,12 +187,12 @@ class TwoCameras(unittest.TestCase):
         cam02 = recovery.reconcile(self.root, INSTANCE, camera_id="cam02")
         self.assertEqual(cam02.valid, [], "the offline camera published nothing")
 
-    @unittest.skipUnless(os.environ.get("WATCHPOST_RESTREAM_URL"),
-                         "set WATCHPOST_RESTREAM_URL to a loopback restreamer for the real camera")
+    @unittest.skipUnless(os.environ.get("PICKET_RESTREAM_URL"),
+                         "set PICKET_RESTREAM_URL to a loopback restreamer for the real camera")
     def test_real_camera_records_alongside_the_synthetic_one(self) -> None:
-        real_url = os.environ["WATCHPOST_RESTREAM_URL"]
+        real_url = os.environ["PICKET_RESTREAM_URL"]
         if not real_url.startswith(("rtsp://127.0.0.1:", "rtsp://localhost:")):
-            self.fail("WATCHPOST_RESTREAM_URL must be a loopback restreamer address")
+            self.fail("PICKET_RESTREAM_URL must be a loopback restreamer address")
         real = start(recorder_command(self.root, "cam01", real_url, 25), self.base / "real.log")
         synthetic_proc = start(recorder_command(self.root, "cam03", f"file:{self.source}", 25), self.base / "synthetic.log")
         try:
@@ -214,15 +214,15 @@ class RootGuard(unittest.TestCase):
             base = Path(tmp)
             root = base / "root"
             root.mkdir()
-            (root / ".watchpost-media.toml").write_text(
+            (root / ".picket-media.toml").write_text(
                 'version = 1\ncomponent = "storage"\ninstance_id = "11111111-2222-4333-8444-555555555555"\n'
                 'creation_release = "0.1.0"\n', encoding="utf-8")
-            marker_before = (root / ".watchpost-media.toml").read_bytes()
+            marker_before = (root / ".picket-media.toml").read_bytes()
             source = synthetic.make_fragmented_mp4(base / "src.mp4", seconds=4.0)
             command = recorder_command(root, "cam01", f"file:{source}", 5)
             # The node is configured with INSTANCE; the root belongs to another instance.
             # recorder_command() prepared the root with INSTANCE, so the foreign marker is put back.
-            (root / ".watchpost-media.toml").write_bytes(marker_before)
+            (root / ".picket-media.toml").write_bytes(marker_before)
             result = subprocess.run(command, cwd=ROOT, env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
                                     capture_output=True, text=True, timeout=60)
             self.assertNotEqual(result.returncode, 0)

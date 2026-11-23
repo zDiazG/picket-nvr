@@ -157,11 +157,11 @@ def _read(sock: socket.socket, deadline: float, until_headers: bool) -> bytes:
 
 def _rtsp_options(host: str, port: int) -> bytes:
     return (f"OPTIONS rtsp://{_hostport(host, port)}/ RTSP/1.0\r\nCSeq: 1\r\n"
-            "User-Agent: watchpost-storage\r\n\r\n").encode("ascii")
+            "User-Agent: picket-storage\r\n\r\n").encode("ascii")
 
 
 def _get_request(host: str, port: int) -> bytes:
-    return (f"GET / HTTP/1.1\r\nHost: {_hostport(host, port)}\r\nUser-Agent: watchpost-storage\r\n"
+    return (f"GET / HTTP/1.1\r\nHost: {_hostport(host, port)}\r\nUser-Agent: picket-storage\r\n"
             "Connection: close\r\n\r\n").encode("ascii")
 
 

@@ -34,7 +34,7 @@ def layout(prefix: str, title: str, content: str, *, page: str, user: str | None
         f'<link rel="stylesheet" href="{e(prefix)}/static/emergency.css">'
         f'<script src="{e(prefix)}/static/emergency.js" defer></script></head>'
         f'<body data-page="{e(page)}" data-prefix="{e(prefix)}" data-camera="{e(camera)}" data-mode="{e(mode)}">'
-        f'<header class="bar"><a class="mark" href="{e(prefix)}/">Watchpost emergency access</a>{who}</header>'
+        f'<header class="bar"><a class="mark" href="{e(prefix)}/">Picket emergency access</a>{who}</header>'
         f'<main>{content}</main></body></html>')
 
 

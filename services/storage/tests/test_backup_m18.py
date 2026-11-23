@@ -28,9 +28,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
 from test_index_retention import INSTANCE, START, publish_many, write_marker  # noqa: E402
-from watchpost_storage import backup, pins, retention  # noqa: E402
-from watchpost_storage.ids import uuid7  # noqa: E402
-from watchpost_storage.index import Index  # noqa: E402
+from picket_storage import backup, pins, retention  # noqa: E402
+from picket_storage.ids import uuid7  # noqa: E402
+from picket_storage.index import Index  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "contracts" / "full-example.toml"
 SECRETS = {"camera-cam01": "SECRET-camera-password-1", "ntfy-token": "SECRET-ntfy-token-2",
@@ -71,7 +71,7 @@ class Node(unittest.TestCase):
         self.etc = self.base / "etc"
         (self.etc / "storage.d").mkdir(parents=True)
         self.config = self.etc / "storage.toml"
-        self.config.write_text(FIXTURE.read_text().replace("/srv/watchpost/media", str(self.root)))
+        self.config.write_text(FIXTURE.read_text().replace("/srv/picket/media", str(self.root)))
         (self.etc / "storage.d" / "10-camera.toml").write_text("[media]\nsegment_seconds = 120\n")
         self.credentials = self.base / "credentials"
         self.credentials.mkdir()

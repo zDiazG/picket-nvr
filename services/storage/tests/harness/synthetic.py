@@ -1,7 +1,7 @@
 """Deterministic synthetic video for tests: a fragmented MP4 made by FFmpeg.
 
 Tests that need a file on disk call make_fragmented_mp4(). Tests that need
-ffmpeg skip when it is absent, unless WATCHPOST_REQUIRE_FFMPEG=1 is set (CI sets
+ffmpeg skip when it is absent, unless PICKET_REQUIRE_FFMPEG=1 is set (CI sets
 it), in which case a missing ffmpeg is a failure, not a skip.
 """
 
@@ -22,8 +22,8 @@ def ffmpeg_available() -> bool:
 def require_ffmpeg(test: unittest.TestCase) -> None:
     if ffmpeg_available():
         return
-    if os.environ.get("WATCHPOST_REQUIRE_FFMPEG") == "1":
-        test.fail("ffmpeg and ffprobe are required here (WATCHPOST_REQUIRE_FFMPEG=1)")
+    if os.environ.get("PICKET_REQUIRE_FFMPEG") == "1":
+        test.fail("ffmpeg and ffprobe are required here (PICKET_REQUIRE_FFMPEG=1)")
     test.skipTest("ffmpeg and ffprobe are not installed")
 
 

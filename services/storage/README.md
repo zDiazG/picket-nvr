@@ -1,19 +1,19 @@
-# watchpost-storage
+# picket-storage
 
-The Watchpost NVR storage node, in Python. It records each camera around the clock
+The Picket NVR storage node, in Python. It records each camera around the clock
 from the profile its configuration names (normally the sub stream), applies
 retention, accepts clips and fallback segments from the vision node and verifies them.
 It also runs manual capture sessions, relays live video and PTZ commands to the hub,
 and serves break-glass access with cached Hub identities while the Hub is down.
 
-Part of Watchpost NVR. Architecture, roadmap and decisions live in the umbrella
+Part of Picket NVR. Architecture, roadmap and decisions live in the umbrella
 repository.
 
 ## Status
 
 Implemented and tested: the recorder, index, retention and alerts, camera commands,
 the node API, the live relay, break-glass access, backup and restore. Manual capture
-and PTZ for the hub follow watchpost-contracts 0.9.0, which is not released yet.
+and PTZ for the hub follow picket-contracts 0.9.0, which is not released yet.
 
 Still open: the rollout on a real storage host with the deploy tool, and a restore
 drill. The Hub identity cache code is in this revision. It needs the shared systemd
@@ -31,8 +31,8 @@ credential and the runtime rollout.
 
 ## Configuration
 
-The service reads the main TOML file, by default `/etc/watchpost/storage.toml`. It
-then reads every `*.toml` in `/etc/watchpost/storage.toml.d/` and in
+The service reads the main TOML file, by default `/etc/picket/storage.toml`. It
+then reads every `*.toml` in `/etc/picket/storage.toml.d/` and in
 `<state-dir>/config.d/`, in name order. A later file overrides an earlier key. Tables
 merge key by key. The `camera` list merges by camera `id`. Other lists are replaced
 whole. For the same file name, the copy in the state directory applies last.
@@ -63,19 +63,19 @@ named by `--credentials-dir` or by `$CREDENTIALS_DIRECTORY`.
 ## Running the service
 
 ```
-python3 -m watchpost_storage.service --config /etc/watchpost/storage.toml
+python3 -m picket_storage.service --config /etc/picket/storage.toml
 ```
 
 Options:
 
-- `--state-dir` (default `/var/lib/watchpost/storage`).
+- `--state-dir` (default `/var/lib/picket/storage`).
 - `--restreamer-binary` (default `go2rtc`). The value `none` runs without a restreamer,
   for tests and direct sources.
 - `--restream-port` overrides `restream.port`.
 - `--desktop-alerts` turns on desktop alerts.
 
 The process runs with umask 027. Media, sidecars, databases and the status file are
-not readable by other users. The `watchpost-read` group keeps read access.
+not readable by other users. The `picket-read` group keeps read access.
 
 Start-up runs in this order, and each step refuses to continue on failure. The media
 root must carry this instance's marker and sit on the configured filesystem. The state
@@ -90,17 +90,17 @@ exist. Otherwise recording continues and the reason is printed.
 
 ## Setting up a node
 
-- `python3 -m watchpost_storage.root init --root PATH --instance-id UUID [--release R]`
-  writes the media marker `.watchpost-media.toml` (mode 0640, written atomically) into
+- `python3 -m picket_storage.root init --root PATH --instance-id UUID [--release R]`
+  writes the media marker `.picket-media.toml` (mode 0640, written atomically) into
   an empty directory. It refuses a directory that has any entry or a marker. The
   service never creates a marker. `root show --root PATH` prints it.
 - `<state-dir>/FORMAT` records the state format, currently 1. The service writes it at
   the first start. It refuses a FORMAT that is newer than the code understands, or one
   that belongs to another instance.
-- `src/watchpost_storage/LAYOUT` holds the media layout version, currently 1. It has to
+- `src/picket_storage/LAYOUT` holds the media layout version, currently 1. It has to
   ship with the code. This repository has no packaging metadata, so the deploy tool
   must install it.
-- `python3 -m watchpost_storage.migrate --config PATH --state-dir DIR` runs between
+- `python3 -m picket_storage.migrate --config PATH --state-dir DIR` runs between
   installing a release and starting it. It changes nothing for format 1, or for a
   state directory the service has not started in yet. It exits with status 2 for a
   FORMAT that is newer, belongs to another instance or cannot be read. It exits with
@@ -265,7 +265,7 @@ not listed.
 
 ## Camera commands
 
-`python3 -m watchpost_storage.cameras` has four subcommands:
+`python3 -m picket_storage.cameras` has four subcommands:
 
 - `probe` lists the ONVIF profiles and whether the camera has PTZ. `--extended` also
   reads the encoder and PTZ configurations. The target is a configured camera
@@ -445,7 +445,7 @@ Local accounts are kept in `<state-dir>/accounts.sqlite3`. Until the first Hub s
 arrives, they are the only accounts. Create one with:
 
 ```
-python3 -m watchpost_storage.accounts create --state-dir DIR --username NAME \
+python3 -m picket_storage.accounts create --state-dir DIR --username NAME \
     --role viewer|operator|admin [--camera ID] [--network CIDR] [--password-file FILE]
 ```
 
@@ -470,7 +470,7 @@ header has to match its Origin.
 
 ## Backup and restore
 
-`python3 -m watchpost_storage.backup create --config PATH --state-dir DIR --output FILE`
+`python3 -m picket_storage.backup create --config PATH --state-dir DIR --output FILE`
 writes one tar archive. It holds:
 
 - online copies of the state databases. The media index is not copied.
@@ -483,10 +483,10 @@ writes one tar archive. It holds:
 Credential contents are never read. Recording and retention keep running during a
 backup.
 
-`python3 -m watchpost_storage.backup verify ARCHIVE` checks the manifest and every
+`python3 -m picket_storage.backup verify ARCHIVE` checks the manifest and every
 checksum. The manifest detects damage and partial copies. It is not a signature.
 
-`python3 -m watchpost_storage.backup restore ARCHIVE --state-dir DIR --config-dir DIR`
+`python3 -m picket_storage.backup restore ARCHIVE --state-dir DIR --config-dir DIR`
 refuses a damaged archive, an archive from another instance's media root, and a busy
 target. `--replace` moves the existing state and configuration aside with a timestamp.
 Nothing is deleted. Exit status is 0 for success, 3 for a restore with warnings and 2
@@ -505,19 +505,19 @@ python3 -W error::ResourceWarning -m unittest discover -s tests -v
 ```
 
 Some tests need FFmpeg and ffprobe for media, and openssl for TLS. Set
-`WATCHPOST_REQUIRE_FFMPEG=1` or `WATCHPOST_REQUIRE_OPENSSL=1` to fail instead of
+`PICKET_REQUIRE_FFMPEG=1` or `PICKET_REQUIRE_OPENSSL=1` to fail instead of
 skipping when they are missing. The harnesses in `tests/harness/` include a fake camera
 (RTSP, and ONVIF with fault modes), a fake restreamer executable, and a live RTSP source
 for the kill test.
 
 The quota tests mount a size-limited tmpfs inside an unprivileged user namespace. They
-skip where the host does not allow that. Set `WATCHPOST_REQUIRE_FS=1` to fail instead.
+skip where the host does not allow that. Set `PICKET_REQUIRE_FS=1` to fail instead.
 CI does not set it, and its runner does not allow user namespaces, so CI skips these
 tests. Their results come from a workstation and are kept as evidence, not as a CI
 check.
 
 The test that records a real camera next to the synthetic one needs a loopback
-restreamer URL in `WATCHPOST_RESTREAM_URL`. Without it, the test is skipped.
+restreamer URL in `PICKET_RESTREAM_URL`. Without it, the test is skipped.
 
 CI runs through `.forgejo/workflows/test.yml` on the private runner. It installs
 python3, FFmpeg and openssl, then runs the command above with FFmpeg and openssl

@@ -27,9 +27,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
-from watchpost_storage import alerts  # noqa: E402
-from watchpost_storage.index import Index  # noqa: E402
-from watchpost_storage.publish import publish_segment  # noqa: E402
+from picket_storage import alerts  # noqa: E402
+from picket_storage.index import Index  # noqa: E402
+from picket_storage.publish import publish_segment  # noqa: E402
 
 NOW = datetime(2026, 11, 13, 12, 0, 0, tzinfo=timezone.utc)
 STOP = alerts.Condition("recorder-stopped:cam01", "Recorder for cam01 has published nothing recently.")
@@ -129,16 +129,16 @@ class NtfyLoopback(unittest.TestCase):
     def test_ntfy_posts_title_body_and_token(self) -> None:
         token = Path(self.tmp.name) / "token"
         token.write_text("s3cret-token\n", encoding="utf-8")
-        channel = alerts.NtfyChannel(self.url, "watchpost-site", token)
-        channel.send("Watchpost alert", "Recorder for cam01 has published nothing recently.")
-        self.assertEqual(self.received[0]["path"], "/watchpost-site")
-        self.assertEqual(self.received[0]["title"], "Watchpost alert")
+        channel = alerts.NtfyChannel(self.url, "picket-site", token)
+        channel.send("Picket alert", "Recorder for cam01 has published nothing recently.")
+        self.assertEqual(self.received[0]["path"], "/picket-site")
+        self.assertEqual(self.received[0]["title"], "Picket alert")
         self.assertEqual(self.received[0]["auth"], "Bearer s3cret-token")
         self.assertIn("cam01", self.received[0]["body"])
 
     def test_ntfy_server_error_is_reported_not_hidden(self) -> None:
         self.status = 500
-        channel = alerts.NtfyChannel(self.url, "watchpost-site")
+        channel = alerts.NtfyChannel(self.url, "picket-site")
         with self.assertRaises(RuntimeError):
             channel.send("t", "m")
 
@@ -154,9 +154,9 @@ class DesktopChannel(unittest.TestCase):
             fake = Path(tmp) / "notify-send"
             fake.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{record}'\n", encoding="utf-8")
             fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-            alerts.DesktopChannel(str(fake)).send("Watchpost alert", "Free space is under the reserve.")
+            alerts.DesktopChannel(str(fake)).send("Picket alert", "Free space is under the reserve.")
             lines = record.read_text(encoding="utf-8").splitlines()
-            self.assertIn("Watchpost alert", lines)
+            self.assertIn("Picket alert", lines)
             self.assertIn("Free space is under the reserve.", lines)
 
     def test_missing_desktop_service_is_a_reported_failure(self) -> None:
@@ -238,7 +238,7 @@ class CommandEndToEnd(unittest.TestCase):
         self.run_check(NOW + timedelta(minutes=20))
         self.assertIn("events=1", self._recover())
         self.assertIn("events=0", self.run_check(NOW + timedelta(minutes=22)))
-        self.assertIn("Watchpost recovered", self.record.read_text(encoding="utf-8"))
+        self.assertIn("Picket recovered", self.record.read_text(encoding="utf-8"))
 
     def _recover(self) -> str:
         # A newer published segment makes the recorder fresh again.

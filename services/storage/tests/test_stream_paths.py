@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from watchpost_storage import cameras, config, restreamer  # noqa: E402
+from picket_storage import cameras, config, restreamer  # noqa: E402
 
 BASE = (ROOT / "tests/fixtures/contracts/no-cameras-yet.toml").read_text()
 CAMERA = ('\n[[camera]]\nid = "{id}"\nname = "Cam"\nvendor = "generic"\nonvif = "192.0.2.5:80"\n'

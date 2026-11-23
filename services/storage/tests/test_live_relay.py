@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from harness import fake_restreamer, pki  # noqa: E402
 from harness.node import NodeFixture  # noqa: E402
 from test_restreamer_api import wait_for  # noqa: E402
-from watchpost_storage import live_relay, restreamer  # noqa: E402
+from picket_storage import live_relay, restreamer  # noqa: E402
 
 PAYLOAD = os.urandom(300_000)
 

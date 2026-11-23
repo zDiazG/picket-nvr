@@ -12,9 +12,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness.node import NodeFixture  # noqa: E402
-from watchpost_storage import activity  # noqa: E402
-from watchpost_storage.ids import uuid7  # noqa: E402
-from watchpost_storage.state import StateDb  # noqa: E402
+from picket_storage import activity  # noqa: E402
+from picket_storage.ids import uuid7  # noqa: E402
+from picket_storage.state import StateDb  # noqa: E402
 
 T0 = "2026-11-13T12:00:00.000Z"
 T1 = "2026-11-13T12:00:20.000Z"

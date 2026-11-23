@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from watchpost_storage import config, node_routes, server
-from watchpost_storage.service import Service
+from picket_storage import config, node_routes, server
+from picket_storage.service import Service
 
 from . import api
 
@@ -25,11 +25,11 @@ class NodeFixture:
         self.base = Path(self.tmp.name)
         self.media = self.base / "media"
         self.media.mkdir()
-        (self.media / ".watchpost-media.toml").write_text(
+        (self.media / ".picket-media.toml").write_text(
             f'version = 1\ncomponent = "storage"\ninstance_id = "{INSTANCE}"\ncreation_release = "0.1.0"\n')
         self.state_dir = self.base / "state"
         text = (ROOT / "tests/fixtures/contracts/full-example.toml").read_text()
-        text = text.replace('root = "/srv/watchpost/media"', f'root = "{self.media}"')
+        text = text.replace('root = "/srv/picket/media"', f'root = "{self.media}"')
         text = text.replace("reserve_bytes = 21474836480", "reserve_bytes = 0")
         if cameras_text is not None:
             text = text[:text.index("[[camera]]")] + cameras_text

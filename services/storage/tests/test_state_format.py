@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness.node import FS_UUID, INSTANCE, NodeFixture  # noqa: E402
-from watchpost_storage import formats, migrate  # noqa: E402
-from watchpost_storage.service import Service  # noqa: E402
+from picket_storage import formats, migrate  # noqa: E402
+from picket_storage.service import Service  # noqa: E402
 
 OTHER = "00000000-0000-4000-8000-000000000000"
 
@@ -27,7 +27,7 @@ class StateFormat(unittest.TestCase):
         self.state = Path(self.tmp.name) / "state"
 
     def test_layout_ships_with_the_code_as_version_1(self) -> None:
-        self.assertEqual((ROOT / "src/watchpost_storage/LAYOUT").read_text(), "1\n")
+        self.assertEqual((ROOT / "src/picket_storage/LAYOUT").read_text(), "1\n")
         self.assertEqual(formats.layout_version(), 1)
 
     def test_first_start_writes_format_once_and_keeps_it(self) -> None:
