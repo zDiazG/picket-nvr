@@ -1,0 +1,4 @@
+# Test image for the deploy tool on debian-13. Only Python is preinstalled; package lists are kept so bootstrap can install.
+FROM debian:13
+RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates
+WORKDIR /repo

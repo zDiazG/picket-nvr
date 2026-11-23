@@ -1,0 +1,4 @@
+# Test image for the deploy tool on Arch Linux. Only Python is preinstalled; bootstrap installs the rest.
+FROM archlinux:latest
+RUN pacman -Syu --noconfirm python && pacman -Scc --noconfirm
+WORKDIR /repo
