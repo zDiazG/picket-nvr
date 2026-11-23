@@ -4,9 +4,9 @@ The Picket NVR hub. It serves the web interface and the browser API under
 `/api/v1`, owns accounts and sessions, turns the camera's live stream from the storage node into
 a low-latency MP4 stream and HLS, and plays the 24/7 recording kept by the storage node.
 
-Part of [Picket NVR](https://github.com/zDiazG/picket-nvr). Architecture, roadmap and
-decisions live in that repository. The API is `openapi/hub.openapi.yaml` in
-`picket-contracts`.
+Part of Picket NVR. See [docs/architecture.md](../../docs/architecture.md) and
+[docs/operations.md](../../docs/operations.md). The API is
+[contracts/openapi/hub.openapi.yaml](../../contracts/openapi/hub.openapi.yaml).
 
 ## Status
 
@@ -23,8 +23,7 @@ Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`PO
 `DELETE /nodes`), events, exports, vision node, audio on the HLS fallback, WebSocket live transport,
 sending mail. The hub talks to one storage node.
 
-It runs on a staging host behind a tailnet HTTPS route, against a storage node that records
-one physical camera. The deploy tool has no hub role yet, so the steps below are manual.
+The deploy tool has no hub role yet, so the steps below are manual.
 
 ## Run
 
@@ -44,17 +43,6 @@ setup token (see First run and accounts).
 The hub listens on plain HTTP and expects a TLS-terminating proxy in front of it. The session
 cookie is `__Host-picket-session` (Secure) when `session.secure_cookie` is true, the default, so browsers use it only over HTTPS; `public_origin` must
 be the exact origin the browser shows, port included.
-
-To publish it on the tailnet, run this on the hub host with the port from `[listen]`:
-
-```sh
-tailscale serve --bg --https=8443 http://127.0.0.1:18800
-tailscale serve status
-```
-
-Set `public_origin` to the address the status prints (for example
-`https://hub.example.ts.net:8443`) and restart the hub. `tailscale serve` needs root, or a user
-set as the Tailscale operator. The route is reachable from the tailnet only.
 
 ### First run and accounts
 
@@ -298,8 +286,9 @@ python3 -m venv .venv
 
 The suite uses real HTTP through the ASGI app, real Argon2 and SQLite, FFmpeg against a synthetic RTSP
 camera, and a stub storage node over real mutual TLS (certificates from openssl). Tests skip when
-FFmpeg or openssl is missing, unless `PICKET_REQUIRE_FFMPEG=1` or `PICKET_REQUIRE_OPENSSL=1` is set
-(CI sets both).
+FFmpeg or openssl is missing, unless `PICKET_REQUIRE_FFMPEG=1` or `PICKET_REQUIRE_OPENSSL=1` is set.
+The component check `ci/check` stops before the suite when FFmpeg, ffprobe or openssl is
+missing, then runs the commands above.
 
 Dependencies are pinned with hashes. Regenerate after changing `pyproject.toml`:
 
@@ -310,6 +299,4 @@ pip-compile --generate-hashes --extra dev -o requirements-dev.lock pyproject.tom
 
 ## License
 
-AGPL-3.0-or-later. See [LICENSE](LICENSE).
-
-CI runs through Forgejo Actions on the designated private runner. GitHub is a replica.
+AGPL-3.0-or-later. See [LICENSE](../../LICENSE).
