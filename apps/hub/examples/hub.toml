@@ -1,0 +1,65 @@
+# Example hub configuration for a staging setup on one workstation.
+# Copy it, adjust the paths, and start the hub with:
+#   python -m picket_hub --config hub.toml
+# Relative paths resolve against the directory of this file; "~" is expanded.
+
+# SQLite database and temporary live files live here. The hub sets the directory to mode 0700.
+data_dir = "~/.local/state/picket-staging/hub"
+
+# The origin the browser uses. Every request that changes state must carry it in Origin.
+public_origin = "https://hub.example.ts.net"
+# extra_origins = ["http://127.0.0.1:18800"]   # [LAB ONLY] direct access without the proxy
+
+# The built web interface (the `dist` directory of picket-web). Optional.
+web_dist = "~/.local/state/picket-staging/hub/web"
+
+# A proxy on this host (loopback) is trusted to name the client in X-Forwarded-For without this.
+# Set to true only for a proxy on another host that appends the client address, and only when
+# nothing else can reach the port below.
+trust_forwarded_for = false
+
+# Where the hub listens. Put a TLS-terminating proxy (for example `tailscale serve`) in front of it.
+[listen]
+host = "127.0.0.1"
+port = 18800
+
+# The storage node, reached over mutual TLS with the hub certificate. The hub requires the
+# server certificate to carry the URI urn:picket:node:storage:<node_id>.
+[storage]
+base_url = "https://127.0.0.1:18790"
+node_id = "staging-storage"
+client_cert = "~/.local/state/picket-staging/pki/hub/hub.crt"
+client_key = "~/.local/state/picket-staging/pki/hub/hub-staging-hub.key"
+ca = "~/.local/state/picket-staging/pki/ca/ca.crt"
+
+# Cameras need no entry here: the hub gets every camera from its storage node and plays live
+# through the node's mutual-TLS relay. An entry is only for a camera that should be served by a
+# restreamer on this host instead (an override for staging); restream_url is optional.
+# [[cameras]]
+# id = "cam01"
+# name = "Camera 01"
+# restream_url = "rtsp://127.0.0.1:18554/cam01_sub"
+
+# Optional tuning, shown with its defaults.
+[live]
+segment_seconds = 2
+list_size = 6
+idle_stop_seconds = 60
+session_ttl_seconds = 30
+
+# Optional. Used only when the storage node cannot be reached or cannot produce a stream: the
+# RTSP restream of a vision node for that camera. The hub never reads a camera directly.
+# [live.fallback_urls]
+# cam01 = "rtsp://127.0.0.1:18564/cam01_main"
+
+# The hub asks the storage node for its health this often. Three missed polls in a row make
+# the node unreachable.
+[nodes]
+poll_seconds = 30
+
+[session]
+idle_seconds = 43200
+absolute_seconds = 2592000
+
+[archive]
+segment_seconds = 300

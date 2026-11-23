@@ -1,0 +1,174 @@
+"""Low-latency live video: the node's fragmented MP4 is split into boxes, and a viewer joins on a keyframe."""
+
+import asyncio
+import subprocess
+
+import pytest
+
+from picket_hub.live_feed import FeedSet, FeedUnavailable, split_boxes, starts_with_sync_sample
+
+SECONDS, FPS, GOP = 3, 10, 10
+
+
+@pytest.fixture(scope="module")
+def stream(need_ffmpeg) -> bytes:
+    """Three seconds of H.264 with a keyframe every second, in fragments of 100 ms like a live restreamer."""
+    out = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
+         f"testsrc=size=160x120:rate={FPS}", "-t", str(SECONDS), "-c:v", "libx264", "-preset", "ultrafast",
+         "-pix_fmt", "yuv420p", "-g", str(GOP), "-f", "mp4", "-movflags",
+         "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "100000", "pipe:1"],
+        capture_output=True, check=True)
+    return out.stdout
+
+
+def fragments(data: bytes) -> tuple[bytes, list[tuple[bytes, bool]]]:
+    buffer, init, moof, found = bytearray(data), b"", b"", []
+    for kind, box in split_boxes(buffer):
+        if kind in (b"ftyp", b"moov"):
+            init += box
+        elif kind == b"moof":
+            moof = box
+        elif kind == b"mdat":
+            found.append((moof + box, starts_with_sync_sample(moof)))
+    return init, found
+
+
+def test_the_stream_splits_into_an_initial_segment_and_fragments_with_one_keyframe_per_second(stream):
+    init, found = fragments(stream)
+    assert init[4:8] == b"ftyp" and b"moov" in init
+    assert len(found) > SECONDS * 2                      # short fragments, not one per keyframe
+    assert sum(1 for _, key in found if key) == SECONDS  # only the first fragment of each second is a keyframe
+    assert found[0][1] is True
+
+
+def test_a_box_that_is_not_valid_is_refused():
+    with pytest.raises(ValueError):
+        list(split_boxes(bytearray(b"\x00\x00\x00\x02junkjunk")))
+
+
+def test_a_partial_box_waits_for_the_rest(stream):
+    buffer = bytearray(stream[:20])
+    assert list(split_boxes(buffer)) == []
+    assert len(buffer) == 20
+
+
+class FakeResponse:
+    def __init__(self, data: bytes, gate: asyncio.Event | None = None) -> None:
+        self.data, self.gate, self.closed = data, gate, False
+
+    async def aiter_raw(self, size: int | None = None):
+        assert size is None, "a chunk size makes the HTTP client wait until it has that many bytes"
+        step = 4096
+        for at in range(0, len(self.data), step):
+            yield self.data[at:at + step]
+            await asyncio.sleep(0)
+        if self.gate is not None:
+            await self.gate.wait()
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class FakeStorage:
+    def __init__(self, response=None, error=None) -> None:
+        self.response, self.error, self.opened = response, error, 0
+
+    async def open_live(self, camera_id: str):
+        self.opened += 1
+        if self.error:
+            raise self.error
+        return self.response
+
+
+async def collect(feeds: FeedSet, sub, count: int):
+    got = []
+    while len(got) < count:
+        got.append(await asyncio.wait_for(sub.queue.get(), 5))
+    return got
+
+
+def test_a_viewer_gets_the_init_and_then_starts_on_a_keyframe(stream):
+    async def scenario():
+        init, found = fragments(stream)
+        gate = asyncio.Event()
+        response = FakeResponse(stream, gate)
+        feeds = FeedSet(FakeStorage(response), 5)
+        feed, sub = await feeds.subscribe("cam01")
+        assert feed.init == init
+        first = await asyncio.wait_for(sub.queue.get(), 5)
+        assert starts_with_sync_sample(first[:int.from_bytes(first[:4], "big")])
+        gate.set()
+        await feeds.unsubscribe(feed, sub)
+        assert response.closed and "cam01" not in feeds.feeds
+
+    asyncio.run(scenario())
+
+
+def test_two_viewers_share_one_read_of_the_node(stream):
+    async def scenario():
+        gate = asyncio.Event()
+        storage = FakeStorage(FakeResponse(stream, gate))
+        feeds = FeedSet(storage, 5)
+        a_feed, a = await feeds.subscribe("cam01")
+        b_feed, b = await feeds.subscribe("cam01")
+        assert a_feed is b_feed and storage.opened == 1
+        await feeds.unsubscribe(a_feed, a)
+        assert "cam01" in feeds.feeds                 # one viewer is left, the read goes on
+        await feeds.unsubscribe(b_feed, b)
+        assert "cam01" not in feeds.feeds
+        gate.set()
+
+    asyncio.run(scenario())
+
+
+def test_a_node_that_cannot_stream_is_unavailable():
+    from picket_hub.storage_client import StorageUnavailable
+
+    async def scenario():
+        feeds = FeedSet(FakeStorage(error=StorageUnavailable("down")), 1)
+        with pytest.raises(FeedUnavailable):
+            await feeds.subscribe("cam01")
+
+    asyncio.run(scenario())
+
+
+def test_a_viewer_who_joins_late_is_given_the_current_group_of_pictures_at_once(stream):
+    async def scenario():
+        gate = asyncio.Event()
+        feeds = FeedSet(FakeStorage(FakeResponse(stream, gate)), 5)
+        first_feed, first = await feeds.subscribe("cam01")
+        await asyncio.sleep(0.05)                      # the whole stream has been read by now
+        feed, late = await feeds.subscribe("cam01")
+        assert feed is first_feed
+        queued = []
+        while not late.queue.empty():
+            queued.append(late.queue.get_nowait())
+        assert queued, "a late viewer waits for nothing"
+        assert starts_with_sync_sample(queued[0][:int.from_bytes(queued[0][:4], "big")])
+        assert queued == feed.gop                      # from the last keyframe to the newest fragment
+        gate.set()
+        await feeds.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_feed_stays_open_for_a_while_after_the_last_viewer_so_the_next_one_starts_at_once(stream):
+    async def scenario():
+        gate = asyncio.Event()
+        storage = FakeStorage(FakeResponse(stream, gate))
+        feeds = FeedSet(storage, 5, linger=0.2)
+        feed, sub = await feeds.subscribe("cam01")
+        await asyncio.sleep(0.05)                           # the reader has the stream's pictures by now
+        await feeds.unsubscribe(feed, sub)
+        assert "cam01" in feeds.feeds                       # nobody watches, the read goes on
+        again, sub2 = await feeds.subscribe("cam01")
+        assert again is feed and storage.opened == 1
+        assert not sub2.queue.empty()                       # the current group of pictures, at once
+        await feeds.unsubscribe(again, sub2)
+        await asyncio.sleep(0.5)
+        assert "cam01" not in feeds.feeds                   # idle for the whole wait: closed
+        gate.set()
+        await feeds.close()
+
+    asyncio.run(scenario())
