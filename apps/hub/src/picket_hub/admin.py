@@ -1,7 +1,7 @@
-"""Administration from the host: python -m watchpost_hub.admin --config hub.toml <command>
+"""Administration from the host: python -m picket_hub.admin --config hub.toml <command>
 
   create-user NAME --role admin|viewer [--email ADDRESS]
-                                         password read from the terminal, or WATCHPOST_PASSWORD_FILE
+                                         password read from the terminal, or PICKET_PASSWORD_FILE
   set-password NAME
   grant NAME CAMERA                      view_live and view_archive on one camera
 """
@@ -20,7 +20,7 @@ from .db import Database
 
 
 def read_password(confirm: bool) -> str:
-    path = os.environ.get("WATCHPOST_PASSWORD_FILE")
+    path = os.environ.get("PICKET_PASSWORD_FILE")
     if path:
         return Path(path).read_text(encoding="utf-8").rstrip("\n")
     if not sys.stdin.isatty():
@@ -32,7 +32,7 @@ def read_password(confirm: bool) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="watchpost_hub.admin", description=__doc__,
+    parser = argparse.ArgumentParser(prog="picket_hub.admin", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", required=True)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
             accounts.grant(args.name, args.camera, DEFAULT_GRANT)
             print(f"granted {', '.join(DEFAULT_GRANT)} on {args.camera} to {args.name}")
     except (ConfigError, AccountError) as exc:
-        print(f"watchpost_hub.admin: {exc}", file=sys.stderr)
+        print(f"picket_hub.admin: {exc}", file=sys.stderr)
         return 1
     return 0
 

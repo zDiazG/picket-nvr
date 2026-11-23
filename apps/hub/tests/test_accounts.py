@@ -10,9 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import ORIGIN, PASSWORD, Browser, make_config, running
-from watchpost_hub import admin
-from watchpost_hub import auth
-from watchpost_hub.identity_sync import build_snapshot
+from picket_hub import admin
+from picket_hub import auth
+from picket_hub.identity_sync import build_snapshot
 
 
 @pytest.fixture
@@ -212,7 +212,7 @@ def test_viewer_sees_only_granted_cameras(hub, tmp_path, monkeypatch):
     # the command line program works on the database the running hub uses
     password_file = tmp_path / "pw"
     password_file.write_text("viewer password 1\n")
-    monkeypatch.setenv("WATCHPOST_PASSWORD_FILE", str(password_file))
+    monkeypatch.setenv("PICKET_PASSWORD_FILE", str(password_file))
     toml = tmp_path / "hub.toml"
     toml.write_text(_toml_for(hub.config))
     assert admin.main(["--config", str(toml), "create-user", "viewer1", "--role", "viewer"]) == 0
@@ -281,7 +281,7 @@ def test_changing_a_password_ends_its_sessions(fresh, tmp_path, monkeypatch):
     toml.write_text(_toml_for(fresh.config))
     password_file = tmp_path / "pw"
     password_file.write_text("a brand new password\n")
-    monkeypatch.setenv("WATCHPOST_PASSWORD_FILE", str(password_file))
+    monkeypatch.setenv("PICKET_PASSWORD_FILE", str(password_file))
     assert admin.main(["--config", str(toml), "set-password", "owner"]) == 0
     assert fresh.get("/api/v1/me").status_code == 401
     assert fresh.sign_in("owner", PASSWORD).status_code == 401

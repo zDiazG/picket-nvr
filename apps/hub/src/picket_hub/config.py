@@ -27,7 +27,7 @@ class StorageNode:
 
     @property
     def expected_san(self) -> str:
-        return f"urn:watchpost:node:storage:{self.node_id}"
+        return f"urn:picket:node:storage:{self.node_id}"
 
 
 @dataclass(frozen=True)

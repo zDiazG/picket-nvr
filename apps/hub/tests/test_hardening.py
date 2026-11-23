@@ -7,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import ORIGIN, PASSWORD, Browser, make_config, running
-from watchpost_hub.app import MAX_BODY_BYTES, create_app
-from watchpost_hub.config import CameraConfig, LiveConfig
-from watchpost_hub.live import STILL_TTL, LiveManager
+from picket_hub.app import MAX_BODY_BYTES, create_app
+from picket_hub.config import CameraConfig, LiveConfig
+from picket_hub.live import STILL_TTL, LiveManager
 
 API = "/api/v1"
 

@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from watchpost_hub.live_feed import FeedSet, FeedUnavailable, split_boxes, starts_with_sync_sample
+from picket_hub.live_feed import FeedSet, FeedUnavailable, split_boxes, starts_with_sync_sample
 
 SECONDS, FPS, GOP = 3, 10, 10
 
@@ -123,7 +123,7 @@ def test_two_viewers_share_one_read_of_the_node(stream):
 
 
 def test_a_node_that_cannot_stream_is_unavailable():
-    from watchpost_hub.storage_client import StorageUnavailable
+    from picket_hub.storage_client import StorageUnavailable
 
     async def scenario():
         feeds = FeedSet(FakeStorage(error=StorageUnavailable("down")), 1)

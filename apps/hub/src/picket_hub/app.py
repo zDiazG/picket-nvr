@@ -39,9 +39,9 @@ from .capture import capture_routes
 from .ptz import PtzRouter, ptz_routes
 from .storage_client import StorageClient, StorageStatus, StorageUnavailable
 
-log = logging.getLogger("watchpost_hub")
+log = logging.getLogger("picket_hub")
 
-SOURCE_URL = "https://github.com/zDiazG/watchpost-hub"
+SOURCE_URL = "https://github.com/zDiazG/picket-hub"
 API = "/api/v1"
 TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")
 RANGE = re.compile(r"^bytes=[0-9]+-[0-9]*$")
@@ -233,7 +233,7 @@ def create_app(config: Config) -> FastAPI:
                     await identity_task
             await hub.close()
 
-    app = FastAPI(title="Watchpost hub", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None,
+    app = FastAPI(title="Picket hub", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
 
     # -- cross-cutting -----------------------------------------------------------------------
@@ -350,7 +350,7 @@ def create_app(config: Config) -> FastAPI:
 
     @api.get("/about")
     def about():
-        return {"name": "Watchpost", "version": VERSION, "license": "AGPL-3.0-or-later", "source_url": SOURCE_URL}
+        return {"name": "Picket", "version": VERSION, "license": "AGPL-3.0-or-later", "source_url": SOURCE_URL}
 
     # -- setup and session -------------------------------------------------------------------
     @api.post("/session")

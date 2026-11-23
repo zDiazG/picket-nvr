@@ -9,7 +9,7 @@ from tests.conftest import PASSWORD, make_config, running
 def web(tmp_path, pki):
     dist = tmp_path / "dist"
     (dist / "assets").mkdir(parents=True)
-    (dist / "index.html").write_text("<!doctype html><title>Watchpost</title><script type=module src=/assets/app.js></script>")
+    (dist / "index.html").write_text("<!doctype html><title>Picket</title><script type=module src=/assets/app.js></script>")
     (dist / "assets" / "app.js").write_text("console.log(1)")
     (dist / "assets" / "app.css").write_text("body{}")
     (tmp_path / "secret.txt").write_text("outside the build")
@@ -22,7 +22,7 @@ def web(tmp_path, pki):
 def test_index_and_spa_fallback(web):
     for path in ("/", "/live", "/cameras/cam01", "/setup"):
         response = web.get(path)
-        assert response.status_code == 200 and "<title>Watchpost</title>" in response.text, path
+        assert response.status_code == 200 and "<title>Picket</title>" in response.text, path
         assert response.headers["content-type"].startswith("text/html")
         assert response.headers["cache-control"] == "no-cache"
 
@@ -74,7 +74,7 @@ def test_malformed_requests_get_the_error_body(web):
     assert response.status_code == 400 and response.json()["code"] == "invalid_request"
     assert web.get("/api/v1/health").json() == {"ready": True}
     about = web.get("/api/v1/about").json()
-    assert about["name"] == "Watchpost" and about["license"] == "AGPL-3.0-or-later" and about["source_url"].startswith("https://")
+    assert about["name"] == "Picket" and about["license"] == "AGPL-3.0-or-later" and about["source_url"].startswith("https://")
 
 
 def test_without_a_web_build_the_root_is_a_json_404(tmp_path, pki):

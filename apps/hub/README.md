@@ -1,12 +1,12 @@
-# watchpost-hub
+# picket-hub
 
-The Watchpost NVR hub. It serves the web interface and the browser API under
+The Picket NVR hub. It serves the web interface and the browser API under
 `/api/v1`, owns accounts and sessions, turns the camera's live stream from the storage node into
 a low-latency MP4 stream and HLS, and plays the 24/7 recording kept by the storage node.
 
-Part of [Watchpost NVR](https://github.com/zDiazG/watchpost-nvr). Architecture, roadmap and
+Part of [Picket NVR](https://github.com/zDiazG/picket-nvr). Architecture, roadmap and
 decisions live in that repository. The API is `openapi/hub.openapi.yaml` in
-`watchpost-contracts`.
+`picket-contracts`.
 
 ## Status
 
@@ -34,8 +34,8 @@ Needs Python 3.11 or newer, FFmpeg (with `ffprobe`) and, for the tests, openssl.
 python3 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements.lock
 cp examples/hub.toml hub.toml          # then edit the paths, origin and cameras
-.venv/bin/python -m watchpost_hub.admin --config hub.toml create-user alice --role admin
-.venv/bin/python -m watchpost_hub --config hub.toml
+.venv/bin/python -m picket_hub.admin --config hub.toml create-user alice --role admin
+.venv/bin/python -m picket_hub --config hub.toml
 ```
 
 The `create-user` line is optional; without it the first admin is made in the browser with the
@@ -100,11 +100,11 @@ User, grant and password changes need a sign-in or reauthentication in the last
 or disabled. Disabling or demoting a user, and resetting their password, ends their sessions. Every
 change is in the audit log (`GET /api/v1/audit`); entries hold no password or token.
 
-Administration from the host (`python -m watchpost_hub.admin --config hub.toml ...`):
+Administration from the host (`python -m picket_hub.admin --config hub.toml ...`):
 
 | command | effect |
 | --- | --- |
-| `create-user NAME --role admin\|viewer [--email ADDRESS]` | new active account; the password comes from the terminal, stdin or `WATCHPOST_PASSWORD_FILE`. The break-glass path when no admin can sign in |
+| `create-user NAME --role admin\|viewer [--email ADDRESS]` | new active account; the password comes from the terminal, stdin or `PICKET_PASSWORD_FILE`. The break-glass path when no admin can sign in |
 | `set-password NAME` | new password; the user's sessions end |
 | `grant NAME CAMERA` | `view_live` and `view_archive` on one camera (admins see every camera); `ptz` is granted through the API |
 
@@ -118,7 +118,7 @@ defaults: `storage.timeout_seconds` (15), `live.start_timeout_seconds` (20), `li
 The storage node is reached over mutual TLS with the
 hub certificate issued by the deploy tool (role `hub`). The hub trusts only the configured CA and
 requires the server certificate to carry exactly one node URI,
-`urn:watchpost:node:storage:<node_id>`; DNS names are not used for identity. The hub checks that
+`urn:picket:node:storage:<node_id>`; DNS names are not used for identity. The hub checks that
 name when the TLS handshake ends, before it sends the request, so a camera login in a request body
 never reaches another node.
 
@@ -298,7 +298,7 @@ python3 -m venv .venv
 
 The suite uses real HTTP through the ASGI app, real Argon2 and SQLite, FFmpeg against a synthetic RTSP
 camera, and a stub storage node over real mutual TLS (certificates from openssl). Tests skip when
-FFmpeg or openssl is missing, unless `WATCHPOST_REQUIRE_FFMPEG=1` or `WATCHPOST_REQUIRE_OPENSSL=1` is set
+FFmpeg or openssl is missing, unless `PICKET_REQUIRE_FFMPEG=1` or `PICKET_REQUIRE_OPENSSL=1` is set
 (CI sets both).
 
 Dependencies are pinned with hashes. Regenerate after changing `pyproject.toml`:

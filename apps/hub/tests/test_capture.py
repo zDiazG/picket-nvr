@@ -233,7 +233,7 @@ def test_a_database_from_before_clip_access_keeps_its_media_rows_with_no_live_wi
     import sqlite3
     from contextlib import closing
 
-    from watchpost_hub import db as db_module
+    from picket_hub import db as db_module
 
     path = tmp_path / "hub.sqlite3"
     with closing(sqlite3.connect(path)) as raw:

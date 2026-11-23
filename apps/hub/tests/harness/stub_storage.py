@@ -72,7 +72,7 @@ class StubStorage:
                 body = json.loads(self.rfile.read(length) or b"null")
                 path = urlsplit(self.path).path
                 stub.writes.append({"method": method, "path": path, "body": body})
-                if not any(u.startswith("urn:watchpost:node:hub:") for u in uris):
+                if not any(u.startswith("urn:picket:node:hub:") for u in uris):
                     return self.send_json(403, {"code": "forbidden", "message": "role", "request_id": "x"})
                 status, answer = stub.answers.get((method, path), (404, {"code": "not_found", "message": "no",
                                                                           "request_id": "x"}))
@@ -96,7 +96,7 @@ class StubStorage:
                 parts = urlsplit(self.path)
                 query = {k: v[0] for k, v in parse_qs(parts.query).items()}
                 stub.requests.append({"path": parts.path, "query": query, "range": self.headers.get("Range")})
-                if not any(u.startswith("urn:watchpost:node:hub:") for u in uris):
+                if not any(u.startswith("urn:picket:node:hub:") for u in uris):
                     return self.send_json(403, {"code": "forbidden", "message": "role", "request_id": "x"})
                 if parts.path == "/v1/health":
                     if stub.health_status != 200:

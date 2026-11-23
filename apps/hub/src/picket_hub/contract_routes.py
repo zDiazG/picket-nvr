@@ -1,4 +1,4 @@
-"""Operations of watchpost-contracts openapi/hub.openapi.yaml 0.9.0 (method, path under /api/v1).
+"""Operations of picket-contracts openapi/hub.openapi.yaml 0.9.0 (method, path under /api/v1).
 
 The hub answers 501 for an operation listed here that it does not implement, and 404 for a path
 that is not in the contract. Regenerate the list when the contract version changes.

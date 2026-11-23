@@ -1,17 +1,17 @@
 # Example hub configuration for a staging setup on one workstation.
 # Copy it, adjust the paths, and start the hub with:
-#   python -m watchpost_hub --config hub.toml
+#   python -m picket_hub --config hub.toml
 # Relative paths resolve against the directory of this file; "~" is expanded.
 
 # SQLite database and temporary live files live here. The hub sets the directory to mode 0700.
-data_dir = "~/.local/state/watchpost-staging/hub"
+data_dir = "~/.local/state/picket-staging/hub"
 
 # The origin the browser uses. Every request that changes state must carry it in Origin.
 public_origin = "https://hub.example.ts.net"
 # extra_origins = ["http://127.0.0.1:18800"]   # [LAB ONLY] direct access without the proxy
 
-# The built web interface (the `dist` directory of watchpost-web). Optional.
-web_dist = "~/.local/state/watchpost-staging/hub/web"
+# The built web interface (the `dist` directory of picket-web). Optional.
+web_dist = "~/.local/state/picket-staging/hub/web"
 
 # A proxy on this host (loopback) is trusted to name the client in X-Forwarded-For without this.
 # Set to true only for a proxy on another host that appends the client address, and only when
@@ -24,13 +24,13 @@ host = "127.0.0.1"
 port = 18800
 
 # The storage node, reached over mutual TLS with the hub certificate. The hub requires the
-# server certificate to carry the URI urn:watchpost:node:storage:<node_id>.
+# server certificate to carry the URI urn:picket:node:storage:<node_id>.
 [storage]
 base_url = "https://127.0.0.1:18790"
 node_id = "staging-storage"
-client_cert = "~/.local/state/watchpost-staging/pki/hub/hub.crt"
-client_key = "~/.local/state/watchpost-staging/pki/hub/hub-staging-hub.key"
-ca = "~/.local/state/watchpost-staging/pki/ca/ca.crt"
+client_cert = "~/.local/state/picket-staging/pki/hub/hub.crt"
+client_key = "~/.local/state/picket-staging/pki/hub/hub-staging-hub.key"
+ca = "~/.local/state/picket-staging/pki/ca/ca.crt"
 
 # Cameras need no entry here: the hub gets every camera from its storage node and plays live
 # through the node's mutual-TLS relay. An entry is only for a camera that should be served by a

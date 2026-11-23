@@ -49,7 +49,7 @@ def test_coverage_passes_through_and_follows_nothing_it_should_not(hub, storage,
     assert hub.get("/api/v1/cameras/cam01/coverage?from=2026-11-14T10:00:00Z&to=2026-11-14T09:00:00Z").status_code == 400
     assert hub.get("/api/v1/cameras/cam01/coverage?from=2026-11-01T00:00:00Z&to=2026-12-15T00:00:00Z").status_code == 400
     # the hub asked the node as the hub role: the stub saw exactly one hub URI
-    assert storage.clients and all(uris == ["urn:watchpost:node:hub:hub-test"] for uris in storage.clients)
+    assert storage.clients and all(uris == ["urn:picket:node:hub:hub-test"] for uris in storage.clients)
 
 
 def test_playlist_is_a_vod_with_discontinuities_over_independent_segments(hub, storage, media):
@@ -237,13 +237,13 @@ def test_a_client_without_the_hub_role_is_refused_by_the_node(tmp_path, pki, med
             assert browser.setup(config).status_code == 201
             response = browser.get(f"/api/v1/cameras/cam01/coverage?{WINDOW}")
         assert response.status_code == 503   # the node answered 403; the hub does not pass that on
-        assert stub.clients and all(c == ["urn:watchpost:node:vision:vision-test"] for c in stub.clients)
+        assert stub.clients and all(c == ["urn:picket:node:vision:vision-test"] for c in stub.clients)
 
 
 def ask_directly(config):
     import asyncio
 
-    from watchpost_hub.storage_client import StorageClient
+    from picket_hub.storage_client import StorageClient
 
     async def run():
         client = StorageClient(config.storage)
@@ -255,7 +255,7 @@ def ask_directly(config):
 
 
 def test_client_names_the_reason_for_each_refusal(tmp_path, pki, media):
-    from watchpost_hub.storage_client import StorageUnavailable
+    from picket_hub.storage_client import StorageUnavailable
     right = StubStorage(pki.server_cert, pki.server_key, pki.ca, media.files, media.intervals)
     with right:
         assert ask_directly(make_config(tmp_path, pki, right.url))["role"] == "storage"   # positive control
@@ -268,7 +268,7 @@ def test_client_names_the_reason_for_each_refusal(tmp_path, pki, media):
             ask_directly(make_config(tmp_path, pki, wrong_role.url))
     # a certificate with two node URIs is ambiguous
     cert, key = pki.authority.issue("storage", "storage-test", usage="serverAuth",
-                                    extra_san="URI:urn:watchpost:node:storage:storage-other")
+                                    extra_san="URI:urn:picket:node:storage:storage-other")
     with StubStorage(cert, key, pki.ca, media.files, media.intervals) as two:
         with pytest.raises(StorageUnavailable, match="unexpected identity"):
             ask_directly(make_config(tmp_path, pki, two.url))
@@ -277,7 +277,7 @@ def test_client_names_the_reason_for_each_refusal(tmp_path, pki, media):
 def test_a_request_body_never_reaches_a_node_with_another_identity(tmp_path, pki, media):
     """A camera login travels in a write body: the identity check must come before the request."""
     import asyncio
-    from watchpost_hub.storage_client import StorageClient, StorageUnavailable
+    from picket_hub.storage_client import StorageClient, StorageUnavailable
     cert, key = pki.authority.issue("vision", "storage-test", usage="serverAuth")
     with StubStorage(cert, key, pki.ca, media.files, media.intervals) as wrong_role:
         config = make_config(tmp_path, pki, wrong_role.url)

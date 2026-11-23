@@ -1,4 +1,4 @@
-"""Run the hub: python -m watchpost_hub --config hub.toml"""
+"""Run the hub: python -m picket_hub --config hub.toml"""
 
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ from .config import ConfigError, load
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="watchpost_hub", description=__doc__)
+    parser = argparse.ArgumentParser(prog="picket_hub", description=__doc__)
     parser.add_argument("--config", required=True, help="path of hub.toml")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:
         config = load(args.config)
     except ConfigError as exc:
-        print(f"watchpost_hub: {exc}", file=sys.stderr)
+        print(f"picket_hub: {exc}", file=sys.stderr)
         return 2
     uvicorn.run(create_app(config), host=config.listen_host, port=config.listen_port,
                 proxy_headers=False, server_header=False, access_log=False)

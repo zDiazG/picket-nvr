@@ -475,7 +475,7 @@ def test_a_database_with_the_old_grant_check_is_rebuilt_and_keeps_its_grants(tmp
     import sqlite3
     from contextlib import closing
 
-    from watchpost_hub import db as db_module
+    from picket_hub import db as db_module
 
     path = tmp_path / "hub.sqlite3"
     with closing(sqlite3.connect(path)) as raw:

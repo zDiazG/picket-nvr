@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "watchpost-hub"
+name = "picket-hub"
 version = "0.1.0"
-description = "Watchpost NVR hub: accounts, live view and archive playback"
+description = "Picket NVR hub: accounts, live view and archive playback"
 readme = "README.md"
 license = { text = "AGPL-3.0-or-later" }
 requires-python = ">=3.11"

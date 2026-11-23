@@ -26,7 +26,7 @@ from .config import Config
 from .db import Database
 from .storage_client import StorageClient, StorageRefused, StorageStatus, StorageUnavailable
 
-log = logging.getLogger("watchpost_hub")
+log = logging.getLogger("picket_hub")
 
 STALE_SECONDS = 60          # a snapshot older than this is stale (contract: one minute)
 MISSED_POLLS_UNREACHABLE = 3

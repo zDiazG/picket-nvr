@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import ORIGIN, Browser, make_config, running
 from tests.harness.stub_storage import StubStorage
-from watchpost_hub.nodes import clean_storage_health
+from picket_hub.nodes import clean_storage_health
 
 API = "/api/v1"
 POLL = {"nodes": {"poll_seconds": 1}}

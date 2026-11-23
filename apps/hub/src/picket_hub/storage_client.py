@@ -1,8 +1,8 @@
 """Client for the storage node API over mutual TLS.
 
-The hub presents its role-`hub` certificate. It trusts only the Watchpost CA, and after the
+The hub presents its role-`hub` certificate. It trusts only the Picket CA, and after the
 handshake it requires the server certificate to carry exactly one node URI,
-`urn:watchpost:node:storage:<node_id>`, for the configured node. DNS names are not checked: they
+`urn:picket:node:storage:<node_id>`, for the configured node. DNS names are not checked: they
 locate a node, they never identify it. The check runs when the handshake completes, before one
 byte of the request is sent, so a camera login in a request body never reaches a node with
 another identity. It runs again on the response headers, before any body is read or relayed.
@@ -18,7 +18,7 @@ import httpx
 
 from .config import StorageNode
 
-URI_PREFIX = "urn:watchpost:node:"
+URI_PREFIX = "urn:picket:node:"
 
 
 class StorageUnavailable(Exception):

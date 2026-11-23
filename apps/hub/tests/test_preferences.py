@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import ORIGIN, PASSWORD, Browser, make_config, running
-from watchpost_hub import preferences
+from picket_hub import preferences
 
 API = "/api/v1"
 

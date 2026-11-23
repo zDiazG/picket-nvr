@@ -243,7 +243,7 @@ def test_every_change_is_audited_without_secrets(admin):
 
 
 def test_version_1_database_is_upgraded_in_place(tmp_path, pki):
-    from watchpost_hub import db as db_module
+    from picket_hub import db as db_module
     path = tmp_path / "data" / "hub.sqlite3"
     path.parent.mkdir(parents=True)
     with closing(sqlite3.connect(path)) as raw:
@@ -264,7 +264,7 @@ def test_version_1_database_is_upgraded_in_place(tmp_path, pki):
 
 
 def test_the_pending_queue_is_bounded_and_the_answer_stays_neutral(admin, monkeypatch):
-    from watchpost_hub import accounts_api
+    from picket_hub import accounts_api
     monkeypatch.setattr(accounts_api, "MAX_PENDING_USERS", 2)
     stranger = other(admin)
     answers = [signup(stranger, f"queued{i}") for i in range(3)]

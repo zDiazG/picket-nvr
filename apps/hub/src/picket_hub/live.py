@@ -38,7 +38,7 @@ from .config import CameraConfig, LiveConfig
 from .live_feed import FeedSet, FeedUnavailable
 from .storage_client import StorageStatus, StorageUnavailable
 
-log = logging.getLogger("watchpost_hub.live")
+log = logging.getLogger("picket_hub.live")
 
 FILE_NAME = re.compile(r"^(index\.m3u8|init\.mp4|seg[0-9]{1,9}\.m4s)$")
 STREAM_NAME = "live.mp4"       # the low-latency stream of a session, served by `fragments`

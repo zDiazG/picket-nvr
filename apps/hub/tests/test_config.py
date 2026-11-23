@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from watchpost_hub import config as cfg
+from picket_hub import config as cfg
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "hub.toml"
 
@@ -12,7 +12,7 @@ def test_example_file_is_valid():
     config = cfg.load(EXAMPLE)
     assert config.listen_port == 18800
     assert config.cameras == (), "the example takes its cameras from the storage node"
-    assert config.storage.expected_san.startswith("urn:watchpost:node:storage:")
+    assert config.storage.expected_san.startswith("urn:picket:node:storage:")
 
 
 def base() -> dict:
@@ -36,7 +36,7 @@ def test_bad_config_is_refused(edit, message):
     data = base()
     edit(data)
     with pytest.raises(cfg.ConfigError, match=message):
-        cfg.parse(data, Path("/etc/watchpost"))
+        cfg.parse(data, Path("/etc/picket"))
 
 
 def test_relative_paths_resolve_against_the_file():

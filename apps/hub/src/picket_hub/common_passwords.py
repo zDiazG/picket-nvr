@@ -12,5 +12,5 @@ passw0rd1234 iloveyou1234 iloveyouiloveyou letmein12345 welcome12345 welcome1234
 administrator administrator1 admin1234567 adminadmin12 adminadmin123 rootroot1234 trustno1trustno1
 sunshine1234 football1234 baseball1234 superman1234 dragon123456 monkey123456 princess1234
 starwars1234 whatever1234 correcthorsebatterystaple correct horse battery staple
-watchpost123 watchpost1234 camera123456 security1234 cctvcctv1234
+picket123 picket1234 camera123456 security1234 cctvcctv1234
 """.split()) | {"correct horse battery staple"}

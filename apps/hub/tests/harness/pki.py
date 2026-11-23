@@ -1,7 +1,7 @@
 """A throwaway certificate authority made with the openssl command line.
 
 Certificates are P-256 and carry the identity the way the deploy tool issues it: subject
-OU=<role>, CN=<node_id>, and the SAN URI urn:watchpost:node:<role>:<node_id>.
+OU=<role>, CN=<node_id>, and the SAN URI urn:picket:node:<role>:<node_id>.
 """
 
 from __future__ import annotations
@@ -38,12 +38,12 @@ class Authority:
         stem = f"{role}-{node_id}-{self._serial}"
         key, request = self.directory / f"{stem}.key", self.directory / f"{stem}.csr"
         certificate, extensions = self.directory / f"{stem}.crt", self.directory / f"{stem}.ext"
-        san = f"URI:urn:watchpost:node:{role}:{node_id}" + (f",{extra_san}" if extra_san else "")
+        san = f"URI:urn:picket:node:{role}:{node_id}" + (f",{extra_san}" if extra_san else "")
         extensions.write_text("\n".join([
             "basicConstraints=critical,CA:FALSE", "keyUsage=critical,digitalSignature",
             f"extendedKeyUsage={usage}", "authorityKeyIdentifier=keyid", f"subjectAltName={san}"]) + "\n")
         _run("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-             "-keyout", str(key), "-out", str(request), "-subj", f"/O=Watchpost/OU={role}/CN={node_id}")
+             "-keyout", str(key), "-out", str(request), "-subj", f"/O=Picket/OU={role}/CN={node_id}")
         _run("x509", "-req", "-in", str(request), "-CA", str(self.certificate), "-CAkey", str(self.key),
              "-set_serial", str(1000 + self._serial), "-days", "1", "-extfile", str(extensions),
              "-out", str(certificate))

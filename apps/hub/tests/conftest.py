@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 from tests.harness.media import ffmpeg_available, make_fragmented_mp4
 from tests.harness.pki import Authority, openssl_available
 from tests.harness.stub_storage import BASE, StubStorage, new_media_id
-from watchpost_hub import config as config_module
-from watchpost_hub.app import create_app
+from picket_hub import config as config_module
+from picket_hub.app import create_app
 
 ORIGIN = "https://hub.test"
 PASSWORD = "correct horse battery"
@@ -23,8 +23,8 @@ PASSWORD = "correct horse battery"
 def require(tool: str, available: bool) -> None:
     if available:
         return
-    if os.environ.get(f"WATCHPOST_REQUIRE_{tool.upper()}") == "1":
-        pytest.fail(f"{tool} is required here (WATCHPOST_REQUIRE_{tool.upper()}=1)")
+    if os.environ.get(f"PICKET_REQUIRE_{tool.upper()}") == "1":
+        pytest.fail(f"{tool} is required here (PICKET_REQUIRE_{tool.upper()}=1)")
     pytest.skip(f"{tool} is not installed")
 
 

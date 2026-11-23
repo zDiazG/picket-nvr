@@ -6,7 +6,7 @@ import pytest
 
 from tests.conftest import require
 from tests.harness.media import ffmpeg_available, make_fragmented_mp4
-from watchpost_hub.archive import MediaFormatError, init_length
+from picket_hub.archive import MediaFormatError, init_length
 
 
 def test_init_length_of_a_real_segment(tmp_path):

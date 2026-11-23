@@ -23,7 +23,7 @@ import httpx
 
 from .storage_client import StorageStatus, StorageUnavailable
 
-log = logging.getLogger("watchpost_hub.live_feed")
+log = logging.getLogger("picket_hub.live_feed")
 
 MAX_BOX_BYTES = 16 * 1024 * 1024    # no sane fragment is larger; more means the stream is corrupt
 QUEUE_FRAGMENTS = 256               # about 25 s of a 10 fps camera before a slow viewer is dropped

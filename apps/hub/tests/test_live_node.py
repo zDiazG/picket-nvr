@@ -61,7 +61,7 @@ def test_live_is_read_from_the_node_without_a_restream_url(tmp_path, pki, storag
         assert response.json()["video_codec"] == "h264"
         check_playlist(browser, response.json())
         assert storage.live_requests == ["cam01"]
-        assert all(any(u.startswith("urn:watchpost:node:hub:") for u in uris) for uris in storage.clients)
+        assert all(any(u.startswith("urn:picket:node:hub:") for u in uris) for uris in storage.clients)
         stream = app.state.hub.live.streams["cam01"]
         assert stream.source_kind == "node"
         assert browser.delete(f"{API}/live-sessions/{session_id}").status_code == 204
