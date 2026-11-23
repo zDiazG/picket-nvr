@@ -1,0 +1,147 @@
+"""What the deploy tool knows about the storage component's own commands, layout and health.
+
+The component supplies, inside its release tree:
+  picket_storage/LAYOUT   one integer, the data layout version the release reads and writes
+  picket_storage/migrate  optional module: `python3 -m picket_storage.migrate --config F --state-dir D`,
+                             forward only and idempotent (ADR-0012)
+  picket_storage/backup   `create`, `verify` and `restore` (storage M1.8)
+The state directory holds FORMAT (layout version) and the media root its marker; both are
+written by the component or by `apply`.
+"""
+
+from __future__ import annotations
+
+import json
+import tomllib
+
+from .descriptor import Descriptor
+from .host import Host, HostAccessError
+from .runner import Step
+
+PACKAGE = "picket_storage"
+HEALTH_FRESH_SECONDS = 2
+
+
+def _version(text: str | None) -> int | None:
+    """An integer layout version from a bare number or a TOML or JSON document with `version`."""
+    if text is None:
+        return None
+    text = text.strip()
+    if text.isdigit():
+        return int(text)
+    for load in (tomllib.loads, json.loads):
+        try:
+            value = load(text).get("version")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return None
+
+
+def release_layout(host: Host, release_root: str) -> int | None:
+    """release_root is the directory that contains the picket_storage package."""
+    return _version(host.read_text(f"{release_root}/{PACKAGE}/LAYOUT"))
+
+
+def state_file(host: Host, path: str, reader=None) -> tuple[float | None, str | None]:
+    """Modification time and text of a state file. The service user owns these files. When the
+    operator cannot read one, `reader` asks the root helper (read-state-file) for the same two values."""
+    try:
+        return host.mtime(path), host.read_text(path)
+    except HostAccessError:
+        if reader is None:
+            raise
+        info = reader(path)
+        return info.get("mtime"), info.get("text")
+
+
+def state_layout(host: Host, desc: Descriptor, reader=None) -> int | None:
+    _, text = state_file(host, f"{desc.state_dir}/FORMAT", reader)
+    return _version(text)
+
+
+def media_layout(host: Host, desc: Descriptor) -> int | None:
+    text = host.read_text(desc.marker_path)
+    if text is None:
+        return None
+    try:
+        value = tomllib.loads(text).get("version")
+    except tomllib.TOMLDecodeError:
+        return None
+    return value if isinstance(value, int) else None
+
+
+def has_migrate(host: Host, release_root: str) -> bool:
+    return host.exists(f"{release_root}/{PACKAGE}/migrate.py") or host.is_dir(f"{release_root}/{PACKAGE}/migrate")
+
+
+def version_of(path: str | None) -> str | None:
+    return path.rstrip("/").rsplit("/", 1)[-1] if path else None
+
+
+# Steps. Each is a verb of the root helper; nothing here runs a command itself.
+
+def backup_step(desc: Descriptor, release_dir: str, output: str) -> Step:
+    return Step("back up configuration and state", "run-component",
+                ("backup", release_dir, desc.config_path, desc.dropin_dir, desc.state_dir, output, desc.credentials_dir,
+                 desc.service_user))
+
+
+def verify_step(desc: Descriptor, release_dir: str, archive: str) -> Step:
+    return Step("verify the backup", "run-component", ("verify", release_dir, archive, desc.service_user))
+
+
+def restore_step(desc: Descriptor, release_dir: str, archive: str, replace: bool = False) -> Step:
+    args = ("restore", release_dir, archive, desc.state_dir, desc.etc_dir, desc.media_root, desc.credentials_dir,
+            desc.service_user) + (("--replace",) if replace else ())
+    return Step("restore the backup", "run-component", args)
+
+
+def migrate_step(desc: Descriptor, release_dir: str) -> Step:
+    return Step("run the component migration", "run-component",
+                ("migrate", release_dir, desc.config_path, desc.state_dir, desc.service_user))
+
+
+def backup_dir_steps(desc: Descriptor, host: Host) -> list[Step]:
+    """Create the deploy and backup directories when missing (root, 0700)."""
+    steps = []
+    parent = desc.backup_dir.rsplit("/", 1)[0]
+    for path in (parent, desc.backup_dir):
+        if path != "/var/lib/picket" and not host.is_dir(path):
+            steps.append(Step(f"create {path}", "make-dir", (path, "root", "root", "0700")))
+    return steps
+
+
+def health(host: Host, desc: Descriptor, started_after: float, timeout: float = 30, interval: float = 2,
+           now=None, reader=None) -> tuple[bool, str]:
+    """Healthy means: the unit is active and status.json is valid JSON written after the start."""
+    import time
+    clock = now or time.time
+    deadline = clock() + timeout
+    detail = "unit is not active"
+    while True:
+        if host.unit_state(desc.unit_name)["active"] == "active":
+            unreadable = False
+            try:
+                written, text = state_file(host, f"{desc.state_dir}/status.json", reader)
+            except HostAccessError:
+                written, text, unreadable = None, None, True
+            if unreadable:
+                detail = "unit is active but status.json is not readable by this user"
+            elif written is None or text is None:
+                detail = "unit is active but status.json is missing"
+            elif written < started_after - HEALTH_FRESH_SECONDS:
+                detail = "unit is active but status.json is older than the start"
+            else:
+                try:
+                    if isinstance(json.loads(text), dict):
+                        return True, "unit active, status.json fresh"
+                    detail = "status.json is not an object"
+                except json.JSONDecodeError:
+                    detail = "status.json is not valid JSON"
+        else:
+            detail = "unit is not active"
+        if clock() >= deadline:
+            return False, detail
+        host.sleep(interval)

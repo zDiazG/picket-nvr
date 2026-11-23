@@ -1,0 +1,253 @@
+"""upgrade and rollback of the storage component (ADR-0012, data and recovery).
+
+Upgrade order: checks, stop, back up and verify, install the new release directory, run the
+component's migration if it has one, switch `current`, start, health check. A failure after
+the backup restores it (when the migration had started), switches back and restarts the
+previous version. The new release directory stays installed. Rollback restores the
+pre-upgrade backup and switches back on request. Both take the deploy lock and append to
+the deploy history.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from . import component, records
+from .apply import EXIT_FAILED, EXIT_LOCKED, EXIT_OK, EXIT_REFUSED, LockError, append_history, deploy_lock
+from .descriptor import Descriptor
+from .host import Host
+from .runner import RootRunner, RunnerError, Step
+
+COMPONENT = "storage"
+
+
+class Unhealthy(RuntimeError):
+    pass
+
+
+def _stamp(now) -> str:
+    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now()))
+
+
+def _active(host: Host, desc: Descriptor) -> bool:
+    return host.exists(f"/etc/systemd/system/{desc.unit_name}") and host.unit_state(desc.unit_name)["active"] == "active"
+
+
+def _systemctl(action: str, desc: Descriptor) -> Step:
+    return Step(f"{action} {desc.unit_name}", "systemctl", (action, desc.unit_name))
+
+
+def upgrade(desc: Descriptor, host: Host, runner: RootRunner, state_dir: Path, *, start: bool = False,
+            health_timeout: float = 30, out=print, now=time.time) -> int:
+    try:
+        with deploy_lock(state_dir):
+            return _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now)
+    except LockError as exc:
+        out(f"upgrade: {exc}")
+        return EXIT_LOCKED
+
+
+def _checks(desc: Descriptor, host: Host, out, reader=None) -> tuple[int, int] | None:
+    """The release layout and the layout of the data, or None after printing why the upgrade is refused."""
+    source = f"{desc.release_source}/src"
+    if not host.is_dir(f"{source}/{component.PACKAGE}"):
+        out("upgrade: refused, the release source has no src/picket_storage")
+        return None
+    installed = host.read_text(f"{desc.install_dir}/.tree-sha256")
+    if installed is not None:
+        try:
+            same = installed.strip() == host.tree_digest(source)
+        except ValueError as exc:
+            out(f"upgrade: refused, {exc}")
+            return None
+        if not same:
+            out(f"upgrade: refused, version {desc.release_version} is installed with other content; bump storage.release_version")
+            return None
+    new_layout = component.release_layout(host, source)
+    if new_layout is None:
+        out("upgrade: note: the release declares no layout version, assuming 1")
+        new_layout = 1
+    state = component.state_layout(host, desc, reader)
+    media = component.media_layout(host, desc)
+    if host.is_dir(desc.state_dir) and state is None:
+        out("upgrade: note: the state directory has no FORMAT file, assuming layout 1")
+        state = 1
+    found = max(state or 0, media or 0)
+    if found > new_layout:
+        out(f"upgrade: refused, the data is layout {found} and the release reads layout {new_layout}. "
+            "Downgrades are not supported; restore a backup or install a newer release")
+        return None
+    if (state or new_layout) < new_layout and not component.has_migrate(host, source):
+        out(f"upgrade: refused, the data is layout {state} and the release needs {new_layout} but ships no migration")
+        return None
+    return new_layout, state or new_layout
+
+
+def _root_reader(runner):
+    """Reads a component's FORMAT or status.json through the root helper when the operator cannot."""
+    def read(path: str) -> dict:
+        return json.loads(runner.run(Step(f"read {path}", "read-state-file", (path,))))
+    return read
+
+
+def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> int:
+    prev_dir = host.readlink(desc.current_link)
+    if not prev_dir:
+        out("upgrade: refused, no release is installed; run apply first")
+        return EXIT_REFUSED
+    prev, new, new_dir = component.version_of(prev_dir), desc.release_version, desc.install_dir
+    if prev_dir == new_dir:
+        out(f"upgrade: already at {new}, nothing to do")
+        return EXIT_OK
+    layouts = _checks(desc, host, out, _root_reader(runner))
+    if layouts is None:
+        append_history(state_dir, "upgrade", "refused", [], "checks failed")
+        return EXIT_REFUSED
+    new_layout, old_layout = layouts
+
+    was_active = _active(host, desc)
+    has_state = host.is_dir(desc.state_dir)
+    archive = f"{desc.backup_dir}/pre-upgrade-{_stamp(now)}-{prev}.tar"
+    source = f"{desc.release_source}/src"
+    progress = {"stopped": False, "backup": False, "migrating": False, "switched": False, "started": False}
+    done: list[Step] = []
+
+    def do(step: Step) -> str:
+        out(f"upgrade: {step.description}")
+        result = runner.run(step)
+        done.append(step)
+        return result
+
+    try:
+        if has_state:
+            for step in component.backup_dir_steps(desc, host):
+                do(step)
+        if was_active:
+            do(_systemctl("stop", desc))
+            progress["stopped"] = True
+        if has_state:
+            do(component.backup_step(desc, prev_dir, archive))
+            do(component.verify_step(desc, prev_dir, archive))
+            progress["backup"] = True
+        do(Step(f"install release {new}", "install-tree", (source, new_dir)))
+        if has_state and component.has_migrate(host, new_dir):
+            progress["migrating"] = True
+            do(component.migrate_step(desc, new_dir))
+        do(Step(f"point {desc.current_link} at {new_dir}", "set-symlink", (desc.current_link, new_dir)))
+        progress["switched"] = True
+        if was_active or start:
+            began = now()
+            progress["started"] = True
+            do(_systemctl("start", desc))
+            ok, detail = component.health(host, desc, began, health_timeout, reader=_root_reader(runner))
+            if not ok:
+                raise Unhealthy(f"health check failed: {detail}")
+    except (RunnerError, Unhealthy) as exc:
+        return _recover(desc, host, runner, state_dir, exc, prev_dir, archive, was_active, progress, done,
+                        health_timeout, out, now)
+
+    entry = {"current": new, "previous": prev, "layout": new_layout, "upgraded": _stamp(now)}
+    if progress["backup"]:
+        entry["pre_upgrade_backup"] = {"path": archive, "from": prev, "to": new, "time": _stamp(now)}
+        entry["last_backup"] = {"path": archive, "kind": "pre-upgrade", "time": _stamp(now)}
+    records.update_component(state_dir, COMPONENT, **entry)
+    migrated = f", layout {old_layout} to {new_layout}" if new_layout != old_layout else ""
+    append_history(state_dir, "upgrade", "ok", done, f"{prev} to {new}{migrated}")
+    out(f"upgrade: {prev} to {new} done{migrated}" + ("" if was_active or start else "; the unit was not running and was left stopped"))
+    return EXIT_OK
+
+
+def _recover(desc, host, runner, state_dir, exc, prev_dir, archive, was_active, progress, done, health_timeout, out, now) -> int:
+    out(f"upgrade: failed: {exc}")
+    out("upgrade: recovering the previous version")
+    prev = component.version_of(prev_dir)
+
+    def step(s: Step) -> None:
+        out(f"upgrade: recover: {s.description}")
+        runner.run(s)
+        done.append(s)
+
+    try:
+        if progress["stopped"] or progress["started"]:
+            try:
+                step(_systemctl("stop", desc))
+            except RunnerError:
+                pass  # a flapping unit may already be down; the restore below needs it stopped, not this call to succeed
+        if progress["migrating"] and progress["backup"]:
+            step(component.restore_step(desc, prev_dir, archive, replace=True))
+        if progress["switched"]:
+            step(Step(f"point {desc.current_link} at {prev_dir}", "set-symlink", (desc.current_link, prev_dir)))
+        if was_active:
+            began = now()
+            step(_systemctl("start", desc))
+            ok, detail = component.health(host, desc, began, health_timeout, reader=_root_reader(runner))
+            if not ok:
+                append_history(state_dir, "upgrade", "rollback-unhealthy", done, f"{exc}; previous version: {detail}")
+                out(f"upgrade: the previous version {prev} is back but not healthy ({detail}); check the unit")
+                return EXIT_FAILED
+    except RunnerError as second:
+        append_history(state_dir, "upgrade", "recovery-failed", done, f"{exc}; recovery: {second}")
+        out(f"upgrade: recovery failed: {second}. State and links are uncertain; the unit is left stopped. "
+            f"The backup is {archive if progress['backup'] else 'not available'}")
+        return EXIT_FAILED
+    append_history(state_dir, "upgrade", "rolled-back", done, str(exc))
+    out(f"upgrade: rolled back to {prev}")
+    return EXIT_FAILED
+
+
+def rollback(desc: Descriptor, host: Host, runner: RootRunner, state_dir: Path, *, yes: bool = False,
+             health_timeout: float = 30, out=print, now=time.time) -> int:
+    try:
+        with deploy_lock(state_dir):
+            return _rollback(desc, host, runner, state_dir, yes, health_timeout, out, now)
+    except LockError as exc:
+        out(f"rollback: {exc}")
+        return EXIT_LOCKED
+
+
+def _rollback(desc, host, runner, state_dir, yes, health_timeout, out, now) -> int:
+    entry = records.load(state_dir).get(COMPONENT, {})
+    pre, previous = entry.get("pre_upgrade_backup"), entry.get("previous")
+    if not pre or not previous:
+        out("rollback: refused, no pre-upgrade backup is recorded")
+        return EXIT_REFUSED
+    current = component.version_of(host.readlink(desc.current_link))
+    if current != pre.get("to"):
+        out(f"rollback: refused, the backup belongs to the upgrade to {pre.get('to')} and the current version is {current}")
+        return EXIT_REFUSED
+    prev_dir = f"{desc.opt_dir}/storage/{previous}"
+    if not host.is_dir(prev_dir):
+        out(f"rollback: refused, {prev_dir} is no longer installed")
+        return EXIT_REFUSED
+    if not yes:
+        out(f"rollback: refused without --yes. It restores the backup taken before the upgrade ({pre['time']}) and "
+            f"discards everything the node wrote since, then switches back to {previous}")
+        return EXIT_REFUSED
+    was_active = _active(host, desc)
+    done: list[Step] = []
+    try:
+        for step in ([_systemctl("stop", desc)] if was_active else []) + [
+                component.restore_step(desc, prev_dir, pre["path"], replace=True),
+                Step(f"point {desc.current_link} at {prev_dir}", "set-symlink", (desc.current_link, prev_dir))]:
+            out(f"rollback: {step.description}")
+            runner.run(step)
+            done.append(step)
+        if was_active:
+            began = now()
+            out(f"rollback: start {desc.unit_name}")
+            runner.run(_systemctl("start", desc))
+            done.append(_systemctl("start", desc))
+            ok, detail = component.health(host, desc, began, health_timeout, reader=_root_reader(runner))
+            if not ok:
+                raise Unhealthy(f"health check failed: {detail}")
+    except (RunnerError, Unhealthy) as exc:
+        append_history(state_dir, "rollback", "failed", done, str(exc))
+        out(f"rollback: failed: {exc}. State and links are uncertain; check before starting the unit")
+        return EXIT_FAILED
+    records.update_component(state_dir, COMPONENT, current=previous, previous=None, pre_upgrade_backup=None,
+                             rolled_back_from=pre["to"], rolled_back=_stamp(now))
+    append_history(state_dir, "rollback", "ok", done, f"{pre['to']} to {previous}")
+    out(f"rollback: back on {previous}")
+    return EXIT_OK

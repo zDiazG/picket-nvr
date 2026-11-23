@@ -1,0 +1,215 @@
+"""Compares the descriptor with the host and lists the steps that would converge it.
+
+Building a plan only reads. `apply` runs the same plan, so what `plan` prints is what
+`apply` does.
+"""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from . import packages, preflight
+from . import restreamer as restreamer_module
+from .descriptor import Descriptor
+from .host import Host
+from .runner import Stage, Step
+from .unit import render_config, render_marker, render_tmpfiles, render_unit
+
+HELPER_CONFIG = "root-helper.toml"
+PLACEHOLDER_ID = "<generated at apply>"
+
+
+@dataclass(frozen=True)
+class Item:
+    state: str  # change, keep, blocked
+    description: str
+    steps: tuple[Step, ...] = ()
+    prepare: Callable[[], object] | None = None  # runs as the deploying user before the steps (a download)
+
+
+def choose_instance_id(desc: Descriptor, host: Host) -> str | None:
+    """Descriptor value, else the media marker's, else the existing configuration's."""
+    if desc.instance_id:
+        return desc.instance_id
+    marker, _ = preflight.read_marker(host, desc.marker_path)
+    if marker and isinstance(marker.get("instance_id"), str):
+        return marker["instance_id"]
+    text = host.read_text(desc.config_path)
+    if text:
+        try:
+            value = tomllib.loads(text).get("instance_id")
+        except tomllib.TOMLDecodeError:
+            value = None
+        if isinstance(value, str):
+            return value
+    return None
+
+
+def _dir_item(host: Host, path: str, owner: str, group: str, mode: int, label: str) -> Item:
+    mode_text = f"{mode:04o}"
+    if not host.is_dir(path):
+        return Item("change", f"create {label} {path} ({owner}:{group} {mode_text})",
+                    (Step(f"create {path}", "make-dir", (path, owner, group, mode_text)),))
+    if host.owner_group(path) != (owner, group) or host.mode(path) != mode:
+        return Item("change", f"set owner and mode of {label} {path} ({owner}:{group} {mode_text})",
+                    (Step(f"set owner and mode of {path}", "set-owner-mode", (path, owner, group, mode_text)),))
+    return Item("keep", f"{label} {path} ({owner}:{group} {mode_text})")
+
+
+def _restreamer_item(desc: Descriptor, host: Host, entry, download_dir, fetch) -> Item:
+    path = restreamer_module.install_path(desc.opt_dir)
+    if isinstance(entry, restreamer_module.RestreamerError):
+        return Item("blocked", f"restreamer {path}: {entry}")
+    label = f"restreamer {entry.version} ({entry.platform}) at {path}"
+    if host.sha256(path) == entry.sha256:
+        return Item("keep", label)
+    source = f"{download_dir}/{entry.asset}" if download_dir else f"<downloads>/{entry.asset}"
+    prepare = None
+    if download_dir:
+        def prepare() -> None:
+            restreamer_module.fetch(entry, Path(download_dir), fetch)
+    return Item("change", f"install {label} (download verified against the manifest SHA-256)",
+                (Step("install restreamer", "install-restreamer", (path, source, entry.sha256)),), prepare)
+
+
+def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = False, *,
+          restreamer=None, download_dir: str | None = None, fetch=None) -> list[Item]:
+    """instance_id None means a new one is generated at apply; the plan shows a placeholder.
+
+    restreamer: the pinned entry (or a RestreamerError); loaded from the manifest when None.
+    download_dir: where the verified download is staged; None in a read-only plan."""
+    if restreamer is None:
+        try:
+            restreamer = restreamer_module.load(host.machine())
+        except restreamer_module.RestreamerError as exc:
+            restreamer = exc
+    iid = instance_id or PLACEHOLDER_ID
+    user = desc.service_user
+    items: list[Item] = []
+
+    gaps = preflight.missing_commands(host)
+    pkgs = packages.missing_packages(packages.family(host.os_release()), gaps)
+    if pkgs:
+        items.append(Item("change", f"install essential packages: {', '.join(pkgs)}",
+                          (Step("install packages", "install-packages", tuple(pkgs)),)))
+
+    if desc.read_group:
+        if host.group_exists(desc.read_group):
+            items.append(Item("keep", f"group {desc.read_group}"))
+        else:
+            items.append(Item("change", f"create group {desc.read_group} (sysusers.d entry)",
+                              (Step(f"create group {desc.read_group}", "create-group", (desc.read_group,)),)))
+    if host.user_exists(user):
+        items.append(Item("keep", f"system user {user}"))
+    else:
+        items.append(Item("change", f"create system user {user} (sysusers.d entry)",
+                          (Step(f"create user {user}", "create-user", (user,)),)))
+
+    for path, owner, mode, label in (
+        (desc.etc_dir, "root", 0o755, "configuration directory"),
+        (desc.dropin_dir, "root", 0o755, "drop-in directory"),
+        (desc.credentials_dir, "root", 0o700, "credentials directory"),
+        (desc.opt_dir, "root", 0o755, "install root"),
+        (f"{desc.opt_dir}/storage", "root", 0o755, "install directory"),
+        (f"{desc.opt_dir}/bin", "root", 0o755, "binary directory"),
+    ):
+        items.append(_dir_item(host, path, owner, "root", mode, label))
+    items.append(_restreamer_item(desc, host, restreamer, download_dir, fetch))
+
+    registered = False
+    text = host.read_text(f"{desc.etc_dir}/{HELPER_CONFIG}")
+    if text:
+        try:
+            registered = desc.media_root in tomllib.loads(text).get("media_roots", [])
+        except tomllib.TOMLDecodeError:
+            registered = False
+    if registered:
+        items.append(Item("keep", f"media root {desc.media_root} registered with the root helper"))
+    else:
+        items.append(Item("change", f"register media root {desc.media_root} with the root helper",
+                          (Step("register media root", "register-media-root", (desc.media_root,)),)))
+
+    tmpfiles = render_tmpfiles(desc)
+    if host.read_text("/etc/tmpfiles.d/picket-storage.conf") == tmpfiles:
+        items.append(Item("keep", "tmpfiles.d entry for the state directory"))
+    else:
+        items.append(Item("change", f"write tmpfiles.d entry for {desc.state_dir}",
+                          (Step("write tmpfiles entry", "write-tmpfiles", ("picket-storage", Stage("tmpfiles", tmpfiles))),)))
+
+    if host.exists(f"{desc.install_dir}/.tree-sha256"):
+        items.append(Item("keep", f"release {desc.release_version} installed in {desc.install_dir}"))
+    else:
+        items.append(Item("change", f"install release {desc.release_version} into {desc.install_dir}",
+                          (Step("install release tree", "install-tree",
+                                (f"{desc.release_source}/src", desc.install_dir)),)))
+    if host.readlink(desc.current_link) == desc.install_dir:
+        items.append(Item("keep", f"{desc.current_link} -> {desc.install_dir}"))
+    else:
+        items.append(Item("change", f"point {desc.current_link} at {desc.install_dir}",
+                          (Step("switch current", "set-symlink", (desc.current_link, desc.install_dir)),)))
+
+    if host.exists(desc.config_path):
+        items.append(Item("keep", f"{desc.config_path} exists, left untouched"))
+    else:
+        items.append(Item("change", f"write configuration skeleton {desc.config_path} (only because it is missing)",
+                          (Step("write configuration skeleton", "install-file",
+                                (desc.config_path, Stage("storage.toml", render_config(desc, iid)),
+                                 "root", "root", "0644", "--create-only")),)))
+
+    unit = render_unit(desc)
+    unit_path = f"/etc/systemd/system/{desc.unit_name}"
+    unit_changed = host.read_text(unit_path) != unit
+    if unit_changed:
+        items.append(Item("change", f"write unit {unit_path}",
+                          (Step("write unit", "write-unit", (desc.unit_name, Stage("unit", unit))),
+                           Step("reload systemd", "systemctl", ("daemon-reload",)))))
+    else:
+        items.append(Item("keep", f"unit {unit_path}"))
+
+    group = desc.read_group or user
+    mode = 0o2750 if desc.read_group else 0o750
+    items.append(_dir_item(host, desc.media_root, user, group, mode, "media root"))
+
+    marker, reason = preflight.read_marker(host, desc.marker_path)
+    if marker is not None:
+        items.append(Item("keep", f"media marker {desc.marker_path} exists, left untouched"))
+    elif reason in ("unreadable", "permission") or preflight.root_entries(host, desc.media_root) != []:
+        # Unlistable (None) and non-empty roots both block: an unknown root is never initialized.
+        items.append(Item("blocked", f"media marker {desc.marker_path}: root is not empty, not listable, "
+                                     "or the marker is unreadable or not readable by this user"))
+    else:
+        items.append(Item("change", f"initialize media marker {desc.marker_path} (empty root, first apply)",
+                          (Step("write media marker", "install-file",
+                                (desc.marker_path, Stage("marker", render_marker(iid, desc.release_version)),
+                                 user, group, "0640", "--create-only")),)))
+
+    state = host.unit_state(desc.unit_name) if host.exists(unit_path) else {"active": "inactive", "enabled": "disabled"}
+    if state["enabled"] == "enabled" and not unit_changed:
+        items.append(Item("keep", f"{desc.unit_name} enabled"))
+    else:
+        items.append(Item("change", f"enable {desc.unit_name}",
+                          (Step("enable unit", "systemctl", ("enable", desc.unit_name)),)))
+    if start and state["active"] != "active":
+        items.append(Item("change", f"start {desc.unit_name}", (Step("start unit", "systemctl", ("start", desc.unit_name)),)))
+    elif state["active"] == "active":
+        items.append(Item("keep", f"{desc.unit_name} active"))
+    else:
+        items.append(Item("keep", f"{desc.unit_name} not started (pass --start once TLS material and credentials exist)"))
+    return items
+
+
+def pending(items: list[Item]) -> list[Item]:
+    return [i for i in items if i.state == "change"]
+
+
+def render(desc: Descriptor, items: list[Item]) -> str:
+    lines = [f"[{i.state:6}] {i.description}" for i in items]
+    lines.append("")
+    lines.append(f"note: allow tcp/{desc.port} on {', '.join(desc.bind)} from the intended clients; "
+                 "firewall rules are not changed by this tool")
+    changes = len(pending(items))
+    lines.append(f"{changes} change(s) pending" if changes else "nothing to change")
+    return "\n".join(lines)

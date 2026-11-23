@@ -1,0 +1,13 @@
+# Descriptor used inside the matrix containers. Documentation address range only.
+schema = 1
+roles = ["storage"]
+manage_packages = true
+
+[host]
+bind = ["192.0.2.20"]
+media_root = "/srv/picket-media"
+filesystem_uuid = "0a1b2c3d-0000-4000-8000-000000000001"
+
+[storage]
+release_source = "/storage"
+release_version = "0.1.0"

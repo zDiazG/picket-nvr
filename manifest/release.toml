@@ -1,0 +1,32 @@
+# Component versions that form one Picket NVR release.
+# All components live in this repository. During development each component follows `dev`;
+# a release replaces every `ref` with a tag or a full commit SHA.
+#
+# `path` is the component directory. `replica` is the GitHub replica of the whole repository.
+
+schema = 1
+release = "unreleased"
+repository = "picket-nvr"
+replica = "https://github.com/zDiazG/picket-nvr.git"
+
+[components.contracts]
+path = "contracts"
+ref = "dev"
+
+[components.hub]
+path = "apps/hub"
+ref = "dev"
+
+[components.web]
+path = "apps/web"
+ref = "dev"
+
+[components.storage]
+path = "services/storage"
+ref = "dev"
+
+# The vision component is added when its sources are imported.
+
+[components.deploy]
+path = "deploy"
+ref = "dev"
