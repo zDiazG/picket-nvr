@@ -5,8 +5,8 @@ configuration, and OpenAPI 3.1 documents for node-to-node HTTP. Components
 validate their configuration and files against these schemas, and test their
 providers and consumers against the same fixtures.
 
-Part of Picket NVR. Architecture, roadmap and decisions live in the main
-Picket NVR repository.
+Part of Picket NVR. See [docs/architecture.md](../docs/architecture.md) for how the
+components use these contracts.
 
 ## What is here
 
@@ -57,8 +57,9 @@ as an error. The repository check `tools/check` calls it. The versions in
   clip and sidecar metadata name it with a `version` key. A component must refuse a
   document whose version it does not know, without changing anything on disk.
 - Node requests and responses carry the header `X-Picket-Contract-Version`, set to the
-  `info.version` of the OpenAPI document the sender implements. The storage and vision nodes enforce this when they
-  load configuration and markers; the schema only states the rule.
+  `info.version` of the OpenAPI document the sender implements. The storage node sets it on
+  every response and refuses a request whose header names another major version. The hub
+  does not send it yet.
 - Additive changes that old components can ignore are minor releases of this
   repository. Everything else is a major release.
 - Release tags follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -85,8 +86,9 @@ Every client of a Picket server uses one rule (ADR-0005). It verifies the
 certificate chain to the internal Picket CA, then requires the certificate's URI
 name to equal `urn:picket:node:<role>:<node_id>` for the node it means to reach,
 by exact string comparison. The role is `storage`, `vision` or `hub`. A DNS name
-locates a node and never identifies one. A server decides what a role may call from
-the role in the certificate: `GET /v1/media/{id}` needs the role `hub`, `POST /v1/activity`
+locates a node and never identifies one. The certificate also names the role and node ID
+in its subject (`OU=<role>`, `CN=<node_id>`). The storage node reads them from there and
+decides what a role may call: `GET /v1/media/{id}` needs the role `hub`, `POST /v1/activity`
 needs `vision`. A role that is valid but not allowed gets 403. Clients that connect by
 address may skip host name checking, and then the URI check is the only identity check.
 
@@ -94,19 +96,15 @@ address may skip host name checking, and then the URI check is the only identity
 
 - The hub and storage documents are version 0.9.0 and the vision document is 0.3.0.
   The 0.9.0 changes are not released yet; [CHANGELOG.md](CHANGELOG.md) lists them.
-- Browser routes for emergency access are not in the storage document. They are
-  specified with milestone M1.6.
-- Field names come from the storage design. A few were refined while writing the
-  schemas: `duration_ms` (an integer, so no floating point is stored),
-  `precision`, `init_byte_length`, and `source` with `node_id` and `profile`.
-  The design page has the corresponding note.
+- Browser routes for emergency access are not in the storage document.
+- `duration_ms` is an integer, so no floating point is stored.
 - The hub document marks with `(planned)` the node routes that the nodes do not
   have yet: the vision node's camera probe, stream test, add, remove and
-  credentials (M3.7), the storage node's settings, logs and metrics (M3.8, M3.9),
-  and a notification test on the storage and vision nodes (M3.10). Storage camera
-  routes are implemented. Event delivery from nodes to the hub is not in the hub
-  document; it arrives with M4.4. The event, review item and activity shapes are
-  fixed now so those milestones add routes and no breaking change.
+  credentials, the storage node's settings, logs and metrics, and a notification
+  test on the storage and vision nodes. Storage camera routes are implemented. Event
+  delivery from nodes to the hub is planned and not in the hub document. The event,
+  review item and activity shapes are fixed now, so adding those routes needs no
+  breaking change.
 - The hub document describes camera add as stateless: the probe, the stream tests
   and the save each carry the address and credentials, and the hub keeps them
   nowhere between calls.
