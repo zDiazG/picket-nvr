@@ -1,4 +1,4 @@
-"""watchpost-deploy pki init|request|sign|install|revoke."""
+"""picket-deploy pki init|request|sign|install|revoke."""
 
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ from .runner import HelperRunner, RunnerError
 
 def default_ca_dir() -> Path:
     base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "watchpost-ca"
+    return Path(base) / "picket-ca"
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="watchpost-deploy pki", description="Internal CA (ADR-0005).")
+    p = argparse.ArgumentParser(prog="picket-deploy pki", description="Internal CA (ADR-0005).")
     sub = p.add_subparsers(dest="action", required=True)
     init = sub.add_parser("init", help="create the CA on the admin machine")
     init.add_argument("--ca-dir", type=Path, default=None)
@@ -39,7 +39,7 @@ def parser() -> argparse.ArgumentParser:
     inst.add_argument("--ca-cert", type=Path, required=True)
     inst.add_argument("--revoked", type=Path, help="revocation list to check and install")
     inst.add_argument("--pki-dir", type=Path, default=None)
-    inst.add_argument("--etc-dir", default="/etc/watchpost")
+    inst.add_argument("--etc-dir", default="/etc/picket")
     inst.add_argument("--helper")
     inst.add_argument("--state-dir", type=Path)
     inst.add_argument("--non-interactive", action="store_true")
@@ -83,6 +83,6 @@ def main(argv: list[str], host: Host | None = None, pki: Pki | None = None, runn
             print(f"revoked serial(s): {', '.join(map(str, added)) or 'none new'}; "
                   f"distribute {ca_dir / 'revoked.json'} with the descriptor and pass it to pki install --revoked")
     except (PkiError, RunnerError) as exc:
-        print(f"watchpost-deploy pki: {exc}", file=sys.stderr)
+        print(f"picket-deploy pki: {exc}", file=sys.stderr)
         return 2
     return 0

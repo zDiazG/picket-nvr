@@ -16,7 +16,7 @@ from typing import Any
 SCHEMA = 1
 ROLES = ("storage",)
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
-ACCOUNT = re.compile(r"^watchpost(-[a-z0-9]+)*\Z")
+ACCOUNT = re.compile(r"^picket(-[a-z0-9]+)*\Z")
 VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}\Z")
 MEMORY = re.compile(r"^[1-9][0-9]*[KMGT]\Z")
 SAFE_PATH = re.compile(r"^[A-Za-z0-9_./+@:-]+\Z")
@@ -24,10 +24,10 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}\Z")
 CAMERA_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
 SYSTEM_PREFIXES = ("/boot", "/dev", "/etc", "/proc", "/root", "/run", "/sys", "/usr",
                    "/bin", "/sbin", "/lib", "/lib64", "/opt", "/var")
-DEFAULT_PATHS = {"etc_dir": "/etc/watchpost", "opt_dir": "/opt/watchpost", "state_dir": "/var/lib/watchpost/storage",
-                 "backup_dir": "/var/lib/watchpost/deploy/backups"}
-PATH_ROOTS = {"etc_dir": "/etc/watchpost", "opt_dir": "/opt/watchpost", "state_dir": "/var/lib/watchpost",
-              "backup_dir": "/var/lib/watchpost"}
+DEFAULT_PATHS = {"etc_dir": "/etc/picket", "opt_dir": "/opt/picket", "state_dir": "/var/lib/picket/storage",
+                 "backup_dir": "/var/lib/picket/deploy/backups"}
+PATH_ROOTS = {"etc_dir": "/etc/picket", "opt_dir": "/opt/picket", "state_dir": "/var/lib/picket",
+              "backup_dir": "/var/lib/picket"}
 
 
 class DescriptorError(ValueError):
@@ -67,7 +67,7 @@ class Descriptor:
     deploy_state_dir: str | None
     roles: tuple[str, ...] = field(default=("storage",))
     extra_sources: bool = True
-    backup_dir: str = "/var/lib/watchpost/deploy/backups"
+    backup_dir: str = "/var/lib/picket/deploy/backups"
 
     @property
     def listen_address(self) -> str:
@@ -95,11 +95,11 @@ class Descriptor:
 
     @property
     def marker_path(self) -> str:
-        return f"{self.media_root}/.watchpost-media.toml"
+        return f"{self.media_root}/.picket-media.toml"
 
     @property
     def unit_name(self) -> str:
-        return "watchpost-storage.service"
+        return "picket-storage.service"
 
     @property
     def all_credentials(self) -> tuple[str, ...]:
@@ -191,7 +191,7 @@ def parse(data: dict[str, Any]) -> Descriptor:
     storage = _table(data, "storage", {"port", "service_user", "read_group", "release_source", "release_version",
                                        "memory_max", "reserve_bytes", "instance_id", "credentials"},
                      {"release_source", "release_version"})
-    user = _string(storage.get("service_user", "watchpost-storage"), "storage.service_user", ACCOUNT)
+    user = _string(storage.get("service_user", "picket-storage"), "storage.service_user", ACCOUNT)
     group = storage.get("read_group")
     if group is not None:
         group = _string(group, "storage.read_group", ACCOUNT)

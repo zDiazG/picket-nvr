@@ -1,10 +1,10 @@
 #!/usr/bin/python3 -I
-"""Root helper for watchpost-deploy (ADR-0018). Standard library only.
+"""Root helper for picket-deploy (ADR-0018). Standard library only.
 
 One fixed table of verbs, each with positional arguments validated before anything
-changes. It never takes a shell command. Every path must resolve under /etc/watchpost,
-/opt/watchpost, /var/lib/watchpost or a media root registered in
-/etc/watchpost/root-helper.toml, with no symlink leading out. Content to install is
+changes. It never takes a shell command. Every path must resolve under /etc/picket,
+/opt/picket, /var/lib/picket or a media root registered in
+/etc/picket/root-helper.toml, with no symlink leading out. Content to install is
 read once from a staged file that root or the sudo caller owns.
 
   create-group NAME
@@ -47,24 +47,24 @@ import time
 import tomllib
 from pathlib import Path
 
-FIXED_PREFIXES = ("/etc/watchpost", "/opt/watchpost", "/var/lib/watchpost")
-HELPER_CONFIG = "/etc/watchpost/root-helper.toml"
-MARKER_NAME = ".watchpost-media.toml"
+FIXED_PREFIXES = ("/etc/picket", "/opt/picket", "/var/lib/picket")
+HELPER_CONFIG = "/etc/picket/root-helper.toml"
+MARKER_NAME = ".picket-media.toml"
 SYSTEM_PREFIXES = ("/boot", "/dev", "/etc", "/proc", "/root", "/run", "/sys", "/usr",
                    "/bin", "/sbin", "/lib", "/lib64", "/opt", "/var")
-# Accounts the helper creates are always watchpost-<name>. Accounts it only uses (unit User,
-# file owner, component commands) may also be the bare name "watchpost" on a host where the
+# Accounts the helper creates are always picket-<name>. Accounts it only uses (unit User,
+# file owner, component commands) may also be the bare name "picket" on a host where the
 # operator provisioned that account.
-CREATE_ACCOUNT = re.compile(r"^watchpost-[a-z0-9]+(-[a-z0-9]+)*\Z")
-ACCOUNT = re.compile(r"^watchpost(-[a-z0-9]+)*\Z")
-OWNER = re.compile(r"^(root|watchpost(-[a-z0-9]+)*)\Z")
+CREATE_ACCOUNT = re.compile(r"^picket-[a-z0-9]+(-[a-z0-9]+)*\Z")
+ACCOUNT = re.compile(r"^picket(-[a-z0-9]+)*\Z")
+OWNER = re.compile(r"^(root|picket(-[a-z0-9]+)*)\Z")
 MODE = re.compile(r"^[0-7]{3,4}\Z")
-UNIT = re.compile(r"^watchpost-(storage|vision|hub)\.service\Z")
-TMPFILES_NAME = re.compile(r"^watchpost-(storage|vision|hub)\Z")
+UNIT = re.compile(r"^picket-(storage|vision|hub)\.service\Z")
+TMPFILES_NAME = re.compile(r"^picket-(storage|vision|hub)\Z")
 SAFE_PATH = re.compile(r"^[A-Za-z0-9_./+@:-]+\Z")
 STAGED_MAX = 64 * 1024
 # read-state-file answers for the layout marker and the health file of one component, nothing else.
-STATE_FILE_PATH = re.compile(r"^/var/lib/watchpost/[a-z][a-z0-9-]*/(FORMAT|status\.json)\Z")
+STATE_FILE_PATH = re.compile(r"^/var/lib/picket/[a-z][a-z0-9-]*/(FORMAT|status\.json)\Z")
 STATE_FILE_MAX = 64 * 1024
 TREE_MAX_FILES = 5000
 TREE_MAX_BYTES = 50 * 1024 * 1024
@@ -73,7 +73,7 @@ PACKAGES = {
     "arch": {"python", "ffmpeg", "openssl", "intel-media-driver", "intel-compute-runtime"},
 }
 # Extra package files (ADR-0021): package name to the SHA-256 values the helper accepts.
-# Reviewed like code and kept in step with watchpost_deploy/extra_sources.py (a test checks it).
+# Reviewed like code and kept in step with picket_deploy/extra_sources.py (a test checks it).
 EXTRA_PACKAGES: dict[str, frozenset[str]] = {}
 # Restreamer binaries (manifest/artifacts.toml): the SHA-256 values the helper installs.
 # Reviewed like code and kept in step with the manifest (a test checks it).
@@ -86,8 +86,8 @@ PACKAGE_FILE_MAX = 512 * 1024 * 1024
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,63}\Z")
 SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 # Component commands (storage only): fixed module, fixed flags, validated paths. Never a free command.
-COMPONENT_MODULES = {"backup": "watchpost_storage.backup", "verify": "watchpost_storage.backup",
-                     "restore": "watchpost_storage.backup", "migrate": "watchpost_storage.migrate"}
+COMPONENT_MODULES = {"backup": "picket_storage.backup", "verify": "picket_storage.backup",
+                     "restore": "picket_storage.backup", "migrate": "picket_storage.migrate"}
 COMPONENT_ARITY = {"backup": (7, 7), "verify": (3, 3), "restore": (7, 8), "migrate": (4, 4)}
 CONFIG_FILE_MAX = 1024 * 1024
 ARCHIVE_MAX = 8 * 1024 * 1024 * 1024
@@ -107,7 +107,7 @@ UNIT_KEYS = {
     "Install": {"WantedBy"},
 }
 EXEC_KEYS = {"ExecCondition", "ExecStart"}
-TMPFILES_LINE = re.compile(r"^d (/[A-Za-z0-9_./-]+) (0[0-7]{3,4}) (root|watchpost(-[a-z0-9]+)*) (root|watchpost(-[a-z0-9]+)*) -\Z")
+TMPFILES_LINE = re.compile(r"^d (/[A-Za-z0-9_./-]+) (0[0-7]{3,4}) (root|picket(-[a-z0-9]+)*) (root|picket(-[a-z0-9]+)*) -\Z")
 
 
 class Refused(Exception):
@@ -221,7 +221,7 @@ class Helper:
             if os.path.islink(leaf) and not leaf_may_be_link:
                 raise Refused("path is a symbolic link")
             return leaf, prefix
-        raise Refused("path is outside the Watchpost layout")
+        raise Refused("path is outside the Picket layout")
 
     def check_media_file(self, path: str, prefix: str) -> None:
         """Inside a media root only the root itself and its marker may be touched."""
@@ -232,7 +232,7 @@ class Helper:
 
     def owner_arg(self, value: str, what: str) -> str:
         if not OWNER.match(value):
-            raise Refused(f"{what} must be root or a watchpost-* account")
+            raise Refused(f"{what} must be root or a picket-* account")
         return value
 
     def mode_arg(self, value: str, *, directory: bool) -> int:
@@ -328,10 +328,10 @@ class Helper:
 
     def verb_set_symlink(self, link: str, target: str) -> str:
         real, prefix = self.resolve(link, leaf_may_be_link=True, media_ok=False)
-        if os.path.basename(link) != "current" or not inside(link, "/opt/watchpost"):
-            raise Refused("only a 'current' link under /opt/watchpost can be set")
+        if os.path.basename(link) != "current" or not inside(link, "/opt/picket"):
+            raise Refused("only a 'current' link under /opt/picket can be set")
         tgt, _ = self.resolve(target, media_ok=False)
-        if not inside(target, "/opt/watchpost") or os.path.dirname(target) != os.path.dirname(link) or not tgt.is_dir():
+        if not inside(target, "/opt/picket") or os.path.dirname(target) != os.path.dirname(link) or not tgt.is_dir():
             raise Refused("target must be an installed sibling directory")
         tmp = real.parent / f".wp-link-{os.getpid()}"
         if os.path.lexists(tmp):
@@ -342,8 +342,8 @@ class Helper:
 
     def verb_install_tree(self, src: str, dest: str) -> str:
         real, prefix = self.resolve(dest, media_ok=False)
-        if not inside(dest, "/opt/watchpost") or dest == "/opt/watchpost":
-            raise Refused("trees install under /opt/watchpost only")
+        if not inside(dest, "/opt/picket") or dest == "/opt/picket":
+            raise Refused("trees install under /opt/picket only")
         if os.path.lexists(real):
             return "kept existing tree"
         source = self.real(self.check_text_path(src))
@@ -388,9 +388,9 @@ class Helper:
         if not SHA256.match(sha256) or sha256 not in self.restreamers:
             raise Refused("restreamer checksum is not in the helper's table")
         real, _ = self.resolve(dest, media_ok=False)
-        if (not inside(dest, "/opt/watchpost") or os.path.basename(dest) != "restreamer"
+        if (not inside(dest, "/opt/picket") or os.path.basename(dest) != "restreamer"
                 or os.path.basename(os.path.dirname(dest)) != "bin"):
-            raise Refused("the restreamer installs as <dir>/bin/restreamer under /opt/watchpost")
+            raise Refused("the restreamer installs as <dir>/bin/restreamer under /opt/picket")
         if not real.parent.is_dir():
             raise Refused("destination directory does not exist")
         data = self.read_staged(src, RESTREAMER_MAX)
@@ -400,7 +400,7 @@ class Helper:
 
     def _sysusers(self, name: str, line: str) -> str:
         if not CREATE_ACCOUNT.match(name) or len(name) > 32:
-            raise Refused("name must be watchpost-* in lowercase")
+            raise Refused("name must be picket-* in lowercase")
         folder = self.real("/etc/sysusers.d")
         folder.mkdir(parents=True, exist_ok=True)
         conf = folder / f"{name}.conf"
@@ -413,13 +413,13 @@ class Helper:
 
     def verb_create_user(self, name: str) -> str:
         if not CREATE_ACCOUNT.match(name):
-            raise Refused("name must be watchpost-* in lowercase")
-        component = name.removeprefix("watchpost-")
-        return self._sysusers(name, f'u {name} - "Watchpost {component} service" /var/lib/watchpost/{component}\n')
+            raise Refused("name must be picket-* in lowercase")
+        component = name.removeprefix("picket-")
+        return self._sysusers(name, f'u {name} - "Picket {component} service" /var/lib/picket/{component}\n')
 
     def verb_write_tmpfiles(self, name: str, src: str) -> str:
         if not TMPFILES_NAME.match(name):
-            raise Refused("tmpfiles name must be watchpost-<component>")
+            raise Refused("tmpfiles name must be picket-<component>")
         text = self.read_staged(src).decode("utf-8", errors="strict")
         lines = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
         if not lines:
@@ -453,11 +453,11 @@ class Helper:
                 raise Refused("unit has a directive that is not allowed")
             value = value.strip()
             if key in ("User", "Group") and not ACCOUNT.match(value):
-                raise Refused("unit User and Group must be watchpost-* accounts")
+                raise Refused("unit User and Group must be picket-* accounts")
             if key == "SupplementaryGroups" and not all(ACCOUNT.match(v) for v in value.split()):
-                raise Refused("unit SupplementaryGroups must be watchpost-* groups")
-            if key in EXEC_KEYS and not (value.startswith("/usr/bin/") or value.startswith("/opt/watchpost/")):
-                raise Refused("unit commands must start with an absolute path in /usr/bin or /opt/watchpost, no prefix")
+                raise Refused("unit SupplementaryGroups must be picket-* groups")
+            if key in EXEC_KEYS and not (value.startswith("/usr/bin/") or value.startswith("/opt/picket/")):
+                raise Refused("unit commands must start with an absolute path in /usr/bin or /opt/picket, no prefix")
             if key == "Environment" and not all(re.match(r"^PYTHON[A-Z]*=[A-Za-z0-9_./-]+\Z", v) for v in value.split()):
                 raise Refused("unit Environment may only set PYTHON* variables")
             if key == "LoadCredential":
@@ -465,12 +465,12 @@ class Helper:
             if key == "ReadWritePaths":
                 for path in value.split():
                     self.resolve(path)
-        if not re.search(r"^User=watchpost(-|$)", text, re.M):
+        if not re.search(r"^User=picket(-|$)", text, re.M):
             raise Refused("unit must name its User")
 
     def verb_write_unit(self, name: str, src: str) -> str:
         if not UNIT.match(name):
-            raise Refused("unit name must be watchpost-<component>.service")
+            raise Refused("unit name must be picket-<component>.service")
         text = self.read_staged(src).decode("utf-8", errors="strict")
         self.validate_unit(text)
         folder = self.real("/etc/systemd/system")
@@ -484,7 +484,7 @@ class Helper:
         if problem:
             raise Refused(f"media root refused: {problem}")
         if any(inside(path, p) or inside(p, path) for p in FIXED_PREFIXES):
-            raise Refused("media root overlaps the Watchpost layout")
+            raise Refused("media root overlaps the Picket layout")
         real = self.real(path)
         if os.path.islink(real) or not real.is_dir():
             raise Refused("media root must be an existing directory, not a link")
@@ -496,7 +496,7 @@ class Helper:
         body = "media_roots = [" + ", ".join('"' + r + '"' for r in sorted(roots)) + "]\n"
         dest = self.real(HELPER_CONFIG)
         if not dest.parent.is_dir():
-            raise Refused("/etc/watchpost does not exist yet")
+            raise Refused("/etc/picket does not exist yet")
         self._write_atomic(dest, body.encode(), 0o644, "root", "root", False)
         return "done"
 
@@ -581,14 +581,14 @@ class Helper:
     # file operations around it: copy inputs in, copy results out.
     def _unprivileged(self, user: str, argv: list[str]) -> list[str]:
         if not ACCOUNT.match(user):
-            raise Refused("component commands run as a watchpost-* account, never as root")
+            raise Refused("component commands run as a picket-* account, never as root")
         return ["setpriv", f"--reuid={user}", f"--regid={user}", "--clear-groups", "--no-new-privs",
                 "--inh-caps=-all", "--bounding-set=-all", "--"] + argv
 
     def _make_stage(self, user: str) -> Path:
-        base = self.real("/var/lib/watchpost")
+        base = self.real("/var/lib/picket")
         if not base.is_dir():
-            raise Failed("/var/lib/watchpost does not exist")
+            raise Failed("/var/lib/picket does not exist")
         stage = Path(tempfile.mkdtemp(dir=base, prefix=".wp-run-"))
         os.chmod(stage, 0o700)
         self._chown(stage, user, user)
@@ -760,7 +760,7 @@ class Helper:
         low, high = COMPONENT_ARITY[action]
         if not low <= len(args) <= high:
             raise Refused(f"wrong number of arguments for run-component {action}")
-        release = self._existing(args[0], "/opt/watchpost/storage", "release directory")
+        release = self._existing(args[0], "/opt/picket/storage", "release directory")
         user = self.owner_arg(args[-1] if action != "restore" else args[6], "user")
         if user == "root":
             raise Refused("component commands run as the service user, never as root")
@@ -769,27 +769,27 @@ class Helper:
         archive_out = None
         check = None
         if action == "backup":
-            config = self._existing(args[1], "/etc/watchpost", "configuration file")
+            config = self._existing(args[1], "/etc/picket", "configuration file")
             dropin = self.check_text_path(args[2])
             self.resolve(dropin, media_ok=False)
-            state = self._existing(args[3], "/var/lib/watchpost", "state directory")
+            state = self._existing(args[3], "/var/lib/picket", "state directory")
             output, _ = self.resolve(args[4], media_ok=False)
-            if not inside(args[4], "/var/lib/watchpost") or os.path.lexists(output) or not output.parent.is_dir():
-                raise Refused("output must be a new file in an existing directory under /var/lib/watchpost")
+            if not inside(args[4], "/var/lib/picket") or os.path.lexists(output) or not output.parent.is_dir():
+                raise Refused("output must be a new file in an existing directory under /var/lib/picket")
             creds = self.check_text_path(args[5])
             self.resolve(creds, media_ok=False)
         elif action == "verify":
-            archive = self._existing(args[1], "/var/lib/watchpost", "archive file")
+            archive = self._existing(args[1], "/var/lib/picket", "archive file")
         elif action == "restore":
-            archive = self._existing(args[1], "/var/lib/watchpost", "archive file")
+            archive = self._existing(args[1], "/var/lib/picket", "archive file")
             state = self.check_text_path(args[2])
             self.resolve(state, media_ok=False)
-            if not inside(state, "/var/lib/watchpost") or state == "/var/lib/watchpost":
-                raise Refused("state directory must be inside /var/lib/watchpost")
+            if not inside(state, "/var/lib/picket") or state == "/var/lib/picket":
+                raise Refused("state directory must be inside /var/lib/picket")
             configdir = self.check_text_path(args[3])
             self.resolve(configdir, media_ok=False)
-            if not inside(configdir, "/etc/watchpost"):
-                raise Refused("configuration directory must be inside /etc/watchpost")
+            if not inside(configdir, "/etc/picket"):
+                raise Refused("configuration directory must be inside /etc/picket")
             media = self.check_text_path(args[4])
             if media not in self.media_roots():
                 raise Refused("media root is not registered")
@@ -803,8 +803,8 @@ class Helper:
                 if real_state.exists() and (not real_state.is_dir() or any(real_state.iterdir())):
                     raise Failed("restore target is not empty; use --replace to move it aside")
         else:
-            config = self._existing(args[1], "/etc/watchpost", "configuration file")
-            state = self._existing(args[2], "/var/lib/watchpost", "state directory")
+            config = self._existing(args[1], "/etc/picket", "configuration file")
+            state = self._existing(args[2], "/var/lib/picket", "state directory")
 
         stage = self._make_stage(user)
         try:
@@ -863,7 +863,7 @@ class Helper:
     def verb_read_state_file(self, path: str) -> str:
         path = self.check_text_path(path)
         if not STATE_FILE_PATH.match(path):
-            raise Refused("only FORMAT and status.json of a component under /var/lib/watchpost can be read")
+            raise Refused("only FORMAT and status.json of a component under /var/lib/picket can be read")
         real = self.real(path)
         if real.is_symlink():
             raise Refused("the state file is a link; refusing to follow it")
@@ -886,7 +886,7 @@ class Helper:
         if action not in SYSTEMCTL_ACTIONS:
             raise Refused("systemctl action is not allowed")
         if not UNIT.match(unit):
-            raise Refused("unit name must be watchpost-<component>.service")
+            raise Refused("unit name must be picket-<component>.service")
         self._run(["systemctl", action, unit])
         return "done"
 
@@ -903,15 +903,15 @@ ARITY = {
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if os.geteuid() != 0:
-        print("watchpost-root-helper: refused: must run as root", file=sys.stderr)
+        print("picket-root-helper: refused: must run as root", file=sys.stderr)
         return 2
     try:
         message = Helper().dispatch(argv)
     except Refused as exc:
-        print(f"watchpost-root-helper: refused: {exc}", file=sys.stderr)
+        print(f"picket-root-helper: refused: {exc}", file=sys.stderr)
         return 2
     except (Failed, OSError) as exc:
-        print(f"watchpost-root-helper: failed: {exc}", file=sys.stderr)
+        print(f"picket-root-helper: failed: {exc}", file=sys.stderr)
         return 1
     print(message)
     return 0

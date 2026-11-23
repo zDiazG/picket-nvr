@@ -133,11 +133,11 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
                           (Step("register media root", "register-media-root", (desc.media_root,)),)))
 
     tmpfiles = render_tmpfiles(desc)
-    if host.read_text("/etc/tmpfiles.d/watchpost-storage.conf") == tmpfiles:
+    if host.read_text("/etc/tmpfiles.d/picket-storage.conf") == tmpfiles:
         items.append(Item("keep", "tmpfiles.d entry for the state directory"))
     else:
         items.append(Item("change", f"write tmpfiles.d entry for {desc.state_dir}",
-                          (Step("write tmpfiles entry", "write-tmpfiles", ("watchpost-storage", Stage("tmpfiles", tmpfiles))),)))
+                          (Step("write tmpfiles entry", "write-tmpfiles", ("picket-storage", Stage("tmpfiles", tmpfiles))),)))
 
     if host.exists(f"{desc.install_dir}/.tree-sha256"):
         items.append(Item("keep", f"release {desc.release_version} installed in {desc.install_dir}"))

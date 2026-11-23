@@ -9,8 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 import deploy_fakes as fakes
-from watchpost_deploy import plan, preflight
-from watchpost_deploy.host import Host, HostAccessError
+from picket_deploy import plan, preflight
+from picket_deploy.host import Host, HostAccessError
 
 
 class PreflightTests(unittest.TestCase):
@@ -78,7 +78,7 @@ class PreflightTests(unittest.TestCase):
         key = ("192.0.2.20", 8790)
         self.host.binds[key] = "in-use"
         self.assertLevel("port 192.0.2.20:8790", "error")
-        self.host.units["watchpost-storage.service"] = {"active": "active", "enabled": "enabled"}
+        self.host.units["picket-storage.service"] = {"active": "active", "enabled": "enabled"}
         self.assertLevel("port 192.0.2.20:8790", "ok")
         self.host.binds[key] = "unavailable"
         self.assertLevel("port 192.0.2.20:8790", "error")
@@ -93,7 +93,7 @@ class PreflightTests(unittest.TestCase):
         self.assertLevel("media marker", "ok")
 
     def write_marker(self, text: str) -> None:
-        (self.host.real(self.desc.media_root) / ".watchpost-media.toml").write_text(text)
+        (self.host.real(self.desc.media_root) / ".picket-media.toml").write_text(text)
 
     def test_marker_cases(self) -> None:
         good = f'version = 1\ncomponent = "storage"\ninstance_id = "{fakes.INSTANCE}"\ncreation_release = "0.1.0"\n'
@@ -118,7 +118,7 @@ class PreflightTests(unittest.TestCase):
 
     def test_release_source_and_installed_content(self) -> None:
         self.assertLevel("release source", "ok")
-        base = self.host.real(self.desc.release_source) / "src" / "watchpost_storage"
+        base = self.host.real(self.desc.release_source) / "src" / "picket_storage"
         for child in base.iterdir():
             child.unlink()
         base.rmdir()
@@ -137,7 +137,7 @@ class PreflightTests(unittest.TestCase):
         self.assertLevel("clock", "warn")
 
     def test_existing_user_is_reused(self) -> None:
-        self.host.users.add("watchpost-storage")
+        self.host.users.add("picket-storage")
         self.assertIn("reused", self.run_checks()["service user"].message)
 
     def test_render_has_one_line_per_check(self) -> None:
@@ -176,7 +176,7 @@ class PreflightTests(unittest.TestCase):
                 raise PermissionError(13, "Permission denied", str(path))
             return real_listdir(path)
 
-        with mock.patch("watchpost_deploy.host.os.listdir", listdir):
+        with mock.patch("picket_deploy.host.os.listdir", listdir):
             checks = self.run_checks()
             items = plan.build(self.desc, self.host, None)
         self.assertEqual(checks["media marker"].level, "error")

@@ -16,17 +16,17 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from watchpost_deploy import descriptor as descriptor_module  # noqa: E402
-from watchpost_deploy import extra_sources, restreamer as restreamer_module  # noqa: E402
-from watchpost_deploy.host import Host  # noqa: E402
-from watchpost_deploy.runner import HelperRunner, RootRunner, RunnerError  # noqa: E402
-from watchpost_deploy.host import tree_digest  # noqa: E402
+from picket_deploy import descriptor as descriptor_module  # noqa: E402
+from picket_deploy import extra_sources, restreamer as restreamer_module  # noqa: E402
+from picket_deploy.host import Host  # noqa: E402
+from picket_deploy.runner import HelperRunner, RootRunner, RunnerError  # noqa: E402
+from picket_deploy.host import tree_digest  # noqa: E402
 
-HELPER_PATH = ROOT / "watchpost-root-helper"
+HELPER_PATH = ROOT / "picket-root-helper"
 FS_UUID = "0a1b2c3d-0000-4000-8000-000000000001"
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
-MEDIA = "/srv/watchpost-media"
-SOURCE = "/work/watchpost-storage"
+MEDIA = "/srv/picket-media"
+SOURCE = "/work/picket-storage"
 
 DESCRIPTOR_TEXT = f"""
 schema = 1
@@ -40,7 +40,7 @@ filesystem_uuid = "{FS_UUID}"
 [storage]
 release_source = "{SOURCE}"
 release_version = "0.1.0"
-read_group = "watchpost-read"
+read_group = "picket-read"
 credentials = ["storage-tls-key"]
 
 [cameras.front-door]
@@ -51,10 +51,10 @@ credential = "camera-front-door"
 
 
 def load_helper_module():
-    loader = importlib.machinery.SourceFileLoader("watchpost_root_helper", str(HELPER_PATH))
-    spec = importlib.util.spec_from_loader("watchpost_root_helper", loader)
+    loader = importlib.machinery.SourceFileLoader("picket_root_helper", str(HELPER_PATH))
+    spec = importlib.util.spec_from_loader("picket_root_helper", loader)
     module = importlib.util.module_from_spec(spec)
-    sys.modules["watchpost_root_helper"] = module
+    sys.modules["picket_root_helper"] = module
     loader.exec_module(module)
     return module
 
@@ -168,10 +168,10 @@ class Sandbox:
     def __init__(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "root"
-        for path in ("etc", "opt", "var/lib", "srv/watchpost-media", f"{SOURCE.lstrip('/')}/src/watchpost_storage"):
+        for path in ("etc", "opt", "var/lib", "srv/picket-media", f"{SOURCE.lstrip('/')}/src/picket_storage"):
             (self.root / path).mkdir(parents=True)
-        (self.root / SOURCE.lstrip("/") / "src/watchpost_storage/__init__.py").write_text("VERSION = 1\n")
-        (self.root / SOURCE.lstrip("/") / "src/watchpost_storage/service.py").write_text("def main(): pass\n")
+        (self.root / SOURCE.lstrip("/") / "src/picket_storage/__init__.py").write_text("VERSION = 1\n")
+        (self.root / SOURCE.lstrip("/") / "src/picket_storage/service.py").write_text("def main(): pass\n")
         (self.root / "etc/os-release").write_text('ID=debian\nVERSION_ID="13"\n')
         self.state = Path(self.tmp.name) / "state"
         self.host = FakeHost(self.root)
@@ -223,7 +223,7 @@ class Sandbox:
                 return subprocess.CompletedProcess(command, 1, "", f"failed: {exc}")
             return subprocess.CompletedProcess(command, 0, "", "")
 
-        return HelperRunner("watchpost-root-helper", self.state / "staging", euid=0, runner=execute)
+        return HelperRunner("picket-root-helper", self.state / "staging", euid=0, runner=execute)
 
 
 class FakeComponent(RootRunner):
@@ -324,23 +324,23 @@ class FakeComponent(RootRunner):
     def lifecycle_setup(self, layout_release: int | None = 2, migrate: bool = True, prev="0.0.9", active=True):
         """An installed previous release, state at layout 1, and a release source at the descriptor's version."""
         root = self.host.root
-        old = root / f"opt/watchpost/storage/{prev}/watchpost_storage"
+        old = root / f"opt/picket/storage/{prev}/picket_storage"
         old.mkdir(parents=True)
         (old / "__init__.py").write_text("OLD = 1\n")
         (old.parent / ".tree-sha256").write_text("old\n")
-        (root / "opt/watchpost/storage/current").symlink_to(f"/opt/watchpost/storage/{prev}")
-        src = root / SOURCE.lstrip("/") / "src/watchpost_storage"
+        (root / "opt/picket/storage/current").symlink_to(f"/opt/picket/storage/{prev}")
+        src = root / SOURCE.lstrip("/") / "src/picket_storage"
         if layout_release is not None:
             (src / "LAYOUT").write_text(f"{layout_release}\n")
         if migrate:
             (src / "migrate.py").write_text("def main(): pass\n")
-        state = root / "var/lib/watchpost/storage"
+        state = root / "var/lib/picket/storage"
         state.mkdir(parents=True)
         (state / "data.txt").write_text("data-v1")
         (state / "FORMAT").write_text("1\n")
-        (root / "etc/watchpost").mkdir(parents=True, exist_ok=True)
-        (root / "etc/watchpost/storage.toml").write_text("schema = 1\n")
+        (root / "etc/picket").mkdir(parents=True, exist_ok=True)
+        (root / "etc/picket/storage.toml").write_text("schema = 1\n")
         (root / "etc/systemd/system").mkdir(parents=True, exist_ok=True)
-        (root / "etc/systemd/system/watchpost-storage.service").write_text("[Service]\n")
-        self.host.units["watchpost-storage.service"] = {"active": "active" if active else "inactive", "enabled": "enabled"}
-        (root / "var/lib/watchpost/deploy/backups").mkdir(parents=True)
+        (root / "etc/systemd/system/picket-storage.service").write_text("[Service]\n")
+        self.host.units["picket-storage.service"] = {"active": "active" if active else "inactive", "enabled": "enabled"}
+        (root / "var/lib/picket/deploy/backups").mkdir(parents=True)

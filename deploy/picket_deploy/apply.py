@@ -33,7 +33,7 @@ def deploy_lock(state_dir: Path) -> Iterator[None]:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise LockError("another watchpost-deploy run holds the lock") from None
+            raise LockError("another picket-deploy run holds the lock") from None
         handle.seek(0)
         handle.truncate()
         handle.write(f"{os.getpid()}\n")

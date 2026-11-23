@@ -1,4 +1,4 @@
-"""Command line: watchpost-deploy preflight|plan|apply|status."""
+"""Command line: picket-deploy preflight|plan|apply|status."""
 
 from __future__ import annotations
 
@@ -18,31 +18,31 @@ from .descriptor import DescriptorError, load
 from .host import Host
 from .runner import HelperRunner, PrintRunner, RunnerError, sudoers_rule
 
-DEFAULT_DESCRIPTOR = Path("/etc/watchpost/host.toml")
-SIBLING_HELPER = Path(__file__).resolve().parent.parent / "watchpost-root-helper"
+DEFAULT_DESCRIPTOR = Path("/etc/picket/host.toml")
+SIBLING_HELPER = Path(__file__).resolve().parent.parent / "picket-root-helper"
 
 
 def default_state_dir(desc_value: str | None, euid: int) -> Path:
     if desc_value:
         return Path(desc_value)
     if euid == 0:
-        return Path("/var/lib/watchpost/deploy")
+        return Path("/var/lib/picket/deploy")
     base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base) / "watchpost-deploy"
+    return Path(base) / "picket-deploy"
 
 
 def find_helper(explicit: str | None) -> str:
     if explicit:
         return explicit
-    return shutil.which("watchpost-root-helper") or str(SIBLING_HELPER)
+    return shutil.which("picket-root-helper") or str(SIBLING_HELPER)
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="watchpost-deploy", description="Deploy a Watchpost role from a host descriptor.")
+    p = argparse.ArgumentParser(prog="picket-deploy", description="Deploy a Picket role from a host descriptor.")
     p.add_argument("command", choices=["preflight", "plan", "apply", "status", "bootstrap", "upgrade", "rollback", "backup", "restore"])
     p.add_argument("-d", "--descriptor", type=Path, default=DEFAULT_DESCRIPTOR, help="host descriptor (TOML)")
     p.add_argument("--state-dir", type=Path, help="deploy state directory (lock, history, staging)")
-    p.add_argument("--helper", help="path of watchpost-root-helper")
+    p.add_argument("--helper", help="path of picket-root-helper")
     p.add_argument("--install-missing", action="store_true", help="install missing essential packages when manage_packages is false")
     p.add_argument("--non-interactive", action="store_true", help="use sudo -n and never wait for a password")
     p.add_argument("--print-root-commands", action="store_true", help="print the privileged steps as a script and change nothing")
@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None, host: Host | None = None) -> int:
     try:
         desc = load(args.descriptor)
     except DescriptorError as exc:
-        print(f"watchpost-deploy: descriptor: {exc}", file=sys.stderr)
+        print(f"picket-deploy: descriptor: {exc}", file=sys.stderr)
         return apply_module.EXIT_REFUSED
 
     if args.command == "preflight":
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None, host: Host | None = None) -> int:
     if args.command in ("upgrade", "rollback", "backup", "restore"):
         return _lifecycle(args, desc, host, state_dir)
     if args.print_root_commands:
-        runner = PrintRunner("watchpost-root-helper")
+        runner = PrintRunner("picket-root-helper")
         code = apply_module.run(desc, host, runner, state_dir, install_missing=args.install_missing,
                                 start=args.start, print_only=True, out=lambda m: print(m, file=sys.stderr))
         if code == 0:
@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None, host: Host | None = None) -> int:
 def _bootstrap(args, desc, host, state_dir) -> int:
     out = lambda m: print(m, file=sys.stderr)  # noqa: E731
     if args.print_root_commands:
-        runner = PrintRunner("watchpost-root-helper")
+        runner = PrintRunner("picket-root-helper")
         code = bootstrap_module.run(desc, host, runner, state_dir, install_missing=args.install_missing,
                                     non_interactive=True, print_only=True, out=out)
         if code == 0:

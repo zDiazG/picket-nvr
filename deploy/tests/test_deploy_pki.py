@@ -13,10 +13,10 @@ import unittest
 from pathlib import Path
 
 import deploy_fakes as fakes
-from watchpost_deploy import cli
-from watchpost_deploy.host import Host
-from watchpost_deploy.pki import Pki, PkiError, san_uri
-from watchpost_deploy.runner import RootRunner
+from picket_deploy import cli
+from picket_deploy.host import Host
+from picket_deploy.pki import Pki, PkiError, san_uri
+from picket_deploy.runner import RootRunner
 
 OPENSSL = shutil.which("openssl")
 
@@ -68,8 +68,8 @@ class InitTests(PkiBase):
         self.assertEqual(before, (self.ca / "ca.key").read_bytes())
 
     def test_init_refuses_layout_and_git_work_tree(self) -> None:
-        with self.assertRaisesRegex(PkiError, "outside the Watchpost layout"):
-            self.pki.init(Path("/etc/watchpost/ca"))
+        with self.assertRaisesRegex(PkiError, "outside the Picket layout"):
+            self.pki.init(Path("/etc/picket/ca"))
         repo = self.base / "repo"
         (repo / ".git").mkdir(parents=True)
         with self.assertRaisesRegex(PkiError, "git work tree"):
@@ -88,7 +88,7 @@ class RequestTests(PkiBase):
         key, csr = self.pki.request(self.node, "storage", "storage-01")
         self.assertEqual(oct(key.stat().st_mode & 0o777), "0o600")
         text = openssl("req", "-in", str(csr), "-noout", "-text")
-        self.assertIn("URI:urn:watchpost:node:storage:storage-01", text)
+        self.assertIn("URI:urn:picket:node:storage:storage-01", text)
         self.assertIn("OU=storage", text.replace(" = ", "="))
         self.assertNotIn("PRIVATE KEY", csr.read_text())
         self.assertEqual(list(self.ca.glob("*storage-01*")), [])
@@ -109,7 +109,7 @@ class DnsNameTests(PkiBase):
         key, csr = self.pki.request(self.node, "storage", "storage-01", (self.HOST, "storage-01.alt.example.invalid", self.HOST))
         cert = self.pki.sign(self.ca, csr)
         text = openssl("x509", "-in", str(cert), "-noout", "-ext", "subjectAltName")
-        self.assertIn("URI:urn:watchpost:node:storage:storage-01", text)
+        self.assertIn("URI:urn:picket:node:storage:storage-01", text)
         self.assertIn(f"DNS:{self.HOST}", text)
         self.assertEqual(text.count(f"DNS:{self.HOST}"), 1, "duplicates collapse")
         self.assertEqual(json.loads((self.ca / "index.json").read_text())["issued"][0]["dns"],
@@ -173,7 +173,7 @@ class DnsNameTests(PkiBase):
 
         sans = connect(self.HOST)
         self.assertIn(("URI", san_uri("storage", "storage-01")), sans)
-        self.assertEqual([v for k, v in sans if k == "URI"], ["urn:watchpost:node:storage:storage-01"])
+        self.assertEqual([v for k, v in sans if k == "URI"], ["urn:picket:node:storage:storage-01"])
         with self.assertRaises(ssl.SSLCertVerificationError):
             connect("other-host.tail1234.ts.net")
 
@@ -182,7 +182,7 @@ class SignTests(PkiBase):
     def test_certificate_content_and_chain(self) -> None:
         _, _, cert = self.request_and_sign()
         text = openssl("x509", "-in", str(cert), "-noout", "-text")
-        self.assertIn("URI:urn:watchpost:node:storage:storage-01", text)
+        self.assertIn("URI:urn:picket:node:storage:storage-01", text)
         self.assertIn("CA:FALSE", text)
         self.assertIn("TLS Web Server Authentication", text)
         self.assertIn("TLS Web Client Authentication", text)
@@ -216,9 +216,9 @@ class SignTests(PkiBase):
 
     def test_refuses_on_a_node(self) -> None:
         _, csr = self.pki.request(self.node, "hub", "hub-01")
-        for prepare, what in ((lambda r: (r / "etc/watchpost").mkdir(parents=True), "/etc/watchpost"),
+        for prepare, what in ((lambda r: (r / "etc/picket").mkdir(parents=True), "/etc/picket"),
                               (lambda r: (r / "etc/systemd/system").mkdir(parents=True) or
-                               (r / "etc/systemd/system/watchpost-storage.service").write_text(""), "unit")):
+                               (r / "etc/systemd/system/picket-storage.service").write_text(""), "unit")):
             root = Path(tempfile.mkdtemp(dir=self.base))
             prepare(root)
             with self.assertRaisesRegex(PkiError, "refusing to sign on a node"):
@@ -237,15 +237,15 @@ class SignTests(PkiBase):
             openssl(*args)
             return csr
         cases = {
-            "mismatch": make("a", "/O=Watchpost/OU=storage/CN=n1", "URI:urn:watchpost:node:hub:n1"),
-            "two": make("b", "/O=Watchpost/OU=storage/CN=n1", "URI:urn:watchpost:node:storage:n1,URI:urn:watchpost:node:storage:n2"),
-            "ip": make("g", "/O=Watchpost/OU=storage/CN=n1", "URI:urn:watchpost:node:storage:n1,IP:192.0.2.1"),
-            "wildcard": make("h", "/O=Watchpost/OU=storage/CN=n1", "URI:urn:watchpost:node:storage:n1,DNS:*.example.invalid"),
-            "no-san": make("c", "/O=Watchpost/OU=storage/CN=n1", None),
-            "wrong-urn": make("d", "/O=Watchpost/OU=storage/CN=n1", "URI:urn:other:storage:n1"),
-            "rsa": make("e", "/O=Watchpost/OU=storage/CN=n1", "URI:urn:watchpost:node:storage:n1",
+            "mismatch": make("a", "/O=Picket/OU=storage/CN=n1", "URI:urn:picket:node:hub:n1"),
+            "two": make("b", "/O=Picket/OU=storage/CN=n1", "URI:urn:picket:node:storage:n1,URI:urn:picket:node:storage:n2"),
+            "ip": make("g", "/O=Picket/OU=storage/CN=n1", "URI:urn:picket:node:storage:n1,IP:192.0.2.1"),
+            "wildcard": make("h", "/O=Picket/OU=storage/CN=n1", "URI:urn:picket:node:storage:n1,DNS:*.example.invalid"),
+            "no-san": make("c", "/O=Picket/OU=storage/CN=n1", None),
+            "wrong-urn": make("d", "/O=Picket/OU=storage/CN=n1", "URI:urn:other:storage:n1"),
+            "rsa": make("e", "/O=Picket/OU=storage/CN=n1", "URI:urn:picket:node:storage:n1",
                         ("RSA", "-pkeyopt", "rsa_keygen_bits:2048")),
-            "extra-field": make("f", "/O=Watchpost/OU=storage/CN=n1/L=elsewhere", "URI:urn:watchpost:node:storage:n1"),
+            "extra-field": make("f", "/O=Picket/OU=storage/CN=n1/L=elsewhere", "URI:urn:picket:node:storage:n1"),
         }
         for name, csr in cases.items():
             with self.assertRaises(PkiError, msg=name):
@@ -281,8 +281,8 @@ class InstallTests(PkiBase):
         role, node = self.pki.install(runner, self.node, cert, self.ca / "ca.crt")
         self.assertEqual((role, node), ("storage", "storage-01"))
         destinations = [s.args[0] for s in runner.steps if s.verb == "install-file"]
-        self.assertEqual(destinations, ["/etc/watchpost/tls/storage.crt", "/etc/watchpost/pki/ca.crt",
-                                        "/etc/watchpost/credentials/storage-tls-key"])
+        self.assertEqual(destinations, ["/etc/picket/tls/storage.crt", "/etc/picket/pki/ca.crt",
+                                        "/etc/picket/credentials/storage-tls-key"])
         key_step = runner.steps[-1]
         self.assertEqual(key_step.args[1].content, key.read_text())
         self.assertEqual(key_step.args[4], "0600")
@@ -293,11 +293,11 @@ class InstallTests(PkiBase):
     def test_install_through_the_real_helper_in_a_temporary_root(self) -> None:
         sb = fakes.Sandbox()
         self.addCleanup(sb.close)
-        (sb.root / "etc/watchpost").mkdir()
+        (sb.root / "etc/picket").mkdir()
         _, _, cert = self.request_and_sign()
         self.pki.install(sb.runner(), self.node, cert, self.ca / "ca.crt")
-        self.assertEqual((sb.root / "etc/watchpost/tls/storage.crt").read_text(), cert.read_text())
-        key_file = sb.root / "etc/watchpost/credentials/storage-tls-key"
+        self.assertEqual((sb.root / "etc/picket/tls/storage.crt").read_text(), cert.read_text())
+        key_file = sb.root / "etc/picket/credentials/storage-tls-key"
         self.assertEqual(oct(key_file.stat().st_mode & 0o777), "0o600")
         self.assertEqual(key_file.read_text(), (self.node / "storage-storage-01.key").read_text())
         self.assertEqual(list((sb.state / "staging").glob("*")), [])
@@ -325,12 +325,12 @@ class InstallTests(PkiBase):
 
     def test_expiry_days(self) -> None:
         _, _, cert = self.request_and_sign(days=90)
-        target = self.admin_root / "etc/watchpost/tls"
+        target = self.admin_root / "etc/picket/tls"
         target.mkdir(parents=True)
         shutil.copy(cert, target / "storage.crt")
-        days = self.pki.expiry_days("/etc/watchpost/tls/storage.crt")
+        days = self.pki.expiry_days("/etc/picket/tls/storage.crt")
         self.assertIn(days, (89, 90))
-        self.assertIsNone(self.pki.expiry_days("/etc/watchpost/tls/missing.crt"))
+        self.assertIsNone(self.pki.expiry_days("/etc/picket/tls/missing.crt"))
 
 
 @unittest.skipUnless(OPENSSL, "openssl is not installed; PKI tests skipped")
@@ -358,7 +358,7 @@ class CliTests(unittest.TestCase):
             code, _, err = call("sign", "--csr", str(csr), "--ca-dir", str(ca))
             self.assertEqual(code, 2)
             self.assertIn("already exists", err)
-            self.assertEqual(san_uri("hub", "h1"), "urn:watchpost:node:hub:h1")
+            self.assertEqual(san_uri("hub", "h1"), "urn:picket:node:hub:h1")
 
 
 if __name__ == "__main__":

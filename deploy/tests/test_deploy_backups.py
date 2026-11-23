@@ -6,10 +6,10 @@ import json
 import unittest
 
 import deploy_fakes as fakes
-from watchpost_deploy import backups, records, status
-from watchpost_deploy.apply import EXIT_FAILED, EXIT_OK, EXIT_REFUSED
+from picket_deploy import backups, records, status
+from picket_deploy.apply import EXIT_FAILED, EXIT_OK, EXIT_REFUSED
 
-ARCHIVE = "/var/lib/watchpost/deploy/backups/manual-x.tar"
+ARCHIVE = "/var/lib/picket/deploy/backups/manual-x.tar"
 
 
 class Base(unittest.TestCase):
@@ -35,19 +35,19 @@ class BackupTests(Base):
         self.assertIn("files 2, id b1, verified yes", self.log[-1])
         last = records.load(self.sb.state)["storage"]["last_backup"]
         self.assertEqual(last["kind"], "manual")
-        self.assertTrue(last["path"].startswith("/var/lib/watchpost/deploy/backups/manual-"))
+        self.assertTrue(last["path"].startswith("/var/lib/picket/deploy/backups/manual-"))
         self.assertTrue(self.host.real(last["path"]).is_file())
         self.assertEqual(json.loads((self.sb.state / "history.jsonl").read_text())["outcome"], "ok")
 
     def test_refuses_while_the_service_runs_unless_online(self) -> None:
-        self.host.units["watchpost-storage.service"]["active"] = "active"
+        self.host.units["picket-storage.service"]["active"] = "active"
         self.assertEqual(self.backup(), EXIT_REFUSED)
         self.assertEqual(self.c.log, [])
         self.assertIn("--online", self.log[-1])
         self.assertEqual(self.backup(online=True), EXIT_OK)
 
     def test_refuses_without_release_or_state(self) -> None:
-        (self.host.root / "opt/watchpost/storage/current").unlink()
+        (self.host.root / "opt/picket/storage/current").unlink()
         self.assertEqual(self.backup(), EXIT_REFUSED)
 
     def test_component_failure_is_reported(self) -> None:
@@ -74,9 +74,9 @@ class RestoreTests(Base):
 
     def test_refuses_while_running_and_for_foreign_paths(self) -> None:
         path = self.make_archive()
-        self.host.units["watchpost-storage.service"]["active"] = "active"
+        self.host.units["picket-storage.service"]["active"] = "active"
         self.assertEqual(self.restore(path), EXIT_REFUSED)
-        self.host.units["watchpost-storage.service"]["active"] = "inactive"
+        self.host.units["picket-storage.service"]["active"] = "inactive"
         self.assertEqual(self.restore("/tmp/x.tar"), EXIT_REFUSED)
 
     def test_warnings_give_exit_three_and_are_printed(self) -> None:

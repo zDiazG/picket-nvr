@@ -9,11 +9,11 @@ import json
 import unittest
 
 import deploy_fakes as fakes
-from watchpost_deploy import apply as apply_module
-from watchpost_deploy import cli, plan, status
-from watchpost_deploy.runner import PrintRunner
+from picket_deploy import apply as apply_module
+from picket_deploy import cli, plan, status
+from picket_deploy.runner import PrintRunner
 
-MARKER = ".watchpost-media.toml"
+MARKER = ".picket-media.toml"
 
 
 class Base(unittest.TestCase):
@@ -42,25 +42,25 @@ class PlanTests(Base):
 
     def test_plan_lists_every_change_on_a_fresh_host(self) -> None:
         text = plan.render(self.desc, plan.build(self.desc, self.host, None))
-        for expected in ("create group watchpost-read", "create system user watchpost-storage",
-                         "tmpfiles.d entry", "/opt/watchpost/storage/0.1.0", "/opt/watchpost/storage/current",
-                         "configuration skeleton /etc/watchpost/storage.toml", "credentials directory",
-                         "/etc/watchpost/storage.d", "(root:root 0700)", "unit /etc/systemd/system/watchpost-storage.service",
-                         "media root /srv/watchpost-media (watchpost-storage:watchpost-read 2750)",
-                         "initialize media marker", "enable watchpost-storage.service", "tcp/8790", "192.0.2.20"):
+        for expected in ("create group picket-read", "create system user picket-storage",
+                         "tmpfiles.d entry", "/opt/picket/storage/0.1.0", "/opt/picket/storage/current",
+                         "configuration skeleton /etc/picket/storage.toml", "credentials directory",
+                         "/etc/picket/storage.d", "(root:root 0700)", "unit /etc/systemd/system/picket-storage.service",
+                         "media root /srv/picket-media (picket-storage:picket-read 2750)",
+                         "initialize media marker", "enable picket-storage.service", "tcp/8790", "192.0.2.20"):
             self.assertIn(expected, text)
-        self.assertNotIn("start watchpost-storage", text)
+        self.assertNotIn("start picket-storage", text)
         self.assertIn("change(s) pending", text)
 
     def test_plan_without_read_group_uses_0750_and_skips_group(self) -> None:
-        desc = fakes.make_descriptor(fakes.DESCRIPTOR_TEXT.replace('read_group = "watchpost-read"\n', ""))
+        desc = fakes.make_descriptor(fakes.DESCRIPTOR_TEXT.replace('read_group = "picket-read"\n', ""))
         text = plan.render(desc, plan.build(desc, self.host, None))
         self.assertNotIn("create group", text)
-        self.assertIn("(watchpost-storage:watchpost-storage 0750)", text)
+        self.assertIn("(picket-storage:picket-storage 0750)", text)
 
     def test_plan_start_flag_adds_start(self) -> None:
         text = plan.render(self.desc, plan.build(self.desc, self.host, None, start=True))
-        self.assertIn("start watchpost-storage.service", text)
+        self.assertIn("start picket-storage.service", text)
 
     def test_plan_marks_foreign_data_as_blocked(self) -> None:
         (self.media() / "photos").mkdir()
@@ -71,31 +71,31 @@ class PlanTests(Base):
 class ApplyTests(Base):
     def test_fresh_apply_converges(self) -> None:
         self.assertEqual(self.apply(), 0, "\n".join(self.log))
-        self.assertTrue(self.host.user_exists("watchpost-storage"))
-        self.assertEqual(self.host.readlink("/opt/watchpost/storage/current"), "/opt/watchpost/storage/0.1.0")
-        self.assertTrue(self.host.exists("/opt/watchpost/storage/0.1.0/watchpost_storage/service.py"))
-        self.assertTrue(self.host.exists("/opt/watchpost/storage/0.1.0/.tree-sha256"))
-        self.assertEqual(self.host.mode("/etc/watchpost/credentials"), 0o700)
-        self.assertEqual(self.host.mode("/etc/watchpost/storage.d"), 0o755)
+        self.assertTrue(self.host.user_exists("picket-storage"))
+        self.assertEqual(self.host.readlink("/opt/picket/storage/current"), "/opt/picket/storage/0.1.0")
+        self.assertTrue(self.host.exists("/opt/picket/storage/0.1.0/picket_storage/service.py"))
+        self.assertTrue(self.host.exists("/opt/picket/storage/0.1.0/.tree-sha256"))
+        self.assertEqual(self.host.mode("/etc/picket/credentials"), 0o700)
+        self.assertEqual(self.host.mode("/etc/picket/storage.d"), 0o755)
         self.assertEqual(self.host.mode(self.desc.media_root), 0o2750)
-        self.assertEqual(self.host.owner_group(self.desc.media_root), ("watchpost-storage", "watchpost-read"))
-        unit = self.host.read_text("/etc/systemd/system/watchpost-storage.service")
+        self.assertEqual(self.host.owner_group(self.desc.media_root), ("picket-storage", "picket-read"))
+        unit = self.host.read_text("/etc/systemd/system/picket-storage.service")
         for line in ("NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "UMask=0027",
-                     "MemoryMax=1G", "RequiresMountsFor=/srv/watchpost-media", "StateDirectory=watchpost/storage",
-                     "LoadCredential=camera-front-door:/etc/watchpost/credentials/camera-front-door",
-                     "LoadCredential=storage-tls-key:/etc/watchpost/credentials/storage-tls-key",
+                     "MemoryMax=1G", "RequiresMountsFor=/srv/picket-media", "StateDirectory=picket/storage",
+                     "LoadCredential=camera-front-door:/etc/picket/credentials/camera-front-door",
+                     "LoadCredential=storage-tls-key:/etc/picket/credentials/storage-tls-key",
                      "Restart=on-failure", "ExecCondition=",
-                     "ExecStart=/usr/bin/python3 -m watchpost_storage.service --config /etc/watchpost/storage.toml "
-                     "--state-dir /var/lib/watchpost/storage"):
+                     "ExecStart=/usr/bin/python3 -m picket_storage.service --config /etc/picket/storage.toml "
+                     "--state-dir /var/lib/picket/storage"):
             self.assertIn(line, unit)
-        self.assertEqual(self.host.units["watchpost-storage.service"]["enabled"], "enabled")
-        self.assertNotEqual(self.host.units["watchpost-storage.service"].get("active"), "active")
+        self.assertEqual(self.host.units["picket-storage.service"]["enabled"], "enabled")
+        self.assertNotEqual(self.host.units["picket-storage.service"].get("active"), "active")
         self.assertIn("converged", self.log[-1])
 
     def test_marker_and_config_share_one_new_instance_id(self) -> None:
         self.apply()
         marker = self.media(MARKER).read_text()
-        config = self.host.read_text("/etc/watchpost/storage.toml")
+        config = self.host.read_text("/etc/picket/storage.toml")
         self.assertIn('component = "storage"', marker)
         instance = marker.split('instance_id = "')[1].split('"')[0]
         self.assertIn(f'instance_id = "{instance}"', config)
@@ -104,7 +104,7 @@ class ApplyTests(Base):
     def test_config_skeleton_is_valid_toml_with_the_camera(self) -> None:
         import tomllib
         self.apply()
-        data = tomllib.loads(self.host.read_text("/etc/watchpost/storage.toml"))
+        data = tomllib.loads(self.host.read_text("/etc/picket/storage.toml"))
         self.assertEqual(data["media"]["filesystem_uuid"], fakes.FS_UUID)
         self.assertEqual(data["listen"]["address"], "192.0.2.20")
         self.assertEqual(data["camera"][0]["onvif"], "192.0.2.50:5000")
@@ -121,27 +121,27 @@ class ApplyTests(Base):
 
     def test_operator_config_is_never_overwritten(self) -> None:
         self.apply()
-        path = self.host.real("/etc/watchpost/storage.toml")
+        path = self.host.real("/etc/picket/storage.toml")
         path.write_text("# edited by the operator\n" + path.read_text())
         edited = path.read_text()
         self.assertEqual(self.apply(), 0)
         self.assertEqual(path.read_text(), edited)
 
     def test_existing_operator_config_is_kept_on_a_fresh_install(self) -> None:
-        (self.host.real("/etc/watchpost")).mkdir()
-        (self.host.real("/etc/watchpost/storage.toml")).write_text("# mine\n")
+        (self.host.real("/etc/picket")).mkdir()
+        (self.host.real("/etc/picket/storage.toml")).write_text("# mine\n")
         self.assertEqual(self.apply(), 0, "\n".join(self.log))
-        self.assertEqual(self.host.read_text("/etc/watchpost/storage.toml"), "# mine\n")
+        self.assertEqual(self.host.read_text("/etc/picket/storage.toml"), "# mine\n")
 
     def test_helper_refuses_to_clobber_config_even_if_asked(self) -> None:
         self.apply()
         staged = self.sb.state / "x.toml"
         staged.write_text("replacement\n")
-        original = self.host.read_text("/etc/watchpost/storage.toml")
-        result = self.sb.helper.dispatch(["install-file", "/etc/watchpost/storage.toml", str(staged),
+        original = self.host.read_text("/etc/picket/storage.toml")
+        result = self.sb.helper.dispatch(["install-file", "/etc/picket/storage.toml", str(staged),
                                           "root", "root", "0644", "--create-only"])
         self.assertIn("kept", result)
-        self.assertEqual(self.host.read_text("/etc/watchpost/storage.toml"), original)
+        self.assertEqual(self.host.read_text("/etc/picket/storage.toml"), original)
 
     def test_media_marker_is_never_rewritten(self) -> None:
         self.apply()
@@ -155,7 +155,7 @@ class ApplyTests(Base):
         self.media(MARKER).write_text(
             f'version = 1\ncomponent = "storage"\ninstance_id = "{fakes.INSTANCE}"\ncreation_release = "0.0.1"\n')
         self.assertEqual(self.apply(), 0, "\n".join(self.log))
-        self.assertIn(fakes.INSTANCE, self.host.read_text("/etc/watchpost/storage.toml"))
+        self.assertIn(fakes.INSTANCE, self.host.read_text("/etc/picket/storage.toml"))
 
     def test_marker_is_not_written_into_a_non_empty_root(self) -> None:
         (self.media() / "photos").mkdir()
@@ -202,7 +202,7 @@ class ApplyTests(Base):
 
     def test_start_flag_starts_the_unit(self) -> None:
         self.assertEqual(self.apply(start=True), 0, "\n".join(self.log))
-        self.assertEqual(self.host.units["watchpost-storage.service"]["active"], "active")
+        self.assertEqual(self.host.units["picket-storage.service"]["active"], "active")
 
 
 class PackagePolicyTests(Base):
@@ -232,14 +232,14 @@ class PackagePolicyTests(Base):
 class PrintRootCommandsTests(Base):
     def test_prints_a_script_and_changes_nothing(self) -> None:
         before = self.host.snapshot()
-        runner = PrintRunner("watchpost-root-helper")
+        runner = PrintRunner("picket-root-helper")
         code = apply_module.run(self.desc, self.host, runner, self.sb.state, print_only=True, out=self.log.append)
         self.assertEqual(code, 0)
         script = runner.script()
         self.assertIn("set -euo pipefail", script)
-        self.assertIn("watchpost-root-helper create-user watchpost-storage", script)
-        self.assertIn("watchpost-root-helper register-media-root /srv/watchpost-media", script)
-        self.assertIn("<<'WATCHPOST_EOF'", script)
+        self.assertIn("picket-root-helper create-user picket-storage", script)
+        self.assertIn("picket-root-helper register-media-root /srv/picket-media", script)
+        self.assertIn("<<'PICKET_EOF'", script)
         self.assertEqual(before, self.host.snapshot())
         self.assertFalse(self.sb.state.exists())
         self.assertEqual(self.sb.calls, [])
@@ -301,7 +301,7 @@ class StatusTests(Base):
         (state_dir / "status.json").write_text(json.dumps({"recorder": "running", "cameras": [1, 2], "bytes": 5}))
         text = "\n".join(status.collect(self.desc, self.host))
         self.assertIn("installed versions: 0.1.0", text)
-        self.assertIn("current: /opt/watchpost/storage/0.1.0", text)
+        self.assertIn("current: /opt/picket/storage/0.1.0", text)
         self.assertIn("active, enabled", text)
         self.assertIn("recorder: running", text)
         self.assertIn("cameras: list of 2", text)

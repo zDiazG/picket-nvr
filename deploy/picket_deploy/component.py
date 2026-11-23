@@ -1,10 +1,10 @@
 """What the deploy tool knows about the storage component's own commands, layout and health.
 
 The component supplies, inside its release tree:
-  watchpost_storage/LAYOUT   one integer, the data layout version the release reads and writes
-  watchpost_storage/migrate  optional module: `python3 -m watchpost_storage.migrate --config F --state-dir D`,
+  picket_storage/LAYOUT   one integer, the data layout version the release reads and writes
+  picket_storage/migrate  optional module: `python3 -m picket_storage.migrate --config F --state-dir D`,
                              forward only and idempotent (ADR-0012)
-  watchpost_storage/backup   `create`, `verify` and `restore` (storage M1.8)
+  picket_storage/backup   `create`, `verify` and `restore` (storage M1.8)
 The state directory holds FORMAT (layout version) and the media root its marker; both are
 written by the component or by `apply`.
 """
@@ -18,7 +18,7 @@ from .descriptor import Descriptor
 from .host import Host, HostAccessError
 from .runner import Step
 
-PACKAGE = "watchpost_storage"
+PACKAGE = "picket_storage"
 HEALTH_FRESH_SECONDS = 2
 
 
@@ -40,7 +40,7 @@ def _version(text: str | None) -> int | None:
 
 
 def release_layout(host: Host, release_root: str) -> int | None:
-    """release_root is the directory that contains the watchpost_storage package."""
+    """release_root is the directory that contains the picket_storage package."""
     return _version(host.read_text(f"{release_root}/{PACKAGE}/LAYOUT"))
 
 
@@ -108,7 +108,7 @@ def backup_dir_steps(desc: Descriptor, host: Host) -> list[Step]:
     steps = []
     parent = desc.backup_dir.rsplit("/", 1)[0]
     for path in (parent, desc.backup_dir):
-        if path != "/var/lib/watchpost" and not host.is_dir(path):
+        if path != "/var/lib/picket" and not host.is_dir(path):
             steps.append(Step(f"create {path}", "make-dir", (path, "root", "root", "0700")))
     return steps
 

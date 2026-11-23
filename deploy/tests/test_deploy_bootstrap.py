@@ -13,9 +13,9 @@ import unittest
 from pathlib import Path
 
 import deploy_fakes as fakes
-from watchpost_deploy import bootstrap, cli, extra_sources, packages
-from watchpost_deploy.apply import EXIT_FAILED, EXIT_OK, EXIT_REFUSED
-from watchpost_deploy.runner import HelperRunner, RunnerError
+from picket_deploy import bootstrap, cli, extra_sources, packages
+from picket_deploy.apply import EXIT_FAILED, EXIT_OK, EXIT_REFUSED
+from picket_deploy.runner import HelperRunner, RunnerError
 
 DUMMY_BYTES = b"not a real package"
 DUMMY_SHA = hashlib.sha256(DUMMY_BYTES).hexdigest()
@@ -57,7 +57,7 @@ class Base(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 2, "", f"refused: {exc}")
             return subprocess.CompletedProcess(command, 0, out, "")
 
-        return HelperRunner("/usr/local/bin/watchpost-root-helper", self.sb.state / "staging",
+        return HelperRunner("/usr/local/bin/picket-root-helper", self.sb.state / "staging",
                             non_interactive=non_interactive, euid=euid, runner=execute)
 
     def boot(self, runner=None, desc=None, **kwargs) -> int:
@@ -113,7 +113,7 @@ class DescriptorTests(unittest.TestCase):
         self.assertTrue(fakes.make_descriptor().extra_sources)
         text = fakes.DESCRIPTOR_TEXT.replace('roles = ["storage"]\n', 'roles = ["storage"]\nextra_sources = false\n')
         self.assertFalse(fakes.make_descriptor(text).extra_sources)
-        from watchpost_deploy.descriptor import DescriptorError
+        from picket_deploy.descriptor import DescriptorError
         with self.assertRaises(DescriptorError):
             fakes.make_descriptor(text.replace("extra_sources = false", 'extra_sources = "no"'))
 
@@ -124,7 +124,7 @@ class ContainerMatrixTests(unittest.TestCase):
     def test_every_distribution_has_a_dockerfile_and_the_descriptor_loads(self) -> None:
         for dist in packages.DISTRIBUTIONS:
             self.assertTrue((self.folder / f"Dockerfile.{dist}").is_file(), dist)
-        from watchpost_deploy.descriptor import load
+        from picket_deploy.descriptor import load
         self.assertEqual(load(self.folder / "host.toml").roles, ("storage",))
         self.assertTrue(os.access(self.folder / "run-matrix.sh", os.X_OK))
 
@@ -170,11 +170,11 @@ class PrivilegeTests(Base):
         listed = next(i for i, m in enumerate(self.log) if "privileged steps" in m)
         ran = next(i for i, m in enumerate(self.log) if m.startswith("bootstrap: install packages"))
         self.assertLess(listed, ran)
-        self.assertEqual(self.commands[0][:2], ["sudo", "/usr/local/bin/watchpost-root-helper"])
+        self.assertEqual(self.commands[0][:2], ["sudo", "/usr/local/bin/picket-root-helper"])
 
     def test_non_interactive_uses_sudo_n_after_checking_access(self) -> None:
         self.assertEqual(self.boot(self.runner(euid=1000, non_interactive=True), non_interactive=True), EXIT_OK)
-        self.assertEqual(self.commands[0][:3], ["sudo", "-n", "/usr/local/bin/watchpost-root-helper"])
+        self.assertEqual(self.commands[0][:3], ["sudo", "-n", "/usr/local/bin/picket-root-helper"])
         self.assertEqual(self.commands[0][3], "ping")
 
     def test_non_interactive_without_the_rule_fails_at_once(self) -> None:
@@ -182,18 +182,18 @@ class PrivilegeTests(Base):
         self.assertEqual(code, EXIT_REFUSED)
         self.assertEqual(len(self.commands), 1)
         self.assertEqual(self.sb.steps_run, [])
-        self.assertRegex("\n".join(self.log), r"NOPASSWD: /usr/local/bin/watchpost-root-helper")
+        self.assertRegex("\n".join(self.log), r"NOPASSWD: /usr/local/bin/picket-root-helper")
         self.assertFalse((self.sb.state / "history.jsonl").exists())
 
     def test_print_sudoers_is_one_rule_for_the_helper_only(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = cli.main(["bootstrap", "--print-sudoers", "--helper", "/usr/local/bin/watchpost-root-helper"],
+            code = cli.main(["bootstrap", "--print-sudoers", "--helper", "/usr/local/bin/picket-root-helper"],
                             host=self.host)
         self.assertEqual(code, 0)
         lines = out.getvalue().splitlines()
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r"^\S+ ALL=\(root\) NOPASSWD: /usr/local/bin/watchpost-root-helper$")
+        self.assertRegex(lines[0], r"^\S+ ALL=\(root\) NOPASSWD: /usr/local/bin/picket-root-helper$")
 
     def test_print_root_commands_changes_nothing(self) -> None:
         path = self.sb.state.parent / "host.toml"
@@ -205,7 +205,7 @@ class PrivilegeTests(Base):
                             host=self.host)
         self.assertEqual(code, 0)
         self.assertTrue(out.getvalue().startswith("#!/usr/bin/env bash"))
-        self.assertIn("watchpost-root-helper install-packages ffmpeg openssl python3", out.getvalue())
+        self.assertIn("picket-root-helper install-packages ffmpeg openssl python3", out.getvalue())
         self.assertEqual(before, self.host.snapshot())
         self.assertFalse(self.sb.state.exists())
         self.assertEqual(self.sb.calls, [])

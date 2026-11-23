@@ -6,12 +6,12 @@ signing request, `sign` turns the request into a certificate on the admin machin
 `install` verifies the result and sends key and certificate through the root helper.
 
 Identity of a node is carried twice, so either side can check it:
-  subject      O=Watchpost, OU=<role>, CN=<node_id>          (ADR-0005: node ID and role in the subject)
-  SAN URI      urn:watchpost:node:<role>:<node_id>           (machine-readable form for peers)
+  subject      O=Picket, OU=<role>, CN=<node_id>          (ADR-0005: node ID and role in the subject)
+  SAN URI      urn:picket:node:<role>:<node_id>           (machine-readable form for peers)
 A server certificate may also carry DNS names (`request --dns`), normally the node's tailnet
 device name, so a client can reach the node by name. DNS names locate a node; they never
-identify it. Identity rule for every client: verify the chain to the Watchpost CA, then
-require the URI name to equal urn:watchpost:node:<role>:<node_id> for the node it means to
+identify it. Identity rule for every client: verify the chain to the Picket CA, then
+require the URI name to equal urn:picket:node:<role>:<node_id> for the node it means to
 talk to, by exact string comparison.
 openssl is always called with an argument list, never through a shell. Private key bytes are
 never printed or logged.
@@ -36,12 +36,12 @@ from .runner import RootRunner, Stage, Step
 
 ROLES = ("storage", "vision", "hub")
 NODE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\Z")
-SAN_URI = re.compile(r"^urn:watchpost:node:(storage|vision|hub):([a-z0-9][a-z0-9-]{0,62})\Z")
+SAN_URI = re.compile(r"^urn:picket:node:(storage|vision|hub):([a-z0-9][a-z0-9-]{0,62})\Z")
 DNS_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z")
 MAX_DNS_NAMES = 8
 CA_DAYS_DEFAULT, CA_DAYS_MAX = 3650, 3650
 NODE_DAYS_DEFAULT, NODE_DAYS_MAX = 365, 397
-LAYOUT_ROOTS = ("/etc/watchpost", "/opt/watchpost", "/var/lib/watchpost")
+LAYOUT_ROOTS = ("/etc/picket", "/opt/picket", "/var/lib/picket")
 CA_FILES = ("ca.key", "ca.crt", "serial", "index.json", "revoked.json")
 
 
@@ -50,7 +50,7 @@ class PkiError(RuntimeError):
 
 
 def san_uri(role: str, node_id: str) -> str:
-    return f"urn:watchpost:node:{role}:{node_id}"
+    return f"urn:picket:node:{role}:{node_id}"
 
 
 def check_dns_name(name: str) -> str:
@@ -133,7 +133,7 @@ class Pki:
     def _check_ca_dir_location(self, ca_dir: Path) -> None:
         resolved = str(ca_dir.resolve())
         if any(_inside(resolved, root) for root in LAYOUT_ROOTS):
-            raise PkiError("the CA directory must be outside the Watchpost layout")
+            raise PkiError("the CA directory must be outside the Picket layout")
         for parent in [ca_dir.resolve(), *ca_dir.resolve().parents]:
             if (parent / ".git").exists():
                 raise PkiError("the CA directory must be outside every git work tree")
@@ -159,7 +159,7 @@ class Pki:
         old = os.umask(0o077)
         try:
             self.ssl("req", "-x509", "-new", "-key", str(key), "-sha256", "-days", str(days),
-                     "-subj", "/O=Watchpost/CN=Watchpost internal CA",
+                     "-subj", "/O=Picket/CN=Picket internal CA",
                      "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
                      "-addext", "keyUsage=critical,keyCertSign,cRLSign",
                      "-addext", "subjectKeyIdentifier=hash", "-out", str(crt))
@@ -181,7 +181,7 @@ class Pki:
         if key.exists():
             raise PkiError("a key for this node already exists; refusing to replace it")
         self._new_key(key)
-        self.ssl("req", "-new", "-key", str(key), "-sha256", "-subj", f"/O=Watchpost/OU={role}/CN={node_id}",
+        self.ssl("req", "-new", "-key", str(key), "-sha256", "-subj", f"/O=Picket/OU={role}/CN={node_id}",
                  "-addext", f"subjectAltName={san_value(role, node_id, names)}", "-out", str(csr))
         _atomic_write(pki_dir / "node.marker", json.dumps({"role": role, "node_id": node_id}) + "\n", 0o600)
         return key, csr
@@ -192,7 +192,7 @@ class Pki:
             if self.host.exists(root):
                 return f"{root} exists"
         for unit in self.host.listdir("/etc/systemd/system"):
-            if unit.startswith("watchpost-") and unit.endswith(".service"):
+            if unit.startswith("picket-") and unit.endswith(".service"):
                 return f"unit {unit} is installed"
         for marker in extra_markers:
             if marker.exists():
@@ -206,8 +206,8 @@ class Pki:
             raise PkiError("the request key must be P-256")
         subject = self.ssl("req", "-in", str(csr), "-noout", "-subject", "-nameopt", "RFC2253").strip()
         fields = dict(part.split("=", 1) for part in subject.removeprefix("subject=").split(",") if "=" in part)
-        if fields.get("O") != "Watchpost" or set(fields) != {"O", "OU", "CN"}:
-            raise PkiError("the request subject must be O=Watchpost, OU=<role>, CN=<node id>")
+        if fields.get("O") != "Picket" or set(fields) != {"O", "OU", "CN"}:
+            raise PkiError("the request subject must be O=Picket, OU=<role>, CN=<node id>")
         san = re.search(r"X509v3 Subject Alternative Name:\s*\n\s*(.+)", text)
         entries = [e.strip() for e in san.group(1).split(",")] if san else []
         uris = [e for e in entries if e.startswith("URI:")]
@@ -217,7 +217,7 @@ class Pki:
         dns = check_dns_names(dns)
         match = SAN_URI.match(uris[0][4:])
         if not match:
-            raise PkiError("the subject alternative name is not urn:watchpost:node:<role>:<node id>")
+            raise PkiError("the subject alternative name is not urn:picket:node:<role>:<node id>")
         role, node_id = match.groups()
         if (fields["OU"], fields["CN"]) != (role, node_id):
             raise PkiError("the subject and the subject alternative name name different nodes")
@@ -307,7 +307,7 @@ class Pki:
         uris = re.findall(r"URI:([^\s,]+)", text)
         match = SAN_URI.match(uris[0]) if len(uris) == 1 else None
         if not match:
-            raise PkiError("the certificate does not carry one urn:watchpost:node:<role>:<node id> name")
+            raise PkiError("the certificate does not carry one urn:picket:node:<role>:<node id> name")
         role, node_id = match.groups()
         key = pki_dir / f"{role}-{node_id}.key"
         if not key.is_file():
@@ -325,7 +325,7 @@ class Pki:
         return role, node_id, key
 
     def install(self, runner: RootRunner, pki_dir: Path, cert: Path, ca_cert: Path, revoked: Path | None = None,
-                etc_dir: str = "/etc/watchpost") -> tuple[str, str]:
+                etc_dir: str = "/etc/picket") -> tuple[str, str]:
         role, node_id, key = self.check_certificate(pki_dir, cert, ca_cert, revoked)
         tls, pki, creds = f"{etc_dir}/tls", f"{etc_dir}/pki", f"{etc_dir}/credentials"
         steps = [Step(f"create {d}", "make-dir", (d, "root", "root", mode))

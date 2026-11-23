@@ -19,7 +19,7 @@ def render_unit(desc: Descriptor) -> str:
     state_rel = desc.state_dir.removeprefix("/var/lib/")
     credentials = "".join(f"LoadCredential={name}:{desc.credentials_dir}/{name}\n" for name in desc.all_credentials)
     return f"""[Unit]
-Description=Watchpost storage node
+Description=Picket storage node
 After=network-online.target
 Wants=network-online.target
 RequiresMountsFor={desc.media_root}
@@ -29,11 +29,11 @@ Type=simple
 User={desc.service_user}
 Group={desc.service_user}
 ExecCondition=/usr/bin/python3 -c "{dependency_check(restreamer)}"
-ExecStart=/usr/bin/python3 -m watchpost_storage.service --config {desc.config_path} --state-dir {desc.state_dir} --restreamer-binary {restreamer}
+ExecStart=/usr/bin/python3 -m picket_storage.service --config {desc.config_path} --state-dir {desc.state_dir} --restreamer-binary {restreamer}
 Environment=PYTHONPATH={desc.current_link} PYTHONDONTWRITEBYTECODE=1
 StateDirectory={state_rel}
 StateDirectoryMode=0750
-CacheDirectory=watchpost/storage
+CacheDirectory=picket/storage
 ReadWritePaths={desc.media_root}
 {credentials}NoNewPrivileges=yes
 ProtectSystem=strict
@@ -70,7 +70,7 @@ def render_config(desc: Descriptor, instance_id: str) -> str:
     """Skeleton written once. The operator owns the file afterwards."""
     q = json.dumps
     lines = [
-        "# Written by watchpost-deploy on first apply. The operator owns this file;",
+        "# Written by picket-deploy on first apply. The operator owns this file;",
         "# apply never overwrites it. Retention and TLS values are starting points.",
         "schema = 1",
         f"instance_id = {q(instance_id)}",

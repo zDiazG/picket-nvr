@@ -53,7 +53,7 @@ def _checks(desc: Descriptor, host: Host, out, reader=None) -> tuple[int, int] |
     """The release layout and the layout of the data, or None after printing why the upgrade is refused."""
     source = f"{desc.release_source}/src"
     if not host.is_dir(f"{source}/{component.PACKAGE}"):
-        out("upgrade: refused, the release source has no src/watchpost_storage")
+        out("upgrade: refused, the release source has no src/picket_storage")
         return None
     installed = host.read_text(f"{desc.install_dir}/.tree-sha256")
     if installed is not None:

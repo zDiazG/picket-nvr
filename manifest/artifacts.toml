@@ -17,4 +17,4 @@ published = "2026-10-25"
 # To add one, download the arm64 asset of the same release on a trusted machine, compute
 # `sha256sum` and compare it with the digest published in the release's checksum file, then
 # add [go2rtc.platforms."linux/arm64"] with asset, url and sha256, and add the digest to
-# RESTREAMER_SHA256 in tools/deploy/watchpost-root-helper (a test keeps both in step).
+# RESTREAMER_SHA256 in deploy/picket-root-helper (a test keeps both in step).

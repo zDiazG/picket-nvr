@@ -38,7 +38,7 @@ def read_marker(host: Host, path: str) -> tuple[dict | None, str | None]:
 
 
 def root_entries(host: Host, root: str) -> list[str] | None:
-    """Entries in the media root that are not Watchpost's own, or None when this user cannot list it."""
+    """Entries in the media root that are not Picket's own, or None when this user cannot list it."""
     try:
         return [n for n in host.listdir(root) if n not in EMPTY_ROOT_IGNORED]
     except HostAccessError:
@@ -112,9 +112,9 @@ def run(desc: Descriptor, host: Host, install_missing: bool = False) -> list[Che
         add("group", "ok", "present" if host.group_exists(desc.read_group) else "will be created")
     add("service user", "ok", "present, reused" if host.user_exists(desc.service_user) else "will be created")
 
-    source = f"{desc.release_source}/src/watchpost_storage"
+    source = f"{desc.release_source}/src/picket_storage"
     if not host.is_dir(source):
-        add("release source", "error", "src/watchpost_storage not found under storage.release_source")
+        add("release source", "error", "src/picket_storage not found under storage.release_source")
     else:
         try:
             digest = host.tree_digest(f"{desc.release_source}/src")
@@ -181,7 +181,7 @@ def _media(desc: Descriptor, host: Host, add) -> None:
         add("media marker", "error", "present but unreadable")
     elif reason == "permission":
         add("media marker", "error", "not readable by this user, so the marker cannot be checked: "
-            "give this user read access to the media root (group watchpost-read) and run again")
+            "give this user read access to the media root (group picket-read) and run again")
     else:
         foreign = root_entries(host, root)
         if foreign is None:

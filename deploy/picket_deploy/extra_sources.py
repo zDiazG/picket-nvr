@@ -59,7 +59,7 @@ def applicable(entries: tuple[ExtraSource, ...], dependency: str, distribution: 
 
 def download(url: str, dest: Path) -> None:
     """Default fetcher: https only, size capped, written to dest."""
-    request = urllib.request.Request(url, headers={"User-Agent": "watchpost-deploy"})
+    request = urllib.request.Request(url, headers={"User-Agent": "picket-deploy"})
     with urllib.request.urlopen(request, timeout=60) as response, open(dest, "wb") as out:  # noqa: S310
         size = 0
         while True:

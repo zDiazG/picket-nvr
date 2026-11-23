@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 
 import deploy_fakes as fakes
-from watchpost_deploy import apply as apply_module
-from watchpost_deploy import extra_sources, plan, restreamer, unit
+from picket_deploy import apply as apply_module
+from picket_deploy import extra_sources, plan, restreamer, unit
 
-BIN = "/opt/watchpost/bin/restreamer"
+BIN = "/opt/picket/bin/restreamer"
 
 
 class ManifestTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class ApplyTests(unittest.TestCase):
         error = restreamer.RestreamerError("manifest pins no restreamer checksum for linux/arm64")
         self.assertEqual(self.apply(restreamer=error), 2)
         self.assertTrue(any("blocked" in line and "arm64" in line for line in self.log))
-        self.assertFalse(os.path.lexists(self.sb.host.real("/opt/watchpost/storage")))
+        self.assertFalse(os.path.lexists(self.sb.host.real("/opt/picket/storage")))
 
     def test_read_only_plan_names_the_restreamer_and_downloads_nothing(self) -> None:
         text = plan.render(self.sb.desc, plan.build(self.sb.desc, self.sb.host, None))
@@ -94,8 +94,8 @@ class HelperTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         base = Path(self.tmp.name)
         self.root = base / "root"
-        (self.root / "opt/watchpost/bin").mkdir(parents=True)
-        (self.root / "opt/watchpost/other").mkdir()
+        (self.root / "opt/picket/bin").mkdir(parents=True)
+        (self.root / "opt/picket/other").mkdir()
         (base / "stage").mkdir()
         self.module = fakes.load_helper_module()
         self.helper = self.module.Helper(root=self.root, trusted_uids={os.getuid()}, chown=lambda *a: None,
@@ -125,10 +125,10 @@ class HelperTests(unittest.TestCase):
         self.assertFalse((self.root / BIN.lstrip("/")).exists())
 
     def test_refuses_other_destinations(self) -> None:
-        self.refused(dest="/opt/watchpost/other/restreamer")
-        self.refused(dest="/opt/watchpost/bin/other")
+        self.refused(dest="/opt/picket/other/restreamer")
+        self.refused(dest="/opt/picket/bin/other")
         self.refused(dest="/usr/bin/restreamer")
-        self.refused(dest="/etc/watchpost/bin/restreamer")
+        self.refused(dest="/etc/picket/bin/restreamer")
 
 
 if __name__ == "__main__":

@@ -100,8 +100,8 @@ def _restore(desc, host, runner, state_dir, archive, replace, out) -> int:
     release = _release_dir(desc, host, out, "restore")
     if release is None:
         return EXIT_REFUSED
-    if not archive.startswith("/var/lib/watchpost/"):
-        out(f"restore: refused, the archive must be inside /var/lib/watchpost (the backup directory is {desc.backup_dir})")
+    if not archive.startswith("/var/lib/picket/"):
+        out(f"restore: refused, the archive must be inside /var/lib/picket (the backup directory is {desc.backup_dir})")
         return EXIT_REFUSED
     if _running(host, desc):
         out(f"restore: refused, {desc.unit_name} is running. Stop it first; restore must not race the recorder")

@@ -10,12 +10,12 @@ import unittest
 from pathlib import Path
 
 import deploy_fakes as fakes
-from watchpost_deploy import apply as apply_module
-from watchpost_deploy import cli, component, records, status, upgrade
-from watchpost_deploy.host import HostAccessError
-from watchpost_deploy.apply import EXIT_FAILED, EXIT_LOCKED, EXIT_OK, EXIT_REFUSED
+from picket_deploy import apply as apply_module
+from picket_deploy import cli, component, records, status, upgrade
+from picket_deploy.host import HostAccessError
+from picket_deploy.apply import EXIT_FAILED, EXIT_LOCKED, EXIT_OK, EXIT_REFUSED
 
-ARCHIVE_PREFIX = "/var/lib/watchpost/deploy/backups/pre-upgrade-"
+ARCHIVE_PREFIX = "/var/lib/picket/deploy/backups/pre-upgrade-"
 
 
 class Base(unittest.TestCase):
@@ -38,7 +38,7 @@ class Base(unittest.TestCase):
         return upgrade.upgrade(self.desc, self.host, c, self.sb.state, health_timeout=0, out=self.log.append, **kwargs)
 
     def current(self) -> str | None:
-        return self.host.readlink("/opt/watchpost/storage/current")
+        return self.host.readlink("/opt/picket/storage/current")
 
     def data(self) -> str:
         return (self.host.real(self.desc.state_dir) / "data.txt").read_text()
@@ -47,7 +47,7 @@ class Base(unittest.TestCase):
         return (self.host.real(self.desc.state_dir) / "FORMAT").read_text().strip()
 
     def active(self) -> str:
-        return self.host.units["watchpost-storage.service"]["active"]
+        return self.host.units["picket-storage.service"]["active"]
 
     def history(self) -> list[dict]:
         return [json.loads(line) for line in (self.sb.state / "history.jsonl").read_text().splitlines()]
@@ -60,7 +60,7 @@ class UpgradeSuccessTests(Base):
         self.assertEqual([k for k in c.log if k != "make-dir"],
                          ["systemctl:stop", "run-component:backup", "run-component:verify", "install-tree",
                           "run-component:migrate", "set-symlink", "systemctl:start"])
-        self.assertEqual(self.current(), "/opt/watchpost/storage/0.1.0")
+        self.assertEqual(self.current(), "/opt/picket/storage/0.1.0")
         self.assertEqual((self.data(), self.format(), self.active()), ("data-v1+migrated", "2", "active"))
         record = records.load(self.sb.state)["storage"]
         self.assertEqual((record["current"], record["previous"], record["layout"]), ("0.1.0", "0.0.9", 2))
@@ -76,8 +76,8 @@ class UpgradeSuccessTests(Base):
         original = c.run
         c.run = lambda step: (seen.append((c.key(step), step.args[1] if step.verb == "run-component" else None)), original(step))[1]
         self.go(c)
-        self.assertEqual(dict(seen)["run-component:backup"], "/opt/watchpost/storage/0.0.9")
-        self.assertEqual(dict(seen)["run-component:migrate"], "/opt/watchpost/storage/0.1.0")
+        self.assertEqual(dict(seen)["run-component:backup"], "/opt/picket/storage/0.0.9")
+        self.assertEqual(dict(seen)["run-component:migrate"], "/opt/picket/storage/0.1.0")
 
     def test_same_layout_still_runs_migrate_when_present_and_idempotent_when_absent(self) -> None:
         self.migrate = False
@@ -89,22 +89,22 @@ class UpgradeSuccessTests(Base):
 
     def test_a_stopped_unit_stays_stopped_and_nothing_is_started(self) -> None:
         c = self.component(active=False)
-        self.host.units["watchpost-storage.service"]["active"] = "inactive"
+        self.host.units["picket-storage.service"]["active"] = "inactive"
         self.assertEqual(self.go(c), EXIT_OK)
         self.assertNotIn("systemctl:start", c.log)
         self.assertNotIn("systemctl:stop", c.log)
-        self.assertEqual(self.current(), "/opt/watchpost/storage/0.1.0")
+        self.assertEqual(self.current(), "/opt/picket/storage/0.1.0")
 
     def test_start_flag_starts_a_stopped_unit(self) -> None:
         c = self.component()
-        self.host.units["watchpost-storage.service"]["active"] = "inactive"
+        self.host.units["picket-storage.service"]["active"] = "inactive"
         self.assertEqual(self.go(c, start=True), EXIT_OK)
         self.assertEqual(self.active(), "active")
 
     def test_already_at_the_version_is_a_noop(self) -> None:
         c = self.component()
-        c.do_install_tree(f"{fakes.SOURCE}/src", "/opt/watchpost/storage/0.1.0")
-        c.do_set_symlink("/opt/watchpost/storage/current", "/opt/watchpost/storage/0.1.0")
+        c.do_install_tree(f"{fakes.SOURCE}/src", "/opt/picket/storage/0.1.0")
+        c.do_set_symlink("/opt/picket/storage/current", "/opt/picket/storage/0.1.0")
         self.assertEqual(self.go(c), EXIT_OK)
         self.assertEqual(c.log, [])
         self.assertIn("nothing to do", self.log[-1])
@@ -124,7 +124,7 @@ FAILURES = (
 
 class UpgradeFailureTests(Base):
     def check_recovered(self, c, restored: bool, outcome: str = "rolled-back") -> None:
-        self.assertEqual(self.current(), "/opt/watchpost/storage/0.0.9")
+        self.assertEqual(self.current(), "/opt/picket/storage/0.0.9")
         self.assertEqual((self.data(), self.format(), self.active()), ("data-v1", "1", "active"))
         self.assertEqual(bool(c.restored), restored)
         self.assertEqual(self.history()[-1]["outcome"], outcome)
@@ -178,7 +178,7 @@ class UpgradeRefusalTests(Base):
     def refused(self, c) -> None:
         self.assertEqual(self.go(c), EXIT_REFUSED)
         self.assertEqual([k for k in c.log], [])
-        self.assertEqual(self.current(), "/opt/watchpost/storage/0.0.9")
+        self.assertEqual(self.current(), "/opt/picket/storage/0.0.9")
 
     def test_data_newer_than_the_release(self) -> None:
         c = self.component()
@@ -215,14 +215,14 @@ class UpgradeRefusalTests(Base):
 
     def test_nothing_installed(self) -> None:
         c = self.component()
-        (self.host.root / "opt/watchpost/storage/current").unlink()
+        (self.host.root / "opt/picket/storage/current").unlink()
         self.assertEqual(self.go(c), EXIT_REFUSED)
         self.assertIn("run apply first", self.log[-1])
 
     def test_same_version_with_other_content(self) -> None:
         c = self.component()
-        c.do_install_tree(f"{fakes.SOURCE}/src", "/opt/watchpost/storage/0.1.0")
-        (self.host.root / fakes.SOURCE.lstrip("/") / "src/watchpost_storage/service.py").write_text("changed\n")
+        c.do_install_tree(f"{fakes.SOURCE}/src", "/opt/picket/storage/0.1.0")
+        (self.host.root / fakes.SOURCE.lstrip("/") / "src/picket_storage/service.py").write_text("changed\n")
         self.refused(c)
         self.assertIn("bump storage.release_version", "\n".join(self.log))
 
@@ -258,7 +258,7 @@ class RollbackTests(Base):
         self.assertEqual(self.back(c, yes=True), EXIT_OK)
         self.assertEqual(c.log, ["systemctl:stop", "run-component:restore", "set-symlink", "systemctl:start"])
         self.assertEqual((self.current(), self.data(), self.format(), self.active()),
-                         ("/opt/watchpost/storage/0.0.9", "data-v1", "1", "active"))
+                         ("/opt/picket/storage/0.0.9", "data-v1", "1", "active"))
         record = records.load(self.sb.state)["storage"]
         self.assertEqual((record["current"], record["rolled_back_from"]), ("0.0.9", "0.1.0"))
         self.assertIsNone(record["pre_upgrade_backup"])
@@ -272,14 +272,14 @@ class RollbackTests(Base):
 
     def test_refuses_when_the_version_moved(self) -> None:
         c = self.upgraded()
-        c.do_set_symlink("/opt/watchpost/storage/current", "/opt/watchpost/storage/0.0.9")
+        c.do_set_symlink("/opt/picket/storage/current", "/opt/picket/storage/0.0.9")
         self.assertEqual(self.back(c, yes=True), EXIT_REFUSED)
         self.assertIn("belongs to the upgrade to 0.1.0", self.log[-1])
 
     def test_refuses_when_the_previous_release_is_gone(self) -> None:
         c = self.upgraded()
         import shutil
-        shutil.rmtree(self.host.real("/opt/watchpost/storage/0.0.9"))
+        shutil.rmtree(self.host.real("/opt/picket/storage/0.0.9"))
         self.assertEqual(self.back(c, yes=True), EXIT_REFUSED)
         self.assertIn("no longer installed", self.log[-1])
 
@@ -289,7 +289,7 @@ class RollbackTests(Base):
         self.assertEqual(self.back(c, yes=True), EXIT_FAILED)
         self.assertEqual(self.history()[-1]["outcome"], "failed")
         self.assertIsNotNone(records.load(self.sb.state)["storage"]["pre_upgrade_backup"])
-        self.assertEqual(self.current(), "/opt/watchpost/storage/0.1.0")
+        self.assertEqual(self.current(), "/opt/picket/storage/0.1.0")
 
 
 class CliTests(Base):
@@ -308,7 +308,7 @@ class CliTests(Base):
 
     def test_non_interactive_without_the_sudo_rule_fails_before_any_work(self) -> None:
         self.host.uid = 1000
-        code, err = self.call("upgrade", "--non-interactive", "--helper", "/nonexistent/watchpost-root-helper")
+        code, err = self.call("upgrade", "--non-interactive", "--helper", "/nonexistent/picket-root-helper")
         self.assertEqual(code, apply_module.EXIT_REFUSED)
         self.assertIn("NOPASSWD", err)
 
@@ -318,30 +318,30 @@ class HelperComponentTests(unittest.TestCase):
     through the privilege drop, inside a private stage, and root must treat what it leaves behind
     as untrusted. The command itself is faked; the fake refuses any command without the drop."""
 
-    USER = "watchpost-storage"
+    USER = "picket-storage"
 
     def setUp(self) -> None:
         self.sb = fakes.Sandbox()
         self.addCleanup(self.sb.close)
         root = self.sb.root
-        for path in ("opt/watchpost/storage/0.1.0/watchpost_storage", "etc/watchpost", "etc/watchpost/storage.d",
-                     "var/lib/watchpost/storage", "var/lib/watchpost/deploy/backups", "etc/watchpost/credentials"):
+        for path in ("opt/picket/storage/0.1.0/picket_storage", "etc/picket", "etc/picket/storage.d",
+                     "var/lib/picket/storage", "var/lib/picket/deploy/backups", "etc/picket/credentials"):
             (root / path).mkdir(parents=True, exist_ok=True)
-        (root / "opt/watchpost/storage/0.1.0/watchpost_storage/backup.py").write_text("raise SystemExit('planted')\n")
-        (root / "etc/watchpost/storage.toml").write_text("schema = 1\n")
-        (root / "etc/watchpost/storage.d/10.toml").write_text("a = 1\n")
-        (root / "etc/watchpost/credentials/cam-1").write_text("TOP-SECRET")
-        (root / "etc/watchpost/root-helper.toml").write_text('media_roots = ["/srv/watchpost-media"]\n')
-        (root / "var/lib/watchpost/deploy/backups/a.tar").write_text("archive-bytes")
-        (root / "var/lib/watchpost/storage/db.sqlite3").write_text("x")
+        (root / "opt/picket/storage/0.1.0/picket_storage/backup.py").write_text("raise SystemExit('planted')\n")
+        (root / "etc/picket/storage.toml").write_text("schema = 1\n")
+        (root / "etc/picket/storage.d/10.toml").write_text("a = 1\n")
+        (root / "etc/picket/credentials/cam-1").write_text("TOP-SECRET")
+        (root / "etc/picket/root-helper.toml").write_text('media_roots = ["/srv/picket-media"]\n')
+        (root / "var/lib/picket/deploy/backups/a.tar").write_text("archive-bytes")
+        (root / "var/lib/picket/storage/db.sqlite3").write_text("x")
         self.runs: list[list[str]] = []
         self.stages: list[Path] = []
         self.code = 0
         self.effect = lambda rest: None
         self.sb.helper._capture = self.capture
         self.refused = self.sb.helper_module.Refused
-        self.rel = "/opt/watchpost/storage/0.1.0"
-        self.archive = "/var/lib/watchpost/deploy/backups/a.tar"
+        self.rel = "/opt/picket/storage/0.1.0"
+        self.archive = "/var/lib/picket/deploy/backups/a.tar"
 
     def capture(self, argv):
         if argv[:1] != ["setpriv"] or "--" not in argv:
@@ -355,13 +355,13 @@ class HelperComponentTests(unittest.TestCase):
     def run_c(self, *args):
         return self.sb.helper.dispatch(["run-component", *args])
 
-    def backup_args(self, output="/var/lib/watchpost/deploy/backups/new.tar", user=USER):
-        return ("backup", self.rel, "/etc/watchpost/storage.toml", "/etc/watchpost/storage.d",
-                "/var/lib/watchpost/storage", output, "/etc/watchpost/credentials", user)
+    def backup_args(self, output="/var/lib/picket/deploy/backups/new.tar", user=USER):
+        return ("backup", self.rel, "/etc/picket/storage.toml", "/etc/picket/storage.d",
+                "/var/lib/picket/storage", output, "/etc/picket/credentials", user)
 
     def restore_args(self, *extra):
-        return ("restore", self.rel, self.archive, "/var/lib/watchpost/storage", "/etc/watchpost",
-                "/srv/watchpost-media", "/etc/watchpost/credentials", self.USER, *extra)
+        return ("restore", self.rel, self.archive, "/var/lib/picket/storage", "/etc/picket",
+                "/srv/picket-media", "/etc/picket/credentials", self.USER, *extra)
 
     @staticmethod
     def value(rest, flag):
@@ -378,7 +378,7 @@ class HelperComponentTests(unittest.TestCase):
                 Path(self.value(rest, "--output")).write_text("made")
         self.effect = write_archive
         calls = [self.backup_args(), ("verify", self.rel, self.archive, self.USER),
-                 ("migrate", self.rel, "/etc/watchpost/storage.toml", "/var/lib/watchpost/storage", self.USER),
+                 ("migrate", self.rel, "/etc/picket/storage.toml", "/var/lib/picket/storage", self.USER),
                  self.restore_args("--replace")]
         for args in calls:
             with self.subTest(args[0]):
@@ -387,19 +387,19 @@ class HelperComponentTests(unittest.TestCase):
                 self.assert_dropped(self.runs[0])
 
     def test_planted_component_code_never_starts_as_root(self) -> None:
-        # The release tree holds a planted watchpost_storage/backup.py. Whatever it does, the only
+        # The release tree holds a planted picket_storage/backup.py. Whatever it does, the only
         # command line that can reach it is the dropped one: the fake raises for anything else.
         self.run_c("verify", self.rel, self.archive, self.USER)
-        self.assertIn("watchpost_storage.backup", self.runs[0])
+        self.assertIn("picket_storage.backup", self.runs[0])
         self.assert_dropped(self.runs[0])
-        for user in ("root", "mallory", "watchpost-"):
+        for user in ("root", "mallory", "picket-"):
             with self.subTest(user), self.assertRaises(self.refused):
                 self.run_c("verify", self.rel, self.archive, user)
         self.assertEqual(len(self.runs), 1)
 
     def test_migrate_refuses_root(self) -> None:
         with self.assertRaises(self.refused):
-            self.run_c("migrate", self.rel, "/etc/watchpost/storage.toml", "/var/lib/watchpost/storage", "root")
+            self.run_c("migrate", self.rel, "/etc/picket/storage.toml", "/var/lib/picket/storage", "root")
 
     def test_backup_stages_inputs_and_copies_the_archive_out_as_root(self) -> None:
         seen = {}
@@ -414,7 +414,7 @@ class HelperComponentTests(unittest.TestCase):
             seen["stage"] = out.parent.parent
         self.effect = effect
         out = self.run_c(*self.backup_args())
-        final = self.sb.root / "var/lib/watchpost/deploy/backups/new.tar"
+        final = self.sb.root / "var/lib/picket/deploy/backups/new.tar"
         self.assertEqual(final.read_text(), "archive-made-by-component")
         self.assertEqual(stat.S_IMODE(final.stat().st_mode), 0o600)
         self.assertEqual(out, "report")
@@ -422,11 +422,11 @@ class HelperComponentTests(unittest.TestCase):
         self.assertEqual(seen["dropin"], ["10.toml"])
         self.assertEqual(seen["creds"], {"cam-1": ""})  # names only, never the secret
         self.assertNotIn("TOP-SECRET", seen["argv"])
-        self.assertNotIn("/etc/watchpost/credentials", seen["argv"])
+        self.assertNotIn("/etc/picket/credentials", seen["argv"])
         self.assertFalse(seen["stage"].exists(), "the stage is removed")
 
     def test_backup_refuses_an_output_link_planted_in_the_stage(self) -> None:
-        secret = self.sb.root / "etc/watchpost/credentials/cam-1"
+        secret = self.sb.root / "etc/picket/credentials/cam-1"
 
         def effect(rest):
             out = Path(self.value(rest, "--output"))
@@ -434,7 +434,7 @@ class HelperComponentTests(unittest.TestCase):
         self.effect = effect
         with self.assertRaises(self.sb.helper_module.Failed):
             self.run_c(*self.backup_args())
-        self.assertFalse((self.sb.root / "var/lib/watchpost/deploy/backups/new.tar").exists())
+        self.assertFalse((self.sb.root / "var/lib/picket/deploy/backups/new.tar").exists())
 
     def test_verify_runs_on_a_copy_in_the_stage(self) -> None:
         def effect(rest):
@@ -457,13 +457,13 @@ class HelperComponentTests(unittest.TestCase):
         self.effect = effect
         self.assertEqual(self.run_c(*self.restore_args("--replace")), "report")
         root = self.sb.root
-        self.assertEqual((root / "var/lib/watchpost/storage/db.sqlite3").read_text(), "restored-db")
-        self.assertEqual((root / "etc/watchpost/storage.toml").read_text(), "restored = 1\n")
-        self.assertEqual((root / "etc/watchpost/storage.d/10.toml").read_text(), "b = 2\n")
-        self.assertEqual(stat.S_IMODE((root / "etc/watchpost/storage.toml").stat().st_mode), 0o640)
-        self.assertEqual(self.sb.host.owners.get("/var/lib/watchpost/storage/db.sqlite3"), (self.USER, self.USER))
-        self.assertTrue(list((root / "var/lib/watchpost").glob("storage.replaced-*")), "old state moved aside")
-        self.assertTrue(list((root / "etc/watchpost").glob("storage.toml.replaced-*")))
+        self.assertEqual((root / "var/lib/picket/storage/db.sqlite3").read_text(), "restored-db")
+        self.assertEqual((root / "etc/picket/storage.toml").read_text(), "restored = 1\n")
+        self.assertEqual((root / "etc/picket/storage.d/10.toml").read_text(), "b = 2\n")
+        self.assertEqual(stat.S_IMODE((root / "etc/picket/storage.toml").stat().st_mode), 0o640)
+        self.assertEqual(self.sb.host.owners.get("/var/lib/picket/storage/db.sqlite3"), (self.USER, self.USER))
+        self.assertTrue(list((root / "var/lib/picket").glob("storage.replaced-*")), "old state moved aside")
+        self.assertTrue(list((root / "etc/picket").glob("storage.toml.replaced-*")))
         self.assertFalse(self.stages[0].exists())
 
     def test_restore_without_replace_refuses_before_running_anything(self) -> None:
@@ -472,7 +472,7 @@ class HelperComponentTests(unittest.TestCase):
         self.assertEqual(self.runs, [])
 
     def test_restore_never_follows_a_link_the_component_left_in_the_stage(self) -> None:
-        secret = self.sb.root / "etc/watchpost/credentials/cam-1"
+        secret = self.sb.root / "etc/picket/credentials/cam-1"
 
         def effect(rest):
             config = Path(self.value(rest, "--config-dir"))
@@ -480,9 +480,9 @@ class HelperComponentTests(unittest.TestCase):
             (config / "storage.d").symlink_to(secret.parent)
         self.effect = effect
         self.run_c(*self.restore_args("--replace"))
-        installed = self.sb.root / "etc/watchpost/storage.toml"
+        installed = self.sb.root / "etc/picket/storage.toml"
         self.assertEqual(installed.read_text(), "schema = 1\n", "the existing file is untouched")
-        self.assertFalse(list((self.sb.root / "etc/watchpost").glob("*.replaced-*")))
+        self.assertFalse(list((self.sb.root / "etc/picket").glob("*.replaced-*")))
 
     def test_failure_reports_the_last_line_only_and_cleans_the_stage(self) -> None:
         self.code = 2
@@ -497,18 +497,18 @@ class HelperComponentTests(unittest.TestCase):
         cases = [
             ("unknown action", ("shell", self.rel)),
             ("release outside", ("verify", "/tmp/evil", archive, self.USER)),
-            ("release is not a directory", ("verify", "/opt/watchpost/storage/9.9.9", archive, self.USER)),
+            ("release is not a directory", ("verify", "/opt/picket/storage/9.9.9", archive, self.USER)),
             ("archive outside layout", ("verify", self.rel, "/etc/passwd", self.USER)),
-            ("archive missing", ("verify", self.rel, "/var/lib/watchpost/deploy/backups/none.tar", self.USER)),
-            ("traversal", ("verify", self.rel, "/var/lib/watchpost/../../etc/passwd", self.USER)),
+            ("archive missing", ("verify", self.rel, "/var/lib/picket/deploy/backups/none.tar", self.USER)),
+            ("traversal", ("verify", self.rel, "/var/lib/picket/../../etc/passwd", self.USER)),
             ("existing output", self.backup_args(output=archive)),
             ("backup as root", self.backup_args(user="root")),
-            ("unregistered media", ("restore", self.rel, archive, "/var/lib/watchpost/storage", "/etc/watchpost",
-                                    "/srv/other", "/etc/watchpost/credentials", self.USER)),
-            ("config dir outside", ("restore", self.rel, archive, "/var/lib/watchpost/storage", "/var/lib/watchpost",
-                                    "/srv/watchpost-media", "/etc/watchpost/credentials", self.USER)),
-            ("bad user", ("restore", self.rel, archive, "/var/lib/watchpost/storage", "/etc/watchpost",
-                          "/srv/watchpost-media", "/etc/watchpost/credentials", "mallory")),
+            ("unregistered media", ("restore", self.rel, archive, "/var/lib/picket/storage", "/etc/picket",
+                                    "/srv/other", "/etc/picket/credentials", self.USER)),
+            ("config dir outside", ("restore", self.rel, archive, "/var/lib/picket/storage", "/var/lib/picket",
+                                    "/srv/picket-media", "/etc/picket/credentials", self.USER)),
+            ("bad user", ("restore", self.rel, archive, "/var/lib/picket/storage", "/etc/picket",
+                          "/srv/picket-media", "/etc/picket/credentials", "mallory")),
             ("bad flag", self.restore_args("--force")),
             ("wrong arity", ("verify", self.rel, archive)),
         ]

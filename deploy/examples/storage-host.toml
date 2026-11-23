@@ -6,18 +6,18 @@ manage_packages = true             # false on a host another project provisions
 
 [host]
 bind = ["192.0.2.20"]              # never a wildcard address
-media_root = "/srv/watchpost-media"
+media_root = "/srv/picket-media"
 filesystem_uuid = "0a1b2c3d-0000-4000-8000-000000000001"
 
 [storage]
 port = 8790
-service_user = "watchpost-storage"
-read_group = "watchpost-read"      # optional: group may read media, root mode 2750
-release_source = "/home/deploy/src/watchpost-storage"   # checkout with src/watchpost_storage
+service_user = "picket-storage"
+read_group = "picket-read"      # optional: group may read media, root mode 2750
+release_source = "/home/deploy/src/picket-storage"   # checkout with src/picket_storage
 release_version = "0.1.0"
 memory_max = "1G"
 reserve_bytes = 21474836480
-credentials = ["storage-tls-key"]  # file names under /etc/watchpost/credentials/
+credentials = ["storage-tls-key"]  # file names under /etc/picket/credentials/
 
 [cameras.front-door]
 address = "192.0.2.50"

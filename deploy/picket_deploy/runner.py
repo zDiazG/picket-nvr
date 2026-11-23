@@ -99,10 +99,10 @@ class HelperRunner(RootRunner):
             result = self._run(self.command(Step("check access", "ping"), {}), capture_output=True, text=True)
         except FileNotFoundError:
             raise RunnerError("sudo is not installed; install it and this rule "
-                              f"(watchpost-deploy bootstrap --print-sudoers): {sudoers_rule(self.helper)}") from None
+                              f"(picket-deploy bootstrap --print-sudoers): {sudoers_rule(self.helper)}") from None
         if result.returncode != 0:
             raise RunnerError("sudo -n cannot run the helper without a password; install this rule "
-                              f"(watchpost-deploy bootstrap --print-sudoers): {sudoers_rule(self.helper)}")
+                              f"(picket-deploy bootstrap --print-sudoers): {sudoers_rule(self.helper)}")
 
     def run(self, step: Step) -> str:
         paths = self.stage(step)
@@ -120,7 +120,7 @@ class HelperRunner(RootRunner):
 class PrintRunner(RootRunner):
     """Collects a reviewable shell script. Executes and writes nothing."""
 
-    def __init__(self, helper: str = "watchpost-root-helper") -> None:
+    def __init__(self, helper: str = "picket-root-helper") -> None:
         self.helper = helper
         self.lines: list[str] = []
         self._staged = 0
@@ -132,9 +132,9 @@ class PrintRunner(RootRunner):
             if isinstance(arg, Stage):
                 self._staged += 1
                 var = f"$stage/{self._staged:03d}-{arg.name}"
-                self.lines.append(f"cat > \"{var}\" <<'WATCHPOST_EOF'")
+                self.lines.append(f"cat > \"{var}\" <<'PICKET_EOF'")
                 self.lines.append(arg.content.rstrip("\n"))
-                self.lines.append("WATCHPOST_EOF")
+                self.lines.append("PICKET_EOF")
                 words.append(f'"{var}"')
             else:
                 words.append(shlex.quote(arg))
