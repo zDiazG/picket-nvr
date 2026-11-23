@@ -7,7 +7,7 @@ export function Brand() {
           <rect x="14.5" y="9" width="3" height="16" rx="1.5" />
           <rect x="22" y="9" width="3" height="16" rx="1.5" />
         </g>
-        <rect x="5" y="13" width="22" height="2.5" rx="1.25" fill="var(--accent)" opacity="0.6" />
+        <rect x="5" y="13" width="22" height="2.5" rx="1.25" fill="var(--accent)" />
       </svg>
       Picket
     </span>
