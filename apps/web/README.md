@@ -3,8 +3,7 @@
 The Picket NVR web interface, built with TypeScript, React, Vite and Tailwind. The hub
 serves the production build.
 
-Part of Picket NVR. Architecture, roadmap and decisions live in the main project
-repository.
+Part of Picket NVR. See [docs/architecture.md](../../docs/architecture.md).
 
 ## Features
 
@@ -331,12 +330,14 @@ Any other route answers 501 "not implemented".
 
 ### API types
 
-`src/api/schema.d.ts` is generated from the hub contract (`hub.openapi.yaml` in
-picket-contracts, version 0.9.0 at the time of writing) and committed:
+`src/api/schema.d.ts` is generated from the hub contract
+(`contracts/openapi/hub.openapi.yaml`, version 0.9.0) and committed:
 
 ```sh
-CONTRACT=../picket-contracts/openapi/hub.openapi.yaml npm run gen:api
+npm run gen:api
 ```
+
+`CONTRACT=path/to/hub.openapi.yaml` reads another copy of the contract.
 
 ## Build and serve
 
@@ -399,7 +400,7 @@ Nothing is sent while any camera has an error. Passwords in the text or the logi
 shown in the preview. They are sent once, and the text and the form are cleared afterwards, so a
 retry asks for them again.
 
-[smol-toml](https://github.com/squirrelchat/smol-toml) 1.9.1 does the parsing (BSD-3-Clause,
+[smol-toml](https://www.npmjs.com/package/smol-toml) 1.9.1 does the parsing (BSD-3-Clause,
 no dependencies, pinned). TOML has enough edge cases, such as multi-line and escaped strings,
 dotted keys and inline tables, that a subset parser written for this page would read some node
 files wrongly without saying so.
@@ -471,4 +472,4 @@ that runs it on the project's runners is kept outside this repository.
 
 ## License
 
-AGPL-3.0-or-later. See [LICENSE](LICENSE).
+AGPL-3.0-or-later. See [LICENSE](../../LICENSE).
