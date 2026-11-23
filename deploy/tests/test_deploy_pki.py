@@ -103,7 +103,7 @@ class RequestTests(PkiBase):
 
 
 class DnsNameTests(PkiBase):
-    HOST = "storage-01.tail1234.ts.net"
+    HOST = "storage-01.example.invalid"
 
     def test_dns_names_are_carried_into_the_certificate_and_recorded(self) -> None:
         key, csr = self.pki.request(self.node, "storage", "storage-01", (self.HOST, "storage-01.alt.example.invalid", self.HOST))
@@ -175,7 +175,7 @@ class DnsNameTests(PkiBase):
         self.assertIn(("URI", san_uri("storage", "storage-01")), sans)
         self.assertEqual([v for k, v in sans if k == "URI"], ["urn:picket:node:storage:storage-01"])
         with self.assertRaises(ssl.SSLCertVerificationError):
-            connect("other-host.tail1234.ts.net")
+            connect("other-host.example.invalid")
 
 
 class SignTests(PkiBase):

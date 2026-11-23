@@ -25,9 +25,7 @@ ref = "dev"
 path = "services/storage"
 ref = "dev"
 
-[components.vision]
-path = "services/vision"
-ref = "dev"
+# The vision component is added when its sources are imported.
 
 [components.deploy]
 path = "deploy"

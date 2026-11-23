@@ -46,7 +46,7 @@ mkdir -p /srv/picket-media
 echo "-- preflight"; $tool preflight -d $d || true
 echo "-- plan"; $tool plan -d $d
 if [ "${BOOTSTRAP:-0}" = 1 ]; then
-  echo "-- bootstrap"; $tool bootstrap -d $d --non-interactive --state-dir /tmp/wp-state --helper /repo/deploy/picket-root-helper
+  echo "-- bootstrap"; $tool bootstrap -d $d --non-interactive --state-dir /tmp/picket-state --helper /repo/deploy/picket-root-helper
   for c in python3 ffmpeg ffprobe openssl; do command -v $c >/dev/null || { echo "missing after bootstrap: $c"; exit 1; }; done
 fi'
   out=$(docker run --rm --name "$image-run" -e BOOTSTRAP=$bootstrap \
