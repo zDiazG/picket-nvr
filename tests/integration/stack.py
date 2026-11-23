@@ -160,10 +160,13 @@ main_path = "/live/main"
         self.record.mkdir()
         live_source = synthetic.make_fragmented_mp4(self.record / f"stream-{CAMERA}_main.mp4", seconds=6)
         assert live_source.is_file()
-        # With "hold", the fake keeps the stream open after its bytes, as a live camera stream does.
+        # With "hold", the fake keeps the connection open after the file's bytes, so the live path
+        # sees no end of stream. The bytes it then sends are filler, not MP4: the hub reads only the
+        # first fragments, and the test stops there.
         (self.record / "hold").write_text("")
         (self.base / "restreamer-bin").mkdir()
         binary = fake_restreamer.make(self.base / "restreamer-bin", self.record)
+        self.source = source
         self.service = Service(
             config, self.state, uuid_of=lambda _path: FILESYSTEM,
             restream_port=config.restream_port, restreamer_binary=str(binary),

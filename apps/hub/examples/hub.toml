@@ -32,8 +32,9 @@ client_cert = "~/.local/state/picket-staging/pki/hub/hub.crt"
 client_key = "~/.local/state/picket-staging/pki/hub/hub-staging-hub.key"
 ca = "~/.local/state/picket-staging/pki/ca/ca.crt"
 
-# The hub lists the cameras named here and the ones added through its API. It does not read the
-# storage node's camera list. Live video comes from the node's mutual-TLS relay, unless
+# The hub lists the cameras named here and the ones added through its API. Its camera list does
+# not come from the storage node, although the node's PTZ capabilities are read for each camera.
+# Live video comes from the node's mutual-TLS relay, unless
 # restream_url names a restreamer on this host that serves the camera instead (staging only).
 # [[cameras]]
 # id = "cam01"

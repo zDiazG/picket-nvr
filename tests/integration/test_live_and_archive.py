@@ -48,8 +48,8 @@ class LiveAndArchive(unittest.TestCase):
             cls.addClassCleanup(tmp.cleanup)
             cls.work = Path(tmp.name)
         cls.stack = stack.Stack(cls.work / f"run-{os.getpid()}")
+        cls.addClassCleanup(cls.stack.close)   # registered first, so the state directory is removed on any failure
         cls.stack.base.mkdir()
-        cls.addClassCleanup(cls.stack.close)
         cls.stack.start_node()
         cls.stack.start_hub(Path(sys.executable))
         cls.cookie, cls.csrf = stack.sign_in(cls.stack.hub_url)
@@ -68,8 +68,8 @@ class LiveAndArchive(unittest.TestCase):
         start = self.stack.started_utc - timedelta(seconds=5)
         return {"from": stack.utc_text(start), "to": stack.utc_text(datetime.now(timezone.utc))}
 
-    def playlist_entries(self) -> list[dict]:
-        response = self.client.get(f"/api/v1/cameras/{stack.CAMERA}/playlist", params=self.window(),
+    def playlist_entries(self, window: dict[str, str] | None = None) -> list[dict]:
+        response = self.client.get(f"/api/v1/cameras/{stack.CAMERA}/playlist", params=window or self.window(),
                                    headers={**self.auth(), "Accept": "application/json"})
         self.assertEqual(response.status_code, 200, response.text[:300])
         return response.json()["entries"]
@@ -82,8 +82,12 @@ class LiveAndArchive(unittest.TestCase):
             if len(entries) >= count:
                 return entries
             time.sleep(1)
-        self.fail(f"only {len(entries)} archive segment(s) after {RECORDING_WAIT_SECONDS} s; "
-                  f"recorder status: {self.stack.service.recorders.keys()}")
+        self.fail(f"only {len(entries)} archive segment(s) after {RECORDING_WAIT_SECONDS} s")
+
+    def ffmpeg_writers(self) -> int:
+        """How many running FFmpeg processes read this run's camera source file."""
+        listing = subprocess.run(["pgrep", "-af", "ffmpeg"], capture_output=True, text=True)
+        return sum(1 for line in listing.stdout.splitlines() if str(self.stack.source) in line)
 
     # -- scenarios, in order --------------------------------------------------------------------
 
@@ -92,8 +96,8 @@ class LiveAndArchive(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text[:300])
         self.assertIn(stack.CAMERA, response.text)
         self.wait_for_segments(2)
-        # One recorder per camera: the node runs exactly one FFmpeg writer for cam01.
-        self.assertEqual(set(self.stack.service.recorders), {stack.CAMERA})
+        # One writer per camera: exactly one FFmpeg process reads this camera's source.
+        self.assertEqual(self.ffmpeg_writers(), 1)
 
     def test_b_live_stream_decodes(self) -> None:
         created = self.client.post(f"/api/v1/cameras/{stack.CAMERA}/live", headers=self.auth(write=True),
@@ -124,6 +128,7 @@ class LiveAndArchive(unittest.TestCase):
 
     def test_c_archive_plays_as_segments_and_hls(self) -> None:
         entries = self.wait_for_segments(2)
+        window = self.window()   # one window for every request below, so the lists are comparable
         for entry in entries[:2]:
             response = self.client.get(f"/api/v1/media/{entry['media_id']}", headers=self.auth())
             self.assertEqual(response.status_code, 200)
@@ -140,16 +145,16 @@ class LiveAndArchive(unittest.TestCase):
         self.assertEqual(ranged.status_code, 206)
         self.assertEqual(len(ranged.content), 100)
 
-        hls = self.client.get(f"/api/v1/cameras/{stack.CAMERA}/playlist", params=self.window(),
+        hls = self.client.get(f"/api/v1/cameras/{stack.CAMERA}/playlist", params=window,
                               headers=self.auth())
         self.assertEqual(hls.status_code, 200)
         self.assertIn("#EXT-X-ENDLIST", hls.text)
         listed = [m.group(1) for m in (MEDIA_LINE.match(line) for line in hls.text.splitlines()) if m]
-        self.assertEqual(listed, [e["media_id"] for e in self.playlist_entries()])
+        self.assertEqual(listed, [e["media_id"] for e in self.playlist_entries(window)])
 
         # FFmpeg plays the HLS archive over HTTP with the session cookie.
         playlist_url = f"{self.stack.hub_url}/api/v1/cameras/{stack.CAMERA}/playlist?" + \
-            "&".join(f"{k}={v}" for k, v in self.window().items())
+            "&".join(f"{k}={v}" for k, v in window.items())
         # The hub's segment URLs carry no file extension, so FFmpeg's HLS demuxer needs the
         # allow-list lifted for this input. Browsers play the playlist through hls.js instead.
         command = ["ffmpeg", "-v", "error", "-nostdin",

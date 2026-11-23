@@ -39,8 +39,10 @@ throwaway CA made for each run.
 - Browser playback. Media Source Extensions and hls.js are not run.
 - The storage node as a service. It runs in the test process with the same `Service` class the
   command line starts. Its filesystem UUID is supplied by the test.
-- The live relay's real source. The restreamer is the storage suite's test double, which serves
-  a file as the camera's main stream. The file is held open, as a live stream would be.
+- The live relay's real source. The restreamer is the storage suite's test double. It serves a
+  file as the camera's main stream, then keeps the connection open and sends filler bytes that
+  are not MP4. The live path therefore never sees an end of stream, but the test reads only the
+  first fragments of it.
 - Emergency access, notifications, retention and the cut-over procedure.
 
 ## Notes
