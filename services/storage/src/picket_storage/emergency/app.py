@@ -48,7 +48,7 @@ from .ptz import PtzController, PtzError
 from .segments import SegmentStore
 
 LOG = logging.getLogger(__name__)
-COOKIE = "__Host-wp_emergency"
+COOKIE = "__Host-picket-emergency"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_TYPES = {"emergency.css": "text/css; charset=utf-8", "emergency.js": "text/javascript; charset=utf-8"}
 MAX_DAYS = 62

@@ -87,7 +87,7 @@ class SignIn(EmergencyCase):
                                                   form={"username": "ana", "password": PASSWORD}))
         self.assertEqual((response.status, response.header("Location")), (303, "/emergency/"))
         cookie = response.header("Set-Cookie")
-        for part in ("__Host-wp_emergency=", "Secure", "HttpOnly", "SameSite=Strict", "Path=/"):
+        for part in ("__Host-picket-emergency=", "Secure", "HttpOnly", "SameSite=Strict", "Path=/"):
             self.assertIn(part, cookie)
         self.assertNotIn("Domain", cookie)
 
