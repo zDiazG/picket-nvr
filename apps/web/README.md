@@ -286,7 +286,7 @@ npm run dev        # http://127.0.0.1:5173, proxies /api to the hub on 127.0.0.1
 
 `PICKET_HUB=http://host:port npm run dev` points the proxy elsewhere.
 
-Checks, in the order CI runs them:
+Checks, in the order the component check (`ci/check`) runs them. `sh ci/check` runs all four:
 
 ```sh
 npm run lint
@@ -463,9 +463,12 @@ only. They have not run against the hub's camera routes or a camera. The transpo
 markers and PTZ pad are checked by unit tests and the mock hub. The recording control and the
 clip titles are checked by unit tests only.
 
+## Continuous integration
+
+The component check (`ci/check`) runs the install, lint, type-check, tests and the production
+build, in that order. The repository check (`tools/check` at the root) calls it. The pipeline
+that runs it on the project's runners is kept outside this repository.
+
 ## License
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE).
-
-CI runs lint, typecheck, test and build from `.forgejo/workflows/test.yml` on the project's Forgejo
-runner. GitHub holds a replica.
