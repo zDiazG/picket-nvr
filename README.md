@@ -73,6 +73,9 @@ Install instructions will be added with the deploy tooling.
 
 - `main` holds promoted states. `dev` is the integration branch.
 - Changes land on `dev` through reviewed pull requests from topic branches.
+- `tools/check` runs the check of every component that is present. A component provides its
+  check as the executable `ci/check` in its directory. A listed component without that file
+  fails the run. Run `tools/check` before you open a pull request.
 - Each component lists its own requirements and test commands in its directory.
 
 ## License

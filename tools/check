@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Run the check of every component present in this repository.
+
+A component is a directory in COMPONENTS. Its check is the executable file `ci/check` inside
+that directory. A listed directory without that file fails the run, so an incomplete import
+cannot pass silently. A directory that is not present yet is reported and skipped.
+
+Usage: tools/check
+"""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+COMPONENTS = [
+    "contracts",
+    "apps/hub",
+    "apps/web",
+    "services/storage",
+    "services/vision",
+    "tests/integration",
+]
+
+
+def run_checks(root: Path = ROOT, components=COMPONENTS, out=print) -> int:
+    failures = 0
+    ran = 0
+    for rel in components:
+        component = root / rel
+        if not component.is_dir():
+            out(f"skip  {rel} (not present)")
+            continue
+        check = component / "ci" / "check"
+        if not check.is_file() or not os.access(check, os.X_OK):
+            out(f"FAIL  {rel}: no executable ci/check")
+            failures += 1
+            continue
+        ran += 1
+        if subprocess.run([str(check)], cwd=component).returncode != 0:
+            out(f"FAIL  {rel}")
+            failures += 1
+        else:
+            out(f"ok    {rel}")
+    if failures:
+        return 1
+    if ran == 0:
+        out("no components present; nothing to check")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run_checks())
