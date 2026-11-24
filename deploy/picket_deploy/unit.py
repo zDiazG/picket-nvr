@@ -15,6 +15,12 @@ def dependency_check(restreamer_path: str) -> str:
 
 
 def render_unit(desc: Descriptor) -> str:
+    if desc.role == "storage":
+        return _storage_unit(desc)
+    return _service_unit(desc)
+
+
+def _storage_unit(desc: Descriptor) -> str:
     restreamer = restreamer_module.install_path(desc.opt_dir)
     state_rel = desc.state_dir.removeprefix("/var/lib/")
     credentials = "".join(f"LoadCredential={name}:{desc.credentials_dir}/{name}\n" for name in desc.all_credentials)
@@ -35,6 +41,62 @@ StateDirectory={state_rel}
 StateDirectoryMode=0750
 CacheDirectory=picket/storage
 ReadWritePaths={desc.media_root}
+{credentials}NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0027
+MemoryMax={desc.memory_max}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+DESCRIPTIONS = {"vision": "Picket vision node", "hub": "Picket hub"}
+
+
+def _service_unit(desc: Descriptor) -> str:
+    """Vision and hub units follow the storage unit's hardening. They have no media root.
+
+    Vision needs the restreamer and runs the same dependency check as storage. Hub runs its own
+    Python package, so it has no restreamer and no ExecCondition. Neither sets WorkingDirectory:
+    the root helper's unit allowlist does not include it, so the release is reached through
+    PYTHONPATH and the current link."""
+    state_rel = desc.state_dir.removeprefix("/var/lib/")
+    credentials = "".join(f"LoadCredential={name}:{desc.credentials_dir}/{name}\n" for name in desc.all_credentials)
+    if desc.role == "vision":
+        restreamer = restreamer_module.install_path(desc.opt_dir)
+        condition = f'ExecCondition=/usr/bin/python3 -c "{dependency_check(restreamer)}"\n'
+        command = (f"/usr/bin/python3 -m picket_vision.service --config {desc.config_path} "
+                   f"--state-dir {desc.state_dir} --restreamer-binary {restreamer}")
+    else:
+        condition = ""
+        command = f"/usr/bin/python3 -m picket_hub --config {desc.config_path}"
+    return f"""[Unit]
+Description={DESCRIPTIONS[desc.role]}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={desc.service_user}
+Group={desc.service_user}
+{condition}ExecStart={command}
+Environment=PYTHONPATH={desc.current_link} PYTHONDONTWRITEBYTECODE=1
+StateDirectory={state_rel}
+StateDirectoryMode=0750
+CacheDirectory=picket/{desc.role}
 {credentials}NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
