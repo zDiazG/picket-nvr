@@ -142,15 +142,22 @@ body {
     transform: translateY(4px) scale(0.98);
   }
 }
+/* Animation switches. The app resolves the instance, user, OS and test-mode settings into
+   data-motion-{brand,recording,interface} on the root element (lib/motion.ts). Until it has,
+   the OS reduced-motion request decides alone. An explicit "on" is never overridden here. */
 @media (prefers-reduced-motion: reduce) {
-  .reveal {
+  :root:not([data-motion-interface]) .reveal {
     animation: none;
   }
+}
+[data-motion-interface='off'] .reveal {
+  animation: none;
 }
 
 /* Manual recording. RECORD and RECORDING share one red: the outline, the label and the fill
    of RECORDING. The fill and the dot breathe slowly and then rest; the sheen crosses the label
-   once in a while. Only opacity and transform animate, and all of it stops under reduced motion. */
+   once in a while. Only opacity and transform animate. With recording motion off the indicator
+   stays, static. */
 .record-button,
 .rec-button {
   display: inline-flex;
@@ -252,16 +259,26 @@ body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rec-button::before,
-  .rec-sheen,
-  .rec-dot,
-  .slot-in,
-  .slot-out {
+  :root:not([data-motion-recording]) .rec-button::before,
+  :root:not([data-motion-recording]) .rec-sheen,
+  :root:not([data-motion-recording]) .rec-dot,
+  :root:not([data-motion-interface]) .slot-in,
+  :root:not([data-motion-interface]) .slot-out {
     animation: none;
   }
-  .slot-out {
+  :root:not([data-motion-interface]) .slot-out {
     opacity: 0;
   }
+}
+[data-motion-recording='off'] .rec-button::before,
+[data-motion-recording='off'] .rec-sheen,
+[data-motion-recording='off'] .rec-dot,
+[data-motion-interface='off'] .slot-in,
+[data-motion-interface='off'] .slot-out {
+  animation: none;
+}
+[data-motion-interface='off'] .slot-out {
+  opacity: 0;
 }
 :focus-visible {
   outline: 2px solid var(--accent);

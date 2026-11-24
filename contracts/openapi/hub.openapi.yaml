@@ -331,8 +331,11 @@ paths:
     get:
       operationId: getMySettings
       tags: [account]
-      summary: The signed-in user's theme, scale and last camera layout.
-      description: A null theme or scale means the instance default applies.
+      summary: The signed-in user's theme, scale, last camera layout and animation switches.
+      description: >
+        A null theme or scale means the instance default applies. A null motion, or a
+        null field in it, follows the instance animation switches. The hub returns
+        motion from 0.9.0.
       x-access:
         auth: session
       responses:
@@ -351,7 +354,9 @@ paths:
       description: >
         Refused with 403 and code appearance_locked when the instance appearance is
         locked and the request sets a theme or scale. The layout can always be set.
-        A theme naming a palette that does not exist is refused with 422.
+        A theme naming a palette that does not exist is refused with 422. motion is
+        stored as given, also while the instance does not let users change animations;
+        the browser then ignores it. Omitted, the stored motion is kept.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -3446,11 +3451,13 @@ paths:
     get:
       operationId: getAppearance
       tags: [settings]
-      summary: The instance appearance with its default theme, scale, accent, palettes and the lock.
+      summary: The instance appearance with its default theme, scale, accent, palettes, the lock and the animation switches.
       description: >
         Any signed-in user reads it. The effective value for a user is the instance
         value when locked is true, otherwise the user's own theme and scale from
         /me/settings, then the instance default. The browser caches the last value.
+        From 0.9.0 the hub always returns motion; a document stored before it reads as
+        every switch on.
       x-access:
         auth: session
       responses:
@@ -4169,6 +4176,13 @@ components:
                   minimum: 1
                   maximum: 12
                 - type: "null"
+        motion:
+          description: >
+            The user's animation overrides. Null, or a null field, follows the instance
+            (Appearance.motion). Omitted in a write, the stored value is kept.
+          oneOf:
+            - $ref: "#/components/schemas/MotionOverride"
+            - type: "null"
     ChannelStatus:
       type: object
       required: [last_delivery_utc, last_failure_utc, last_failure_code]
@@ -5937,6 +5951,81 @@ components:
           $ref: "#/components/schemas/PaletteTokens"
         contrast:
           $ref: "#/components/schemas/ContrastReport"
+    MotionCategories:
+      type: object
+      required: [brand, recording, interface]
+      additionalProperties: false
+      description: >
+        Animation categories. brand is the logo eye, recording the REC indicator (it stays
+        visible, static, when off), interface the panel and camera-slot transitions.
+      properties:
+        brand:
+          type: boolean
+        recording:
+          type: boolean
+        interface:
+          type: boolean
+    BrandMotion:
+      type: object
+      required: [glance, blink, pupil]
+      additionalProperties: false
+      description: The actions of the logo eye.
+      properties:
+        glance:
+          type: boolean
+        blink:
+          type: boolean
+        pupil:
+          type: boolean
+    Motion:
+      type: object
+      required: [enabled, categories, brand, users_may_change]
+      additionalProperties: false
+      description: >
+        Instance animation switches. A switch the admin turns off is off for everyone.
+        users_may_change lets each user turn the remaining ones off or on for
+        themselves. All default to true. Animations run in the browser; the hub only
+        stores the switches.
+      properties:
+        enabled:
+          type: boolean
+          description: Master switch for every category.
+        categories:
+          $ref: "#/components/schemas/MotionCategories"
+        brand:
+          $ref: "#/components/schemas/BrandMotion"
+        users_may_change:
+          type: boolean
+    MotionOverride:
+      type: object
+      required: [enabled, categories, brand]
+      additionalProperties: false
+      description: A user's animation switches. Null follows the instance.
+      properties:
+        enabled:
+          type: [boolean, "null"]
+        categories:
+          type: object
+          required: [brand, recording, interface]
+          additionalProperties: false
+          properties:
+            brand:
+              type: [boolean, "null"]
+            recording:
+              type: [boolean, "null"]
+            interface:
+              type: [boolean, "null"]
+        brand:
+          type: object
+          required: [glance, blink, pupil]
+          additionalProperties: false
+          properties:
+            glance:
+              type: [boolean, "null"]
+            blink:
+              type: [boolean, "null"]
+            pupil:
+              type: [boolean, "null"]
     Appearance:
       type: object
       required: [default_theme, default_scale, accent, locked, palettes]
@@ -5964,11 +6053,15 @@ components:
           maxItems: 8
           items:
             $ref: "#/components/schemas/Palette"
+        motion:
+          $ref: "#/components/schemas/Motion"
     AppearanceWrite:
       type: object
       required: [default_theme, default_scale, accent, locked, palettes]
       additionalProperties: false
-      description: The same document without the contrast metadata, which the hub computes.
+      description: >
+        The same document without the contrast metadata, which the hub computes. An
+        omitted motion keeps the stored one.
       properties:
         default_theme:
           $ref: "#/components/schemas/ThemeRef"
@@ -6003,6 +6096,8 @@ components:
                 $ref: "#/components/schemas/BuiltInTheme"
               tokens:
                 $ref: "#/components/schemas/PaletteTokens"
+        motion:
+          $ref: "#/components/schemas/Motion"
     About:
       type: object
       required: [name, version, license, source_url]

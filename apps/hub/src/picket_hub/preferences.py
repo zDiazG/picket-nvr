@@ -1,8 +1,12 @@
-"""Instance appearance and per-user preferences (contract 0.6.0).
+"""Instance appearance and per-user preferences (contract 0.6.0, animation switches 0.9.0).
 
 The instance appearance is one JSON document in `settings`. The hub computes the WCAG 2.x contrast
 of every palette and of the accent when an admin saves it, refuses anything below 4.5:1 and stores
 the report with the document. A user's preferences are one row in `user_settings`.
+
+`motion` holds animation switches. The hub only stores them; the browser resolves and runs the
+animations. A document stored before the switches existed reads as every switch on (instance) or
+null (user, follow the instance).
 """
 
 import json
@@ -34,9 +38,11 @@ THEME_BACKGROUNDS = {
 FOREGROUNDS = ("text", "muted", "accent", "danger", "ok")
 BACKGROUNDS = ("bg", "surface", "raised")
 
+DEFAULT_MOTION = {"enabled": True, "categories": {"brand": True, "recording": True, "interface": True},
+                  "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True}
 DEFAULT_APPEARANCE = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False,
-                      "palettes": []}
-DEFAULT_USER = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}}
+                      "palettes": [], "motion": DEFAULT_MOTION}
+DEFAULT_USER = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None}
 
 Identifier = Annotated[str, StringConstraints(pattern=IDENTIFIER)]
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$")]
@@ -72,12 +78,52 @@ class AccentIn(Strict):
     color: HexColor
 
 
+class MotionCategories(Strict):
+    brand: StrictBool
+    recording: StrictBool
+    interface: StrictBool
+
+
+class BrandMotion(Strict):
+    glance: StrictBool
+    blink: StrictBool
+    pupil: StrictBool
+
+
+class MotionIn(Strict):
+    enabled: StrictBool
+    categories: MotionCategories
+    brand: BrandMotion
+    users_may_change: StrictBool
+
+
+class MotionCategoriesOverride(Strict):
+    brand: StrictBool | None
+    recording: StrictBool | None
+    interface: StrictBool | None
+
+
+class BrandMotionOverride(Strict):
+    glance: StrictBool | None
+    blink: StrictBool | None
+    pupil: StrictBool | None
+
+
+class MotionOverrideIn(Strict):
+    """A user's switches. None follows the instance."""
+    enabled: StrictBool | None
+    categories: MotionCategoriesOverride
+    brand: BrandMotionOverride
+
+
 class AppearanceIn(Strict):
     default_theme: ThemeRef
     default_scale: Scale
     accent: AccentIn | None
     locked: StrictBool
     palettes: Annotated[list[PaletteIn], Field(max_length=8)]
+    # Omitted keeps the stored switches. An explicit null is not a Motion and is refused.
+    motion: MotionIn = None  # type: ignore[assignment]
 
 
 class Layout(Strict):
@@ -89,6 +135,8 @@ class SettingsIn(Strict):
     theme: ThemeRef | None
     scale: Scale | None
     camera_layout: Layout
+    # Omitted keeps the stored overrides; null clears them (follow the instance).
+    motion: MotionOverrideIn | None = None
 
 
 def luminance(color: str) -> float:
@@ -123,7 +171,9 @@ class Preferences:
     def appearance(self) -> dict:
         with self.db.connect() as conn:
             row = conn.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()
-        return json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_APPEARANCE))
+        document = json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_APPEARANCE))
+        document.setdefault("motion", json.loads(json.dumps(DEFAULT_MOTION)))
+        return document
 
     def check_appearance(self, document: dict) -> tuple[dict, list[dict], str | None]:
         """The document to store, the violations that refuse it and the code for them."""
@@ -172,6 +222,7 @@ class Preferences:
         with self.db.connect() as conn:
             row = conn.execute("SELECT value FROM user_settings WHERE user_id=?", (user_id,)).fetchone()
         document = json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_USER))
+        document.setdefault("motion", None)
         theme = document["theme"]
         if theme and theme.startswith("palette:") and theme[8:] not in {p["id"] for p in self.appearance()["palettes"]}:
             document["theme"] = None
@@ -202,7 +253,10 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
     @api.put("/settings/appearance")
     def put_appearance(body: AppearanceIn, request: Request, admin: Admin):
         hub = hub_ref()
-        stored, violations, code = hub.preferences.check_appearance(body.model_dump())
+        document = body.model_dump()
+        if "motion" not in body.model_fields_set:
+            document["motion"] = hub.preferences.appearance()["motion"]
+        stored, violations, code = hub.preferences.check_appearance(document)
         if violations:
             hub.accounts.audit("settings.appearance", "denied", actor=admin.user, address=client_key(request),
                                target=("setting", "appearance"), request_id=request.state.request_id)
@@ -221,6 +275,8 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
         preferences = hub_ref().preferences
         appearance = preferences.appearance()
         document = body.model_dump()
+        if "motion" not in body.model_fields_set:
+            document["motion"] = preferences.user(session.user.id)["motion"]
         if appearance["locked"] and (document["theme"] is not None or document["scale"] is not None):
             raise ApiError(403, "appearance_locked", "an administrator locked the theme and scale")
         theme = document["theme"]

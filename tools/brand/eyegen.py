@@ -6,6 +6,10 @@ through <use>), and the iris group. All three animate on one SMIL timeline, so t
 animates by itself in <img>, <object>, inline SVG and in browsers that animate SVG
 favicons. Scripts are not used: they never run in <img> or favicon contexts.
 
+The moving parts carry data-part ("eye" on the placed group, with the lid thickness in
+data-thickness, then "lid", "sclera", "iris" and "pupil"), so the web interface can inline an
+icon, drop its SMIL and drive the same parts from a script.
+
 Randomness: the timeline is generated here from a seed. It is long (20 to 30 minutes), so
 the loop is not noticeable. Each icon gets its own seed.
 """
@@ -186,7 +190,7 @@ def iris_svg(p, pupil_anim="", pr=1.0):
                     f'x2="{40*math.cos(a):.1f}" y2="{40*math.sin(a):.1f}"/>')
     return (f'<circle r="44" fill="{p["iris"]}"/>'
             f'<g stroke="{p["rays"]}" stroke-width="4" stroke-linecap="round">{"".join(rays)}</g>'
-            f'<circle r="{19*pr:.1f}" fill="{p["pupil"]}">{pupil_anim}</circle>'
+            f'<circle data-part="pupil" r="{19*pr:.1f}" fill="{p["pupil"]}">{pupil_anim}</circle>'
             f'<circle cx="-12" cy="-12" r="6.5" fill="#fff" fill-opacity=".92"/>')
 
 
@@ -215,17 +219,22 @@ def eye_svg(uid, p, frames, t, transform, total):
                if anim and any(f.s.pr != 1.0 for f in frames) else "")
     a_iris = (f'<animateTransform attributeName="transform" type="translate" {common} '
               f'values="{";".join(moves)}"/>') if anim else ""
-    return (f'<g transform="{transform}">'
-            f'<path d="{lid0}" fill="{p["lid"]}"{edge(p)}>{a_lid}</path>'
-            f'<path id="sc{uid}" d="{sc0}" fill="{p["sclera"]}">{a_sc}</path>'
+    return (f'<g transform="{transform}"{part_eye(t)}>'
+            f'<path data-part="lid" d="{lid0}" fill="{p["lid"]}"{edge(p)}>{a_lid}</path>'
+            f'<path data-part="sclera" id="sc{uid}" d="{sc0}" fill="{p["sclera"]}">{a_sc}</path>'
             f'<clipPath id="ec{uid}"><use href="#sc{uid}"/></clipPath>'
-            f'<g clip-path="url(#ec{uid})"><g>{iris_svg(p, a_pupil)}{a_iris}</g></g>'
+            f'<g clip-path="url(#ec{uid})"><g data-part="iris">{iris_svg(p, a_pupil)}{a_iris}</g></g>'
             f'</g>')
+
+
+def part_eye(t):
+    return f' data-part="eye" data-thickness="{t:g}"'
 
 
 def static_eye_svg(uid, p, s, t, transform):
     lid, sc = paths(s, t)
-    return (f'<g transform="{transform}"><path d="{lid}" fill="{p["lid"]}"{edge(p)}/>'
-            f'<path id="sc{uid}" d="{sc}" fill="{p["sclera"]}"/>'
+    return (f'<g transform="{transform}"{part_eye(t)}><path data-part="lid" d="{lid}" fill="{p["lid"]}"{edge(p)}/>'
+            f'<path data-part="sclera" id="sc{uid}" d="{sc}" fill="{p["sclera"]}"/>'
             f'<clipPath id="ec{uid}"><use href="#sc{uid}"/></clipPath>'
-            f'<g clip-path="url(#ec{uid})"><g transform="translate({s.dx:.1f} {s.dy:.1f})">{iris_svg(p, pr=s.pr)}</g></g></g>')
+            f'<g clip-path="url(#ec{uid})"><g data-part="iris" transform="translate({s.dx:.1f} {s.dy:.1f})">'
+            f'{iris_svg(p, pr=s.pr)}</g></g></g>')

@@ -33,7 +33,42 @@ squints, blinks fast, sometimes double-blinks, and rarely narrows or widens its 
 thins on the side the iris touches. Because no script runs in these contexts, each file holds a
 seeded pseudo-random sequence: 20 minutes for app icons and 30 minutes for tab icons.
 
+Every tab icon also has a `-static` copy with the eye at rest and no animation, used when the
+viewer has brand animation off. The eye's parts carry `data-part` (`eye`, with the lid
+thickness in `data-thickness`, then `lid`, `sclera`, `iris` and `pupil`), so the web app can
+inline an icon, drop its SMIL and move the same parts from a script.
+
 The icons are generated. Change `tools/brand/eyegen.py` (the eye and its behaviour) or
 `tools/brand/build.py` (the compositions), then run `python3 -I tools/brand/build.py` from the
 repository root. `--preview DIR` also writes copies with short pauses and still eye states for
 review. The web check fails when a committed icon differs from the generator output.
+
+## Animation settings
+
+Animations run in the viewer's browser. The hub stores the switches: the instance ones in the
+appearance (`motion`, admin only) and each user's overrides in `/me/settings`.
+
+| Category | Animations | When off |
+| --- | --- | --- |
+| `brand` | Logo eye: `glance`, `blink`, `pupil` (separate switches), random pauses | The eye rests; the tab icon is the `-static` copy |
+| `recording` | REC indicator: fill, breathing, sheen | The indicator stays, static |
+| `interface` | Panel reveal, camera slot in and out | Changes are instant |
+
+Nothing is shown only through animation. A new category (timeline, notifications) joins this
+table, the contract and `src/lib/motion.ts`.
+
+Each switch resolves in this order:
+
+1. The instance master switch, category and eye action. Off there is off for everyone.
+2. If the instance lets users change animations, the user's own value applies. A user value is
+   On, Off or Default (null, follow the instance).
+3. With no user value, an OS reduced-motion request turns the switch off.
+4. Otherwise it is on.
+5. An admin's test mode forces chosen switches on, in that browser only.
+
+An eye action runs only while the brand category is on.
+
+Test mode is for admins and lives in the browser (`localStorage`, never on the hub). It forces
+categories or eye actions on, scales the pauses between eye actions from 1 down to 0.02 (the
+actions keep their speed), and plays an action on demand. A banner shows while it is on, and
+signing out ends it.

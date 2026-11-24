@@ -15,8 +15,8 @@ export interface SidebarPref {
 
 export const DEFAULT_SIDEBAR: SidebarPref = { mode: 'expanded', collapsedAs: 'rail' };
 
-// The hub's per-user settings (PUT /me/settings) carry a theme, a scale and the camera
-// layout and nothing else, and the contract refuses unknown fields. Until it has a place
+// The hub's per-user settings (PUT /me/settings) carry a theme, a scale, the camera layout
+// and animation switches and nothing else, and the contract refuses unknown fields. Until it has a place
 // for this, the choice lives in this browser, one entry per user.
 const key = (userId: string) => `picket.sidebar.${userId}`;
 

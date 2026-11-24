@@ -158,13 +158,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The signed-in user's theme, scale and last camera layout.
-         * @description A null theme or scale means the instance default applies.
+         * The signed-in user's theme, scale, last camera layout and animation switches.
+         * @description A null theme or scale means the instance default applies. A null motion, or a null field in it, follows the instance animation switches. The hub returns motion from 0.9.0.
          */
         get: operations["getMySettings"];
         /**
          * Replace the signed-in user's preferences.
-         * @description Refused with 403 and code appearance_locked when the instance appearance is locked and the request sets a theme or scale. The layout can always be set. A theme naming a palette that does not exist is refused with 422.
+         * @description Refused with 403 and code appearance_locked when the instance appearance is locked and the request sets a theme or scale. The layout can always be set. A theme naming a palette that does not exist is refused with 422. motion is stored as given, also while the instance does not let users change animations; the browser then ignores it. Omitted, the stored motion is kept.
          */
         put: operations["putMySettings"];
         post?: never;
@@ -1462,8 +1462,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The instance appearance with its default theme, scale, accent, palettes and the lock.
-         * @description Any signed-in user reads it. The effective value for a user is the instance value when locked is true, otherwise the user's own theme and scale from /me/settings, then the instance default. The browser caches the last value.
+         * The instance appearance with its default theme, scale, accent, palettes, the lock and the animation switches.
+         * @description Any signed-in user reads it. The effective value for a user is the instance value when locked is true, otherwise the user's own theme and scale from /me/settings, then the instance default. The browser caches the last value. From 0.9.0 the hub always returns motion; a document stored before it reads as every switch on.
          */
         get: operations["getAppearance"];
         /**
@@ -1738,6 +1738,8 @@ export interface components {
                 group_id: components["schemas"]["Identifier"] | null;
                 columns: number | null;
             };
+            /** @description The user's animation overrides. Null, or a null field, follows the instance (Appearance.motion). Omitted in a write, the stored value is kept. */
+            motion?: components["schemas"]["MotionOverride"] | null;
         };
         ChannelStatus: {
             last_delivery_utc: components["schemas"]["UtcTimestamp"] | null;
@@ -2438,6 +2440,40 @@ export interface components {
             tokens: components["schemas"]["PaletteTokens"];
             contrast: components["schemas"]["ContrastReport"];
         };
+        /** @description Animation categories. brand is the logo eye, recording the REC indicator (it stays visible, static, when off), interface the panel and camera-slot transitions. */
+        MotionCategories: {
+            brand: boolean;
+            recording: boolean;
+            interface: boolean;
+        };
+        /** @description The actions of the logo eye. */
+        BrandMotion: {
+            glance: boolean;
+            blink: boolean;
+            pupil: boolean;
+        };
+        /** @description Instance animation switches. A switch the admin turns off is off for everyone. users_may_change lets each user turn the remaining ones off or on for themselves. All default to true. Animations run in the browser; the hub only stores the switches. */
+        Motion: {
+            /** @description Master switch for every category. */
+            enabled: boolean;
+            categories: components["schemas"]["MotionCategories"];
+            brand: components["schemas"]["BrandMotion"];
+            users_may_change: boolean;
+        };
+        /** @description A user's animation switches. Null follows the instance. */
+        MotionOverride: {
+            enabled: boolean | null;
+            categories: {
+                brand: boolean | null;
+                recording: boolean | null;
+                interface: boolean | null;
+            };
+            brand: {
+                glance: boolean | null;
+                blink: boolean | null;
+                pupil: boolean | null;
+            };
+        };
         Appearance: {
             default_theme: components["schemas"]["ThemeRef"];
             default_scale: components["schemas"]["Scale"];
@@ -2447,8 +2483,9 @@ export interface components {
             } | null;
             locked: boolean;
             palettes: components["schemas"]["Palette"][];
+            motion?: components["schemas"]["Motion"];
         };
-        /** @description The same document without the contrast metadata, which the hub computes. */
+        /** @description The same document without the contrast metadata, which the hub computes. An omitted motion keeps the stored one. */
         AppearanceWrite: {
             default_theme: components["schemas"]["ThemeRef"];
             default_scale: components["schemas"]["Scale"];
@@ -2462,6 +2499,7 @@ export interface components {
                 base: components["schemas"]["BuiltInTheme"];
                 tokens: components["schemas"]["PaletteTokens"];
             }[];
+            motion?: components["schemas"]["Motion"];
         };
         About: {
             /** @constant */

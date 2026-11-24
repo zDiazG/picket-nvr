@@ -14,6 +14,7 @@ import { useResource } from '../lib/resource.ts';
 import { useSidebar, type SidebarMode } from '../lib/sidebar.ts';
 import { currentTheme, setTheme, type Theme } from '../lib/theme.ts';
 import { NotFoundPage } from './NotFoundPage.tsx';
+import { AnimationSettings } from './AnimationSettings.tsx';
 
 export function SettingsPage() {
   const roles = useRoles();
@@ -253,6 +254,7 @@ function AppearanceSettings() {
           )}
         </ResourceView>
       </Card>
+      <AnimationSettings />
     </div>
   );
 }

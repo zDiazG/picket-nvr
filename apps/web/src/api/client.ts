@@ -1,4 +1,4 @@
-import type { About, ApiError, Appearance, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LiveSession, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserPage, UserPatch, UserStatus } from './types.ts';
+import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LiveSession, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
 
 export const API_BASE = '/api/v1';
 export const CSRF_HEADER = 'X-CSRF-Token';
@@ -289,6 +289,9 @@ export const getServiceHealth = (signal?: AbortSignal) => request<ServiceHealth>
 export const getHealthOverview = (signal?: AbortSignal) => request<HealthOverview>('/health/overview', { signal });
 export const getAbout = (signal?: AbortSignal) => request<About>('/about', { signal });
 export const getAppearance = (signal?: AbortSignal) => request<Appearance>('/settings/appearance', { signal });
+export const putAppearance = (body: AppearanceWrite) => request<Appearance>('/settings/appearance', { method: 'PUT', body });
+export const getMySettings = (signal?: AbortSignal) => request<UserSettings>('/me/settings', { signal });
+export const putMySettings = (body: UserSettings) => request<UserSettings>('/me/settings', { method: 'PUT', body });
 export const getMyNotifications = (signal?: AbortSignal) =>
   request<UserNotifySettings>('/me/notifications', { signal });
 
