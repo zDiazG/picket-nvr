@@ -114,8 +114,8 @@ moves forward with the present. The hatched part on the right is the future. It 
 Small squares above the bar mark clips and events. Hover a square to see its time range and what
 it is. A square with a number groups several items.
 
-Times use the time zone of your browser. Requests to the hub use UTC. The web interface has no
-time zone setting yet.
+Times use the instance time zone. An admin sets it in **Settings**, **General**, **Instance time**.
+The default is UTC. Requests to the hub use UTC.
 
 ### Playback controls
 
@@ -146,8 +146,8 @@ find later in **Recent clips** and on the **Media** page.
 You need the live grant for the camera to start a recording.
 
 1. Open the camera page.
-2. Choose a length in the menu next to **Record**. The choices are 5min, 15min, 30min (the
-   default), 1h, 1h 30min, 3h and **Custom**.
+2. Choose a length in the menu next to **Record**. The choices are 5min, 15min, 30min, 1h, 1h 30min, 3h and **Custom**. The menu starts on the
+   instance default that an admin sets in **Settings**, **General**, **Instance time** (30min by default).
 3. For **Custom**, type a whole number and choose **seconds** or **minutes**. The length must be
    between 5 seconds and 8 hours.
 4. Select **Record**. The button changes to **Recording** and a countdown shows the time left.
@@ -234,7 +234,9 @@ Only one user can control a camera at a time. If another user controls it, the p
 with the number of seconds to wait.
 
 Presets: the **Presets** list shows the presets of the camera. Select a preset name to move the
-camera to that position. Saving or changing presets in the web interface is **not available yet**.
+camera to that position. To save the current position, type a name in the **Save current position** field and select
+**Save current position**. To remove a preset, select its delete control (its title is
+**Delete preset**). Changing the position of an existing preset is **not available yet**.
 
 Viewers cannot receive the PTZ permission in the web interface yet. The **Users** page offers only
 the **Live** and **Recordings** grants. Grant management for PTZ is **not available yet**.
@@ -443,12 +445,15 @@ out. Nothing is saved on the hub.
 
 ### Language
 
-Choosing the interface language is **not available yet**. The interface is in English.
+Choose **English** or **Português (Brasil)** under **Language** in **Settings**, **Appearance**.
+The choice is kept in this browser. These screens are still in English: add camera, import
+configuration, the password change form, events, exports, media, system, animation settings and
+the not-found page.
 
 ### Time zone
 
-The interface uses the time zone of your browser. Choosing a time zone in the interface is **not
-available yet**.
+An admin chooses the instance time zone in **Settings**, **General**, **Instance time**. Everyone
+sees times in that zone. The default is UTC. The same card sets the default recording length.
 
 ### Account
 
