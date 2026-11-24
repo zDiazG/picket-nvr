@@ -1,0 +1,100 @@
+import { useSyncExternalStore } from 'react';
+import { en } from './en.ts';
+import { ptBR } from './pt-BR.ts';
+
+/** Locales the web app ships. English is the default and the fallback for any missing key. */
+export type Locale = 'en' | 'pt-BR';
+
+export const LOCALES: readonly { value: Locale; label: string }[] = [
+  { value: 'en', label: 'English' },
+  { value: 'pt-BR', label: 'Português (Brasil)' },
+];
+
+/** Keys come from the English catalog, so a typo in a key fails the type check. */
+export type MessageKey = keyof typeof en;
+export type Catalog = Partial<Record<MessageKey, string>>;
+export type Catalogs = Record<Locale, Catalog>;
+export type Vars = Record<string, string | number>;
+
+export const LOCALE_STORAGE_KEY = 'picket.locale';
+
+const CATALOGS: Catalogs = { en, 'pt-BR': ptBR };
+
+/** Browser language starting with "pt" means Brazilian Portuguese; anything else means English. */
+export function detectLocale(language: string | null | undefined): Locale {
+  return language?.toLowerCase().startsWith('pt') ? 'pt-BR' : 'en';
+}
+
+function storedLocale(): Locale | null {
+  try {
+    const v = localStorage.getItem(LOCALE_STORAGE_KEY);
+    return v === 'en' || v === 'pt-BR' ? v : null;
+  } catch {
+    // Storage can be blocked (private mode); the browser language still applies.
+    return null;
+  }
+}
+
+/** The locale this page starts with: the user's stored choice, else the browser language. */
+export function initialLocale(): Locale {
+  return storedLocale() ?? detectLocale(typeof navigator === 'undefined' ? null : navigator.language);
+}
+
+let current: Locale = initialLocale();
+const listeners = new Set<() => void>();
+
+export function getLocale(): Locale {
+  return current;
+}
+
+/** Changes the language for the open page and remembers the choice in this browser. */
+export function setLocale(locale: Locale): void {
+  current = locale;
+  try {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // Kept for this page only.
+  }
+  listeners.forEach((l) => l());
+}
+
+/** Replaces each {name} in the text with the matching value. Unknown names stay as they are. */
+export function interpolate(text: string, vars?: Vars): string {
+  if (!vars) return text;
+  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
+}
+
+/**
+ * Looks a key up in the locale, then in English. A key missing everywhere shows the key itself,
+ * so a gap is visible rather than blank.
+ */
+export function translate(
+  key: MessageKey,
+  vars?: Vars,
+  locale: Locale = current,
+  catalogs: Catalogs = CATALOGS,
+): string {
+  const text = catalogs[locale][key] ?? catalogs.en[key] ?? key;
+  return interpolate(text, vars);
+}
+
+/** Translates a key in the current locale. Components that render text should use `useT`. */
+export function t(key: MessageKey, vars?: Vars): string {
+  return translate(key, vars);
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The current locale; the component re-renders when it changes. */
+export function useLocale(): Locale {
+  return useSyncExternalStore(subscribe, getLocale, () => 'en');
+}
+
+/** `t` for render code. Calling it subscribes the component to locale changes. */
+export function useT(): typeof t {
+  useLocale();
+  return t;
+}
