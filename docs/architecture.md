@@ -21,8 +21,11 @@ browser ──HTTPS──> proxy ──HTTP──> hub ──mutual TLS──> s
   `/api/v1`.
 - **Contracts** (`contracts/`). The OpenAPI documents and JSON Schemas that the components
   implement. A change to an interface starts here.
-- **Vision node.** Planned. The contracts define its configuration, clip metadata and
-  routes; its code is not in this repository.
+- **Vision node** (`services/vision/`). Reads each camera's main stream through a loopback
+  restreamer, cuts it into segments and uploads them to the storage node over mutual TLS,
+  with a bounded spool and a local recording fallback. Motion detection, object detection,
+  snapshots and PTZ are planned; the contracts already describe its configuration, clip
+  metadata and routes.
 
 Each component installs and runs on its own. They share a repository, not a process.
 

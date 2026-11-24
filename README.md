@@ -12,6 +12,7 @@ video, accounts and camera administration to a browser.
 | Hub | `apps/hub/` | Accounts, sessions, the browser API under `/api/v1`, camera administration, and the gateway for live and recorded media. Python. |
 | Web | `apps/web/` | The browser interface. The hub serves its build. TypeScript, React. |
 | Contracts | `contracts/` | JSON Schemas and OpenAPI documents for every interface between components. |
+| Vision | `services/vision/` | Reads each camera once through a loopback restreamer and uploads segments to the storage node, with a spool and a local fallback. Python, FFmpeg, go2rtc. Detection is planned. |
 | Deploy tool | `deploy/` | Installs, upgrades, backs up and rolls back a storage node from a host descriptor, through a restricted root helper. |
 
 ## What is built and what is planned
@@ -29,8 +30,8 @@ Built:
 
 Planned, not built:
 
-- The vision node: motion detection and object detection. The contracts describe its
-  interfaces; its code is not in this repository.
+- Motion detection and object detection in the vision node. The node records and uploads
+  today; the contracts describe the detection interfaces.
 - Notifications to users.
 - TOTP, exports, events from nodes, and node enrolment through the hub API. The hub answers
   `501` for these routes.
@@ -55,6 +56,7 @@ assignment are not supported yet.
 apps/hub/           Hub service
 apps/web/           Web interface
 services/storage/   Storage service
+services/vision/    Vision node
 contracts/          Interface definitions, fixtures and their checker
 deploy/             Deploy tool, root helper, example descriptor
 manifest/           Component versions of a release and pinned third-party binaries
@@ -76,7 +78,7 @@ Required tools: Python 3.11 or newer, Node.js 22 or newer with npm, FFmpeg with 
 and openssl.
 
 `tools/check` at the repository root runs the check of each listed component: `contracts`,
-`apps/hub`, `apps/web`, `services/storage` and `tests/integration`. Each component provides its
+`apps/hub`, `apps/web`, `services/storage`, `services/vision` and `tests/integration`. Each component provides its
 check as the executable `ci/check` in its directory. A listed component without that file fails
 the run, and a listed directory that does not exist is skipped. `tests/integration` runs the
 storage node and the hub together with a synthetic camera; see its
@@ -99,7 +101,7 @@ deploy/ci/check
 | Hub | First usable build. Part of the contract answers `501`. Talks to one storage node. |
 | Web | Built and served by the hub. Some pages are checked only against a mock hub. |
 | Deploy tool | Storage role only. |
-| Vision | Not in this repository. |
+| Vision | Capture, upload, spool and local fallback are implemented and tested. Detection is not built. Not part of the hub and storage integration test. |
 
 ## License
 
