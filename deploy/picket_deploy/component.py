@@ -1,10 +1,10 @@
 """What the deploy tool knows about the storage component's own commands, layout and health.
 
-The component supplies, inside its release tree:
+The component supplies, inside its release tree (the package is picket_<role>):
   picket_storage/LAYOUT   one integer, the data layout version the release reads and writes
   picket_storage/migrate  optional module: `python3 -m picket_storage.migrate --config F --state-dir D`,
                              forward only and idempotent (ADR-0012)
-  picket_storage/backup   `create`, `verify` and `restore` (storage M1.8)
+  picket_storage/backup   `create`, `verify` and `restore` (storage M1.8); storage only
 The state directory holds FORMAT (layout version) and the media root its marker; both are
 written by the component or by `apply`.
 """
@@ -18,8 +18,15 @@ from .descriptor import Descriptor
 from .host import Host, HostAccessError
 from .runner import Step
 
-PACKAGE = "picket_storage"
 HEALTH_FRESH_SECONDS = 2
+# Roles whose service writes status.json into its state directory. Hub writes none, so its health
+# is the unit staying active across two polls.
+STATUS_ROLES = ("storage", "vision")
+
+
+def package(role: str) -> str:
+    """The importable package of a role's release: picket_storage, picket_vision, picket_hub."""
+    return f"picket_{role}"
 
 
 def _version(text: str | None) -> int | None:
@@ -39,9 +46,9 @@ def _version(text: str | None) -> int | None:
     return None
 
 
-def release_layout(host: Host, release_root: str) -> int | None:
-    """release_root is the directory that contains the picket_storage package."""
-    return _version(host.read_text(f"{release_root}/{PACKAGE}/LAYOUT"))
+def release_layout(host: Host, release_root: str, role: str = "storage") -> int | None:
+    """release_root is the directory that contains the role's package."""
+    return _version(host.read_text(f"{release_root}/{package(role)}/LAYOUT"))
 
 
 def state_file(host: Host, path: str, reader=None) -> tuple[float | None, str | None]:
@@ -62,6 +69,8 @@ def state_layout(host: Host, desc: Descriptor, reader=None) -> int | None:
 
 
 def media_layout(host: Host, desc: Descriptor) -> int | None:
+    if desc.role != "storage":
+        return None
     text = host.read_text(desc.marker_path)
     if text is None:
         return None
@@ -72,8 +81,9 @@ def media_layout(host: Host, desc: Descriptor) -> int | None:
     return value if isinstance(value, int) else None
 
 
-def has_migrate(host: Host, release_root: str) -> bool:
-    return host.exists(f"{release_root}/{PACKAGE}/migrate.py") or host.is_dir(f"{release_root}/{PACKAGE}/migrate")
+def has_migrate(host: Host, release_root: str, role: str = "storage") -> bool:
+    base = f"{release_root}/{package(role)}"
+    return host.exists(f"{base}/migrate.py") or host.is_dir(f"{base}/migrate")
 
 
 def version_of(path: str | None) -> str | None:
@@ -115,11 +125,25 @@ def backup_dir_steps(desc: Descriptor, host: Host) -> list[Step]:
 
 def health(host: Host, desc: Descriptor, started_after: float, timeout: float = 30, interval: float = 2,
            now=None, reader=None) -> tuple[bool, str]:
-    """Healthy means: the unit is active and status.json is valid JSON written after the start."""
+    """Healthy means: the unit is active and status.json is valid JSON written after the start.
+    For a role without status.json, healthy means the unit is active on two polls one interval apart."""
     import time
     clock = now or time.time
     deadline = clock() + timeout
     detail = "unit is not active"
+    if desc.role not in STATUS_ROLES:
+        seen = 0
+        while True:
+            if host.unit_state(desc.unit_name)["active"] == "active":
+                seen += 1
+                if seen == 2:
+                    return True, "unit active on two checks"
+                host.sleep(interval)
+                continue
+            seen = 0
+            if clock() >= deadline:
+                return False, "unit is not active"
+            host.sleep(interval)
     while True:
         if host.unit_state(desc.unit_name)["active"] == "active":
             unreadable = False

@@ -36,7 +36,6 @@ Planned, not built:
 - TOTP, events and review items, exports, groups, notification settings, node settings, logs
   and metrics, the setup checklist, and node enrolment through the hub API. The hub answers
   `501` for these routes.
-- A hub role in the deploy tool. The hub is installed by hand.
 
 ## Deployment modes
 
@@ -101,7 +100,7 @@ deploy/ci/check
 | Storage | Implemented and tested. Runs on a real host with one physical camera. |
 | Hub | First usable build. Part of the contract answers `501`. Talks to one storage node. |
 | Web | Built and served by the hub. Some pages are checked only against a mock hub. |
-| Deploy tool | Storage role only. |
+| Deploy tool | Storage, vision and hub roles. Vision and hub are tested on a fake host only. Their upgrade and rollback refuse until they have a backup command. |
 | Vision | Capture, upload, spool and local fallback are implemented and tested. Detection is not built. Not part of the hub and storage integration test. |
 
 ## License

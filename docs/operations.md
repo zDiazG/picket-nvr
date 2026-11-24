@@ -1,14 +1,15 @@
 # Operations
 
-This page covers a storage node installed with the deploy tool, a hub installed by hand,
-and upgrades and rollback of the storage node. Configuration keys are described in each
+This page covers installing the storage, vision and hub roles with the deploy tool, and
+upgrades and rollback of the storage node. Configuration keys are described in each
 component's README.
 
 ## Installing a storage node
 
 The deploy tool is `deploy/picket-deploy`. It reads a host descriptor, by default
 `/etc/picket/host.toml`. `deploy/examples/storage-host.toml` is an example. Keep the real
-descriptor outside the repository. The only role the tool supports is `storage`.
+descriptor outside the repository. `roles` lists the roles a host runs (`storage`, `vision`,
+`hub`). Each run converges one role; pass `--role` when the descriptor lists more than one.
 
 Validated hosts: Debian 12 and 13, Ubuntu 24.04 and Arch, with systemd 252 or newer and
 Python 3.11 or newer. Preflight warns on other distributions. The pinned go2rtc binary
@@ -38,18 +39,36 @@ The usual order, run as the deploying user:
 Every privileged step goes through `deploy/picket-root-helper`. See
 [security.md](security.md#the-root-helper).
 
-## Installing a hub
+## Vision role
 
-The deploy tool has no hub role. The steps are in [apps/hub/README.md](../apps/hub/README.md):
-create a virtual environment from `requirements.lock`, write `hub.toml` from
-`apps/hub/examples/hub.toml`, and run `python -m picket_hub --config hub.toml`.
+- **Install.** `picket-deploy --role vision apply --start` after `plan`, with a `[vision]` table:
+  listen address and port, `node_id`, and the storage peer's `storage_url` and
+  `storage_instance_id`. The skeleton `/etc/picket/vision.toml` is written only when missing.
+  The TLS key is the credential `vision-tls-key`, which the operator provides.
+- **Upgrade.** `picket-deploy --role vision upgrade` refuses once `/var/lib/picket/vision` exists,
+  because the role has no backup command yet. While that directory is absent, it switches the
+  release.
+- **Rollback.** `picket-deploy --role vision rollback` refuses because no pre-upgrade backup is
+  recorded for the role.
 
-The hub needs:
+## Hub role
+
+- **Install.** `picket-deploy --role hub apply --start` after `plan`, with a `[hub]` table: listen
+  address and port, `public_origin`, and the storage peer's `storage_url` and `storage_node_id`,
+  and `credentials = ["hub-identity-hmac"]`. The skeleton `/etc/picket/hub.toml` is written
+  only when missing. The tool does not create a virtual environment or install the packages in
+  `apps/hub/requirements.lock`. The unit runs `/usr/bin/python3`, which must already import them.
+- **Upgrade.** `picket-deploy --role hub upgrade` refuses once `/var/lib/picket/hub` exists, because
+  the role has no backup command yet. While that directory is absent, it switches the release.
+- **Rollback.** `picket-deploy --role hub rollback` refuses because no pre-upgrade backup is
+  recorded for the role.
+
+Before the first apply, the hub also needs these, as described in
+[apps/hub/README.md](../apps/hub/README.md):
 
 - a certificate with role `hub` from the same CA (`picket-deploy pki request --role hub`);
-- the storage node's `base_url` and `node_id`;
-- the systemd credential `hub-identity-hmac`, with the same key as the storage node's
-  credential of that name, for the emergency identity sync;
+- the credential `hub-identity-hmac` under `/etc/picket/credentials/`, listed in the `[hub]`
+  table, with the same key as the storage node's credential of that name;
 - a TLS-terminating proxy in front of its plain HTTP listener, and `public_origin` set to the
   exact origin the browser uses;
 - the web build (`npm run build` in `apps/web/`) at the path `web_dist` names.
@@ -123,6 +142,7 @@ directory.
 
 ## Backup and restore
 
+Storage only. `picket-deploy backup` and `restore` refuse for the vision and hub roles.
 `picket-deploy backup` runs the storage component's backup through the root helper. It
 refuses while the unit runs unless `--online` is given. `picket-deploy restore --archive
 PATH [--replace]` restores an archive that lies inside `/var/lib/picket`. The archive holds

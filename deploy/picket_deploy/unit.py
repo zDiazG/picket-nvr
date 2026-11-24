@@ -15,6 +15,12 @@ def dependency_check(restreamer_path: str) -> str:
 
 
 def render_unit(desc: Descriptor) -> str:
+    if desc.role == "storage":
+        return _storage_unit(desc)
+    return _service_unit(desc)
+
+
+def _storage_unit(desc: Descriptor) -> str:
     restreamer = restreamer_module.install_path(desc.opt_dir)
     state_rel = desc.state_dir.removeprefix("/var/lib/")
     credentials = "".join(f"LoadCredential={name}:{desc.credentials_dir}/{name}\n" for name in desc.all_credentials)
@@ -35,6 +41,62 @@ StateDirectory={state_rel}
 StateDirectoryMode=0750
 CacheDirectory=picket/storage
 ReadWritePaths={desc.media_root}
+{credentials}NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0027
+MemoryMax={desc.memory_max}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+DESCRIPTIONS = {"vision": "Picket vision node", "hub": "Picket hub"}
+
+
+def _service_unit(desc: Descriptor) -> str:
+    """Vision and hub units follow the storage unit's hardening. They have no media root.
+
+    Vision needs the restreamer and runs the same dependency check as storage. Hub runs its own
+    Python package, so it has no restreamer and no ExecCondition. Neither sets WorkingDirectory:
+    the root helper's unit allowlist does not include it, so the release is reached through
+    PYTHONPATH and the current link."""
+    state_rel = desc.state_dir.removeprefix("/var/lib/")
+    credentials = "".join(f"LoadCredential={name}:{desc.credentials_dir}/{name}\n" for name in desc.all_credentials)
+    if desc.role == "vision":
+        restreamer = restreamer_module.install_path(desc.opt_dir)
+        condition = f'ExecCondition=/usr/bin/python3 -c "{dependency_check(restreamer)}"\n'
+        command = (f"/usr/bin/python3 -m picket_vision.service --config {desc.config_path} "
+                   f"--state-dir {desc.state_dir} --restreamer-binary {restreamer}")
+    else:
+        condition = ""
+        command = f"/usr/bin/python3 -m picket_hub --config {desc.config_path}"
+    return f"""[Unit]
+Description={DESCRIPTIONS[desc.role]}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={desc.service_user}
+Group={desc.service_user}
+{condition}ExecStart={command}
+Environment=PYTHONPATH={desc.current_link} PYTHONDONTWRITEBYTECODE=1
+StateDirectory={state_rel}
+StateDirectoryMode=0750
+CacheDirectory=picket/{desc.role}
 {credentials}NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -100,4 +162,65 @@ def render_config(desc: Descriptor, instance_id: str) -> str:
         lines += ["", "[[camera]]", f"id = {q(cam.id)}", f"name = {q(cam.name)}", f"vendor = {q(cam.vendor)}",
                   f"onvif = {q(f'{cam.address}:{cam.onvif_port}')}", f"profile = {q(cam.profile)}",
                   f"credential = {q(cam.credential)}"]
+    return "\n".join(lines) + "\n"
+
+
+def render_role_config(desc: Descriptor, instance_id: str) -> str:
+    """The first-apply skeleton for a role's configuration file. Like storage's, the operator owns it afterwards."""
+    if desc.role == "vision":
+        return _vision_config(desc, instance_id)
+    if desc.role == "hub":
+        return _hub_config(desc)
+    return render_config(desc, instance_id)
+
+
+def _vision_config(desc: Descriptor, instance_id: str) -> str:
+    q = json.dumps
+    s = desc.settings
+    lines = [
+        "# Written by picket-deploy on first apply. The operator owns this file;",
+        "# apply never overwrites it. Limits and paths are starting points.",
+        "schema = 1",
+        f"instance_id = {q(instance_id)}",
+        f"node_id = {q(s['node_id'])}",
+        "",
+        "[listen]",
+        f"address = {q(desc.listen_address)}",
+        f"port = {desc.port}",
+        f"tls_certificate = {q(desc.etc_dir + '/tls/vision.crt')}",
+        'tls_key_credential = "vision-tls-key"',
+        f"client_ca = {q(desc.etc_dir + '/pki/ca.crt')}",
+        "",
+        "[storage]",
+        f"url = {q(s['storage_url'])}",
+        f"instance_id = {q(s['storage_instance_id'])}",
+        "",
+        "[spool]",
+        f"path = {q(desc.state_dir + '/spool')}",
+        f"max_bytes = {s['spool_max_bytes']}",
+        f"max_age_seconds = {s['spool_max_age_seconds']}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _hub_config(desc: Descriptor) -> str:
+    q = json.dumps
+    s = desc.settings
+    lines = [
+        "# Written by picket-deploy on first apply. The operator owns this file;",
+        "# apply never overwrites it. Paths are starting points.",
+        f"public_origin = {q(s['public_origin'])}",
+        f"data_dir = {q(desc.state_dir)}",
+        "",
+        "[listen]",
+        f"host = {q(desc.listen_address)}",
+        f"port = {desc.port}",
+        "",
+        "[storage]",
+        f"base_url = {q(s['storage_url'])}",
+        f"node_id = {q(s['storage_node_id'])}",
+        f"client_cert = {q(desc.etc_dir + '/tls/hub-client.crt')}",
+        f"client_key = {q(desc.etc_dir + '/tls/hub-client.key')}",
+        f"ca = {q(desc.etc_dir + '/pki/ca.crt')}",
+    ]
     return "\n".join(lines) + "\n"

@@ -1,0 +1,149 @@
+"""Rendered systemd units for the vision and hub roles, and the root helper's acceptance of them."""
+
+from __future__ import annotations
+
+import dataclasses
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+import deploy_fakes as fakes
+from picket_deploy import unit
+from picket_deploy.descriptor import parse
+
+VISION = """
+schema = 1
+roles = ["vision"]
+
+[vision]
+credentials = ["camera-cred"]
+release_source = "/work/picket-vision"
+release_version = "0.1.0"
+listen_address = "192.0.2.30"
+port = 8795
+node_id = "vision-01"
+storage_url = "https://192.0.2.20:8790"
+storage_instance_id = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
+"""
+
+HUB = """
+schema = 1
+roles = ["hub"]
+
+[hub]
+release_source = "/work/picket-hub"
+release_version = "0.1.0"
+listen_address = "192.0.2.40"
+port = 8443
+public_origin = "https://hub.example.net"
+storage_url = "https://192.0.2.20:8790"
+storage_node_id = "storage-01"
+"""
+
+SECRET = "SUPER-SECRET-VALUE-7f3a"
+
+
+def render(text: str) -> str:
+    return unit.render_unit(parse(tomllib.loads(text)))
+
+
+def directive_lines(text: str, key: str) -> list[str]:
+    return [line for line in text.splitlines() if line.startswith(key + "=")]
+
+
+class VisionUnitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = render(VISION)
+
+    def test_exec_start_runs_the_vision_service_with_its_paths(self) -> None:
+        self.assertIn("ExecStart=/usr/bin/python3 -m picket_vision.service --config /etc/picket/vision.toml "
+                      "--state-dir /var/lib/picket/vision --restreamer-binary /opt/picket/bin/restreamer",
+                      self.text.splitlines())
+
+    def test_runs_as_its_own_account_and_reaches_the_release_by_pythonpath(self) -> None:
+        self.assertIn("User=picket-vision", self.text.splitlines())
+        self.assertIn("Group=picket-vision", self.text.splitlines())
+        self.assertIn("Environment=PYTHONPATH=/opt/picket/vision/current PYTHONDONTWRITEBYTECODE=1",
+                      self.text.splitlines())
+        self.assertNotIn("WorkingDirectory=", self.text)
+
+    def test_state_and_cache_directories_follow_the_role(self) -> None:
+        self.assertIn("StateDirectory=picket/vision", self.text.splitlines())
+        self.assertIn("StateDirectoryMode=0750", self.text.splitlines())
+        self.assertIn("CacheDirectory=picket/vision", self.text.splitlines())
+
+    def test_credentials_are_loaded_by_path_for_tls_and_listed_names(self) -> None:
+        self.assertEqual(directive_lines(self.text, "LoadCredential"), [
+            "LoadCredential=vision-tls-key:/etc/picket/credentials/vision-tls-key",
+            "LoadCredential=camera-cred:/etc/picket/credentials/camera-cred",
+        ])
+
+    def test_precheck_and_hardening_match_the_storage_unit(self) -> None:
+        self.assertIn("ExecCondition=/usr/bin/python3 -c \"", self.text)
+        for line in ("NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes",
+                     "UMask=0027", "MemoryMax=1G", "Restart=on-failure", "WantedBy=multi-user.target"):
+            self.assertIn(line, self.text.splitlines())
+        self.assertNotIn("RequiresMountsFor=", self.text)
+
+    def test_unit_names_no_secret_value(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "credentials").mkdir()
+            Path(tmp, "credentials", "vision-tls-key").write_text(SECRET + "\n")
+            desc = dataclasses.replace(parse(tomllib.loads(VISION)), etc_dir=tmp)
+            text = unit.render_unit(desc)
+        self.assertNotIn(SECRET, text)
+        self.assertIn(f"LoadCredential=vision-tls-key:{tmp}/credentials/vision-tls-key", text.splitlines())
+
+
+class HubUnitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = render(HUB)
+
+    def test_exec_start_runs_the_hub_with_its_config(self) -> None:
+        self.assertIn("ExecStart=/usr/bin/python3 -m picket_hub --config /etc/picket/hub.toml",
+                      self.text.splitlines())
+
+    def test_runs_as_its_own_account_with_its_state_directory(self) -> None:
+        self.assertIn("User=picket-hub", self.text.splitlines())
+        self.assertIn("StateDirectory=picket/hub", self.text.splitlines())
+        self.assertIn("PYTHONPATH=/opt/picket/hub/current", self.text)
+        self.assertNotIn("WorkingDirectory=", self.text)
+
+    def test_listed_credential_is_loaded_by_path(self) -> None:
+        text = render(HUB.replace("[hub]\n", '[hub]\ncredentials = ["hub-identity-hmac"]\n'))
+        self.assertEqual(directive_lines(text, "LoadCredential"),
+                         ["LoadCredential=hub-identity-hmac:/etc/picket/credentials/hub-identity-hmac"])
+
+    def test_no_restreamer_precheck_and_no_credentials_without_a_listed_name(self) -> None:
+        self.assertNotIn("ExecCondition=", self.text)
+        self.assertEqual(directive_lines(self.text, "LoadCredential"), [])
+
+
+class StorageUnitTests(unittest.TestCase):
+    def test_storage_unit_keeps_its_own_shape(self) -> None:
+        text = unit.render_unit(fakes.make_descriptor())
+        self.assertIn("Description=Picket storage node", text)
+        self.assertIn("RequiresMountsFor=/srv/picket-media", text)
+        self.assertNotIn("WorkingDirectory=", text)
+
+
+class HelperAcceptsUnitsTests(unittest.TestCase):
+    """The root helper validates every unit it writes. Vision and hub units must pass that check."""
+
+    def setUp(self) -> None:
+        self.sandbox = fakes.Sandbox()
+        self.addCleanup(self.sandbox.close)
+
+    def test_vision_and_hub_units_pass_the_allowlist(self) -> None:
+        self.sandbox.helper.validate_unit(render(VISION))
+        self.sandbox.helper.validate_unit(render(HUB))
+
+    def test_helper_refuses_working_directory(self) -> None:
+        text = render(HUB).replace("[Service]\n", "[Service]\nWorkingDirectory=/opt/picket/hub/current\n")
+        with self.assertRaises(self.sandbox.helper_module.Refused):
+            self.sandbox.helper.validate_unit(text)
+
+
+if __name__ == "__main__":
+    unittest.main()

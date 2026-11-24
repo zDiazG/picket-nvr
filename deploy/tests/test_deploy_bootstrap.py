@@ -8,13 +8,19 @@ import hashlib
 import io
 import os
 import re
+import json
 import subprocess
+import sys
+import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
 import deploy_fakes as fakes
-from picket_deploy import bootstrap, cli, extra_sources, packages
+from picket_deploy import apply as apply_module
+from picket_deploy import bootstrap, cli, component, extra_sources, packages, plan, upgrade
 from picket_deploy.apply import EXIT_FAILED, EXIT_OK, EXIT_REFUSED
+from picket_deploy.descriptor import parse
 from picket_deploy.runner import HelperRunner, RunnerError
 
 DUMMY_BYTES = b"not a real package"
@@ -335,6 +341,188 @@ class ResumeTests(Base):
         self.sb.state.mkdir(parents=True)
         bootstrap.save_plan(self.sb.state, ["old step"], ["old step"])
         self.assertEqual(bootstrap.load_plan(self.sb.state, ["new step"]), set())
+
+
+REPO = fakes.ROOT.parent
+ROLE_TEXT = {"vision": fakes.VISION_TEXT, "hub": fakes.HUB_TEXT}
+
+
+class RoleMixin:
+    """Install, upgrade and rollback of one non-storage role on the fake host. Nothing touches a real system.
+
+    Mixed into a TestCase per role, so the shared tests run once for each role."""
+
+    role = "vision"
+
+    def setUp(self) -> None:
+        self.sb = fakes.Sandbox()
+        self.addCleanup(self.sb.close)
+        self.host = self.sb.host
+        self.desc = parse(tomllib.loads(ROLE_TEXT[self.role]))
+        self.sb.desc = self.desc
+        self.host.commands = {"python3", "ffmpeg", "ffprobe", "openssl"}
+        self.host.sleep = lambda seconds: None  # health polls do not wait in tests
+        source = self.sb.root / self.desc.release_source.lstrip("/") / "src" / f"picket_{self.role}"
+        source.mkdir(parents=True)
+        (source / "__init__.py").write_text(f"ROLE = {self.role!r}\n")
+        self.log: list[str] = []
+
+    def apply(self, **kwargs) -> int:
+        return apply_module.run(self.desc, self.host, self.sb.runner(), self.sb.state, out=self.log.append, **kwargs)
+
+    def config(self) -> Path:
+        return self.host.real(self.desc.config_path)
+
+    def installed_previous(self, prev: str = "0.0.9", *, state: bool, active: bool) -> None:
+        """A previous release is the current one. Optionally with state written, and the unit active."""
+        root = self.host.root
+        old = root / self.desc.install_root.lstrip("/") / prev
+        (old / f"picket_{self.role}").mkdir(parents=True)
+        (old / f"picket_{self.role}" / "__init__.py").write_text("OLD = 1\n")
+        (old / ".tree-sha256").write_text("old\n")
+        (root / self.desc.current_link.lstrip("/")).symlink_to(f"{self.desc.install_root}/{prev}")
+        (root / "etc/systemd/system").mkdir(parents=True, exist_ok=True)
+        (root / "etc/systemd/system" / self.desc.unit_name).write_text("[Service]\n")
+        (root / self.desc.etc_dir.lstrip("/")).mkdir(parents=True, exist_ok=True)
+        self.config().write_text("schema = 1\n")
+        if state:
+            self.host.real(self.desc.state_dir).mkdir(parents=True)
+            (self.host.real(self.desc.state_dir) / "data.txt").write_text("data-v1")
+        self.host.units[self.desc.unit_name] = {"active": "active" if active else "inactive", "enabled": "enabled"}
+
+    def new_release(self) -> None:
+        source = self.sb.root / self.desc.release_source.lstrip("/") / "src" / f"picket_{self.role}"
+        (source / "NEW.txt").write_text("new\n")
+
+    def test_fresh_apply_converges_with_role_paths(self) -> None:
+        self.assertEqual(self.apply(), EXIT_OK, self.log)
+        self.assertEqual(self.host.readlink(self.desc.current_link), self.desc.install_dir)
+        self.assertTrue(self.host.exists(f"/etc/systemd/system/{self.desc.unit_name}"))
+        self.assertTrue(self.host.exists(f"/etc/tmpfiles.d/picket-{self.role}.conf"))
+        self.assertIn(f"picket-{self.role}", self.host.users)
+        self.assertTrue(self.config().exists())
+        self.assertIsNone(self.desc.media_root)
+        self.assertEqual(self.host.units[self.desc.unit_name]["enabled"], "enabled")
+        self.assertFalse(self.host.exists("/opt/picket/storage"))
+
+    def test_second_apply_has_nothing_to_change(self) -> None:
+        self.assertEqual(self.apply(), EXIT_OK)
+        instance = plan.choose_instance_id(self.desc, self.host)
+        self.assertEqual(plan.pending(plan.build(self.desc, self.host, instance)), [])
+
+    def test_operator_configuration_is_never_overwritten(self) -> None:
+        self.assertEqual(self.apply(), EXIT_OK)
+        self.config().write_text("operator = true\n")
+        self.assertEqual(self.apply(), EXIT_OK)
+        self.assertEqual(self.config().read_text(), "operator = true\n")
+
+    def test_plan_for_the_role_names_its_own_files(self) -> None:
+        text = plan.render(self.desc, plan.build(self.desc, self.host, "00000000-0000-4000-8000-000000000009"))
+        self.assertIn(f"/etc/picket/{self.role}.toml", text)
+        self.assertIn(f"picket-{self.role}.service", text)
+        self.assertNotIn("media root", text)
+        self.assertNotIn("storage.toml", text)
+
+    def test_upgrade_with_state_is_refused_before_anything_stops(self) -> None:
+        self.installed_previous(state=True, active=True)
+        self.new_release()
+        runner = fakes.FakeComponent(self.host, self.desc)
+        code = upgrade.upgrade(self.desc, self.host, runner, self.sb.state, start=True, health_timeout=0,
+                               out=self.log.append)
+        self.assertEqual(code, EXIT_REFUSED)
+        self.assertEqual(runner.log, [])
+        self.assertEqual(self.host.units[self.desc.unit_name]["active"], "active")
+        self.assertIn("no backup command yet", " ".join(self.log))
+
+    def test_upgrade_before_first_start_switches_the_release(self) -> None:
+        self.installed_previous(state=False, active=False)
+        self.new_release()
+        runner = fakes.FakeComponent(self.host, self.desc)
+        code = upgrade.upgrade(self.desc, self.host, runner, self.sb.state, out=self.log.append,
+                               now=lambda: 1700000000.0)
+        self.assertEqual(code, EXIT_OK, self.log)
+        self.assertEqual(self.host.readlink(self.desc.current_link), self.desc.install_dir)
+        self.assertEqual(records_entry(self.sb.state, self.role)["current"], "0.1.0")
+        self.assertNotIn("backup", " ".join(runner.log))
+
+    def test_rollback_is_refused_because_no_backup_was_taken(self) -> None:
+        self.installed_previous(state=False, active=False)
+        self.new_release()
+        upgrade.upgrade(self.desc, self.host, fakes.FakeComponent(self.host, self.desc), self.sb.state,
+                        out=self.log.append)
+        code = upgrade.rollback(self.desc, self.host, fakes.FakeComponent(self.host, self.desc), self.sb.state,
+                                yes=True, out=self.log.append)
+        self.assertEqual(code, EXIT_REFUSED)
+        self.assertIn("no pre-upgrade backup is recorded", " ".join(self.log))
+        self.assertEqual(self.host.readlink(self.desc.current_link), self.desc.install_dir)
+
+    def test_backup_command_is_refused_for_the_role(self) -> None:
+        self.installed_previous(state=True, active=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            descriptor = Path(tmp) / "host.toml"
+            descriptor.write_text(ROLE_TEXT[self.role])
+            out = io.StringIO()
+            with contextlib.redirect_stderr(out):
+                code = cli.main(["-d", str(descriptor), "backup", "--state-dir", str(self.sb.state)], host=self.host)
+        self.assertEqual(code, EXIT_REFUSED)
+        self.assertIn("only the storage role has a backup command", out.getvalue())
+
+
+class VisionRoleTests(RoleMixin, unittest.TestCase):
+    role = "vision"
+
+    def test_restreamer_is_installed_and_the_plan_has_no_storage_items(self) -> None:
+        self.assertEqual(self.apply(), EXIT_OK, self.log)
+        self.assertTrue(self.host.exists("/opt/picket/bin/restreamer"))
+        self.assertFalse(self.host.exists("/srv/picket-media/.picket-media.toml"))
+
+    def test_config_skeleton_is_accepted_by_the_vision_loader(self) -> None:
+        vision_src = REPO / "services/vision/src"
+        if not (vision_src / "picket_vision").is_dir():
+            self.skipTest("vision sources not present")
+        self.assertEqual(self.apply(), EXIT_OK, self.log)
+        sys.path.insert(0, str(vision_src))
+        self.addCleanup(sys.path.remove, str(vision_src))
+        from picket_vision import config as vision_config
+        loaded = vision_config.load(self.config())
+        self.assertEqual(loaded.node_id, "vision-01")
+        self.assertEqual(loaded.listen.port, 8795)
+
+class HubRoleTests(RoleMixin, unittest.TestCase):
+    role = "hub"
+
+    def test_hub_has_no_restreamer_and_no_drop_in_directory(self) -> None:
+        text = plan.render(self.desc, plan.build(self.desc, self.host, "00000000-0000-4000-8000-000000000009"))
+        self.assertNotIn("restreamer", text)
+        self.assertNotIn("drop-in", text)
+        self.assertEqual(self.apply(), EXIT_OK, self.log)
+        self.assertFalse(self.host.exists("/opt/picket/bin/restreamer"))
+
+    def test_config_skeleton_is_accepted_by_the_hub_loader(self) -> None:
+        hub_src = REPO / "apps/hub/src"
+        if not (hub_src / "picket_hub").is_dir():
+            self.skipTest("hub sources not present")
+        self.assertEqual(self.apply(), EXIT_OK, self.log)
+        sys.path.insert(0, str(hub_src))
+        self.addCleanup(sys.path.remove, str(hub_src))
+        from picket_hub import config as hub_config
+        loaded = hub_config.load(self.config())
+        self.assertEqual(loaded.listen_port, 8443)
+        self.assertEqual(str(loaded.data_dir), self.desc.state_dir)
+
+    def test_upgrade_health_is_active_on_two_polls(self) -> None:
+        self.installed_previous(state=False, active=False)
+        self.new_release()
+        self.host.units[self.desc.unit_name]["active"] = "active"
+        self.assertEqual(component.health(self.host, self.desc, 0, timeout=5, interval=1, now=lambda: 0.0),
+                         (True, "unit active on two checks"))
+        self.host.units[self.desc.unit_name]["active"] = "inactive"
+        ok, detail = component.health(self.host, self.desc, 0, timeout=0, interval=0, now=lambda: 0.0)
+        self.assertFalse(ok)
+
+def records_entry(state_dir: Path, role: str) -> dict:
+    from picket_deploy import records
+    return records.load(state_dir).get(role, {})
 
 
 if __name__ == "__main__":

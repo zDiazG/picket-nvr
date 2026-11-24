@@ -1,5 +1,8 @@
 """Host descriptor: loading and validation.
 
+A descriptor may list several roles, but one run converges one role (`--role`, or the only
+role listed). The storage fields keep their names; vision and hub read their own table.
+
 Errors name the offending key and never repeat the value, so a mistyped secret in
 the wrong place does not reach a terminal or a log.
 """
@@ -12,15 +15,18 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 
 SCHEMA = 1
-ROLES = ("storage",)
+ROLES = ("storage", "vision", "hub")
+UNIT_KINDS = ("system",)
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 ACCOUNT = re.compile(r"^picket(-[a-z0-9]+)*\Z")
 VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}\Z")
 MEMORY = re.compile(r"^[1-9][0-9]*[KMGT]\Z")
 SAFE_PATH = re.compile(r"^[A-Za-z0-9_./+@:-]+\Z")
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}\Z")
+NODE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\Z")
 CAMERA_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
 SYSTEM_PREFIXES = ("/boot", "/dev", "/etc", "/proc", "/root", "/run", "/sys", "/usr",
                    "/bin", "/sbin", "/lib", "/lib64", "/opt", "/var")
@@ -28,6 +34,28 @@ DEFAULT_PATHS = {"etc_dir": "/etc/picket", "opt_dir": "/opt/picket", "state_dir"
                  "backup_dir": "/var/lib/picket/deploy/backups"}
 PATH_ROOTS = {"etc_dir": "/etc/picket", "opt_dir": "/opt/picket", "state_dir": "/var/lib/picket",
               "backup_dir": "/var/lib/picket"}
+# Credential the vision configuration names for its TLS key. The unit loads it; the operator provides the file.
+TLS_CREDENTIAL = {"vision": "vision-tls-key"}
+DEFAULT_SPOOL_BYTES = 10 * 2**30
+DEFAULT_SPOOL_AGE = 86400
+
+# role -> (keys allowed in its table, keys required in its table). Values mirror the component's loader.
+ROLE_KEYS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "storage": (frozenset({"port", "service_user", "read_group", "release_source", "release_version",
+                           "memory_max", "reserve_bytes", "instance_id", "credentials", "unit_kind"}),
+                frozenset({"release_source", "release_version"})),
+    # services/vision/src/picket_vision/config.py: listen, storage peer, spool, instance_id, node_id
+    "vision": (frozenset({"release_source", "release_version", "listen_address", "port", "node_id",
+                          "storage_url", "storage_instance_id", "instance_id", "service_user", "memory_max",
+                          "credentials", "spool_max_bytes", "spool_max_age_seconds", "unit_kind"}),
+               frozenset({"release_source", "release_version", "listen_address", "port", "node_id",
+                          "storage_url", "storage_instance_id"})),
+    # apps/hub/src/picket_hub/config.py: listen, data_dir, public_origin, storage peer
+    "hub": (frozenset({"release_source", "release_version", "listen_address", "port", "public_origin",
+                       "storage_url", "storage_node_id", "service_user", "memory_max", "credentials", "unit_kind"}),
+            frozenset({"release_source", "release_version", "listen_address", "port", "public_origin",
+                       "storage_url", "storage_node_id"})),
+}
 
 
 class DescriptorError(ValueError):
@@ -49,8 +77,8 @@ class Camera:
 class Descriptor:
     manage_packages: bool
     bind: tuple[str, ...]
-    media_root: str
-    filesystem_uuid: str
+    media_root: str | None  # storage only
+    filesystem_uuid: str | None  # storage only
     port: int
     service_user: str
     read_group: str | None
@@ -68,26 +96,33 @@ class Descriptor:
     roles: tuple[str, ...] = field(default=("storage",))
     extra_sources: bool = True
     backup_dir: str = "/var/lib/picket/deploy/backups"
+    role: str = "storage"
+    unit_kind: str = "system"
+    settings: dict[str, Any] = field(default_factory=dict)  # role-specific values, validated
 
     @property
     def listen_address(self) -> str:
         return self.bind[0]
 
     @property
+    def install_root(self) -> str:
+        return f"{self.opt_dir}/{self.role}"
+
+    @property
     def install_dir(self) -> str:
-        return f"{self.opt_dir}/storage/{self.release_version}"
+        return f"{self.install_root}/{self.release_version}"
 
     @property
     def current_link(self) -> str:
-        return f"{self.opt_dir}/storage/current"
+        return f"{self.install_root}/current"
 
     @property
     def config_path(self) -> str:
-        return f"{self.etc_dir}/storage.toml"
+        return f"{self.etc_dir}/{self.role}.toml"
 
     @property
     def dropin_dir(self) -> str:
-        return f"{self.etc_dir}/storage.d"
+        return f"{self.etc_dir}/{self.role}.d"
 
     @property
     def credentials_dir(self) -> str:
@@ -99,19 +134,22 @@ class Descriptor:
 
     @property
     def unit_name(self) -> str:
-        return "picket-storage.service"
+        return f"picket-{self.role}.service"
 
     @property
     def all_credentials(self) -> tuple[str, ...]:
-        names = [c.credential for c in self.cameras] + list(self.credentials)
+        names = [c.credential for c in self.cameras]
+        if self.role in TLS_CREDENTIAL:
+            names.append(TLS_CREDENTIAL[self.role])
+        names += list(self.credentials)
         return tuple(dict.fromkeys(names))
 
 
-def _table(data: dict, key: str, allowed: set[str], required: set[str] = frozenset()) -> dict:
+def _table(data: dict, key: str, allowed: set[str] | frozenset[str], required: set[str] | frozenset[str] = frozenset()) -> dict:
     value = data.get(key, {})
     if not isinstance(value, dict):
         raise DescriptorError(f"{key} must be a table")
-    unknown = sorted(set(value) - allowed)
+    unknown = sorted(set(value) - set(allowed))
     if unknown:
         raise DescriptorError(f"{key} has unknown key {unknown[0]}")
     for name in sorted(required):
@@ -144,6 +182,35 @@ def _string(value: Any, key: str, pattern: re.Pattern[str]) -> str:
     return value
 
 
+def _address(value: Any, key: str) -> str:
+    try:
+        parsed = ipaddress.ip_address(value)
+    except (ValueError, TypeError):
+        raise DescriptorError(f"{key} must be an IP address") from None
+    if parsed.is_unspecified:
+        raise DescriptorError(f"{key} must not be a wildcard address")
+    return value
+
+
+def _https_url(value: Any, key: str) -> str:
+    """Vision's storage peer: an https URL, as its loader accepts it."""
+    if not isinstance(value, str) or not value.startswith("https://") or len(value) > 255 \
+            or re.search(r"\s", value):
+        raise DescriptorError(f"{key} must be an https URL")
+    return value
+
+
+def _origin(value: Any, key: str, schemes: tuple[str, ...]) -> str:
+    """An origin without a path, as the hub's loader accepts it."""
+    if not isinstance(value, str):
+        raise DescriptorError(f"{key} must be an origin such as https://hub.example.net")
+    parts = urlsplit(value)
+    if parts.scheme not in schemes or not parts.netloc or parts.path not in ("", "/") \
+            or parts.query or parts.fragment or parts.username:
+        raise DescriptorError(f"{key} must be an origin such as https://hub.example.net")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 def media_root_problem(path: str) -> str | None:
     """Why a path cannot be a media root, or None. Mirrors the root helper's rule."""
     if path.count("/") < 2:
@@ -154,67 +221,152 @@ def media_root_problem(path: str) -> str | None:
     return None
 
 
-def parse(data: dict[str, Any]) -> Descriptor:
-    unknown = sorted(set(data) - {"schema", "roles", "manage_packages", "extra_sources", "host", "storage", "paths", "cameras"})
+def _unit_kind(section: dict, role: str) -> str:
+    kind = section.get("unit_kind", "system")
+    if kind not in UNIT_KINDS:
+        raise DescriptorError(f"{role}.unit_kind must be one of: {', '.join(UNIT_KINDS)}")
+    return kind
+
+
+def _role_fields(role: str, section: dict) -> dict[str, Any]:
+    """Validated values of one role's table, keyed by the Descriptor field they fill.
+
+    Storage keeps its historical fields. Vision and hub take their listen address from the
+    table, and their component-specific values go to `settings`."""
+    if role == "storage":
+        return {"port": _integer(section.get("port", 8790), "storage.port", 1024, 65535),
+                "service_user": _string(section.get("service_user", "picket-storage"), "storage.service_user", ACCOUNT),
+                "reserve_bytes": _integer(section.get("reserve_bytes", 21474836480), "storage.reserve_bytes", 0),
+                "memory_max": _string(section.get("memory_max", "1G"), "storage.memory_max", MEMORY),
+                "release_source": _path(section["release_source"], "storage.release_source"),
+                "release_version": _string(section["release_version"], "storage.release_version", VERSION),
+                "instance_id": _string(section["instance_id"], "storage.instance_id", UUID) if "instance_id" in section else None,
+                "settings": {}}
+    settings: dict[str, Any] = {}
+    fields = {
+        "port": _integer(section["port"], f"{role}.port", 1024, 65535),
+        "service_user": _string(section.get("service_user", f"picket-{role}"), f"{role}.service_user", ACCOUNT),
+        "reserve_bytes": 0,
+        "memory_max": _string(section.get("memory_max", "1G"), f"{role}.memory_max", MEMORY),
+        "release_source": _path(section["release_source"], f"{role}.release_source"),
+        "release_version": _string(section["release_version"], f"{role}.release_version", VERSION),
+        "bind": (_address(section["listen_address"], f"{role}.listen_address"),),
+        "instance_id": None,
+    }
+    if role == "vision":
+        settings["node_id"] = _string(section["node_id"], "vision.node_id", NODE_ID)
+        settings["storage_url"] = _https_url(section["storage_url"], "vision.storage_url")
+        settings["storage_instance_id"] = _string(section["storage_instance_id"], "vision.storage_instance_id", UUID)
+        settings["spool_max_bytes"] = _integer(section.get("spool_max_bytes", DEFAULT_SPOOL_BYTES),
+                                               "vision.spool_max_bytes", 1)
+        settings["spool_max_age_seconds"] = _integer(section.get("spool_max_age_seconds", DEFAULT_SPOOL_AGE),
+                                                     "vision.spool_max_age_seconds", 1)
+        if "instance_id" in section:
+            fields["instance_id"] = _string(section["instance_id"], "vision.instance_id", UUID)
+    else:  # hub
+        settings["public_origin"] = _origin(section["public_origin"], "hub.public_origin", ("http", "https"))
+        settings["storage_url"] = _origin(section["storage_url"], "hub.storage_url", ("https",))
+        settings["storage_node_id"] = _string(section["storage_node_id"], "hub.storage_node_id", NODE_ID)
+    fields["settings"] = settings
+    return fields
+
+
+def parse(data: dict[str, Any], role: str | None = None) -> Descriptor:
+    """The descriptor for one role. role None means the only role listed; several roles need an explicit one."""
+    unknown = sorted(set(data) - {"schema", "roles", "manage_packages", "extra_sources", "host", "paths", "cameras", *ROLES})
     if unknown:
         raise DescriptorError(f"unknown top-level key {unknown[0]}")
     if data.get("schema") != SCHEMA:
         raise DescriptorError(f"schema must be {SCHEMA}")
     roles = data.get("roles")
-    if not isinstance(roles, list) or not roles or any(r not in ROLES for r in roles):
-        raise DescriptorError(f"roles must be a list of: {', '.join(ROLES)}")
+    if not isinstance(roles, list) or not roles or len(set(roles)) != len(roles) \
+            or any(not isinstance(r, str) or r not in ROLES for r in roles):
+        raise DescriptorError(f"roles must be a list of distinct names from: {', '.join(ROLES)}")
+    roles = tuple(roles)
+    for name in ROLES:
+        if name in data and name not in roles:
+            raise DescriptorError(f"{name} table is present but {name} is not listed in roles")
+    if role is None:
+        if len(roles) != 1:
+            raise DescriptorError("roles lists more than one role; choose one with --role")
+        role = roles[0]
+    if role not in roles:
+        raise DescriptorError("the selected role is not listed in roles")
+
     manage = data.get("manage_packages", True)
     if not isinstance(manage, bool):
         raise DescriptorError("manage_packages must be a boolean")
-
     use_extra = data.get("extra_sources", True)
     if not isinstance(use_extra, bool):
         raise DescriptorError("extra_sources must be a boolean")
 
-    host = _table(data, "host", {"bind", "media_root", "filesystem_uuid"}, {"bind", "media_root", "filesystem_uuid"})
-    bind = host["bind"]
-    if not isinstance(bind, list) or not bind or not all(isinstance(a, str) for a in bind):
-        raise DescriptorError("host.bind must be a non-empty list of addresses")
-    for address in bind:
-        try:
-            parsed = ipaddress.ip_address(address)
-        except ValueError:
-            raise DescriptorError("host.bind has an invalid address") from None
-        if parsed.is_unspecified:
-            raise DescriptorError("host.bind must not be a wildcard address")
-    media_root = _path(host["media_root"], "host.media_root")
-    problem = media_root_problem(media_root)
-    if problem:
-        raise DescriptorError(f"host.media_root is not usable: {problem}")
-    uuid = _string(host["filesystem_uuid"], "host.filesystem_uuid", UUID)
-
-    storage = _table(data, "storage", {"port", "service_user", "read_group", "release_source", "release_version",
-                                       "memory_max", "reserve_bytes", "instance_id", "credentials"},
-                     {"release_source", "release_version"})
-    user = _string(storage.get("service_user", "picket-storage"), "storage.service_user", ACCOUNT)
-    group = storage.get("read_group")
-    if group is not None:
-        group = _string(group, "storage.read_group", ACCOUNT)
-    instance = storage.get("instance_id")
-    if instance is not None:
-        instance = _string(instance, "storage.instance_id", UUID)
-    credentials = storage.get("credentials", [])
-    if not isinstance(credentials, list):
-        raise DescriptorError("storage.credentials must be a list")
-    credentials = tuple(_string(c, "storage.credentials", NAME) for c in credentials)
+    section = _table(data, role, *ROLE_KEYS[role])
+    fields = _role_fields(role, section)
+    unit_kind = _unit_kind(section, role)
+    credentials: tuple[str, ...] = ()
+    if "credentials" in section:
+        raw = section["credentials"]
+        if not isinstance(raw, list):
+            raise DescriptorError(f"{role}.credentials must be a list")
+        credentials = tuple(_string(c, f"{role}.credentials", NAME) for c in raw)
+    read_group = None
+    if role == "storage" and section.get("read_group") is not None:
+        read_group = _string(section["read_group"], "storage.read_group", ACCOUNT)
 
     paths = _table(data, "paths", set(DEFAULT_PATHS) | {"deploy_state_dir"})
     resolved = {}
     for key, default in DEFAULT_PATHS.items():
+        if key == "state_dir" and role != "storage":
+            default = f"/var/lib/picket/{role}"
         resolved[key] = _path(paths.get(key, default), f"paths.{key}")
         if not _inside(resolved[key], PATH_ROOTS[key]):
             raise DescriptorError(f"paths.{key} must be inside {PATH_ROOTS[key]}")
     deploy_state = paths.get("deploy_state_dir")
     if deploy_state is not None:
         deploy_state = _path(deploy_state, "paths.deploy_state_dir")
-    if any(_inside(media_root, p) or _inside(p, media_root) for p in resolved.values()):
-        raise DescriptorError("host.media_root must not overlap the install paths")
 
+    media_root = filesystem_uuid = None
+    bind: tuple[str, ...] = fields.pop("bind", ())
+    if role == "storage":
+        host = _table(data, "host", {"bind", "media_root", "filesystem_uuid"}, {"bind", "media_root", "filesystem_uuid"})
+        bind_list = host["bind"]
+        if not isinstance(bind_list, list) or not bind_list or not all(isinstance(a, str) for a in bind_list):
+            raise DescriptorError("host.bind must be a non-empty list of addresses")
+        for address in bind_list:
+            try:
+                parsed = ipaddress.ip_address(address)
+            except ValueError:
+                raise DescriptorError("host.bind has an invalid address") from None
+            if parsed.is_unspecified:
+                raise DescriptorError("host.bind must not be a wildcard address")
+        bind = tuple(bind_list)
+        media_root = _path(host["media_root"], "host.media_root")
+        problem = media_root_problem(media_root)
+        if problem:
+            raise DescriptorError(f"host.media_root is not usable: {problem}")
+        filesystem_uuid = _string(host["filesystem_uuid"], "host.filesystem_uuid", UUID)
+        if any(_inside(media_root, p) or _inside(p, media_root) for p in resolved.values()):
+            raise DescriptorError("host.media_root must not overlap the install paths")
+    # [host] and [cameras] describe the storage host. A run for another role ignores them when
+    # storage is listed (they are shared with it), and refuses them when it is not.
+    if "storage" not in roles:
+        for shared in ("host", "cameras"):
+            if shared in data:
+                raise DescriptorError(f"the {shared} table applies to the storage role only")
+    cameras = _cameras(data) if role == "storage" else []
+
+    return Descriptor(
+        manage_packages=manage, bind=bind, media_root=media_root, filesystem_uuid=filesystem_uuid,
+        port=fields["port"], service_user=fields["service_user"], read_group=read_group,
+        release_source=fields["release_source"], release_version=fields["release_version"],
+        memory_max=fields["memory_max"], reserve_bytes=fields["reserve_bytes"],
+        instance_id=fields["instance_id"], credentials=credentials, cameras=tuple(cameras),
+        etc_dir=resolved["etc_dir"], opt_dir=resolved["opt_dir"], state_dir=resolved["state_dir"],
+        deploy_state_dir=deploy_state, roles=roles, extra_sources=use_extra,
+        backup_dir=resolved["backup_dir"], role=role, unit_kind=unit_kind, settings=fields["settings"])
+
+
+def _cameras(data: dict) -> list[Camera]:
     cameras_raw = data.get("cameras", {})
     if not isinstance(cameras_raw, dict):
         raise DescriptorError("cameras must be a table of tables")
@@ -248,26 +400,14 @@ def parse(data: dict[str, Any]) -> Descriptor:
             id=cid, address=entry["address"], vendor=vendor,
             credential=_string(entry["credential"], f"{where}.credential", NAME),
             name=name, profile=profile, onvif_port=_integer(entry.get("onvif_port", 5000), f"{where}.onvif_port", 1, 65535)))
-
-    return Descriptor(
-        manage_packages=manage, bind=tuple(bind), media_root=media_root, filesystem_uuid=uuid,
-        port=_integer(storage.get("port", 8790), "storage.port", 1024, 65535),
-        service_user=user, read_group=group,
-        release_source=_path(storage["release_source"], "storage.release_source"),
-        release_version=_string(storage["release_version"], "storage.release_version", VERSION),
-        memory_max=_string(storage.get("memory_max", "1G"), "storage.memory_max", MEMORY),
-        reserve_bytes=_integer(storage.get("reserve_bytes", 21474836480), "storage.reserve_bytes", 0),
-        instance_id=instance, credentials=credentials, cameras=tuple(cameras),
-        etc_dir=resolved["etc_dir"], opt_dir=resolved["opt_dir"], state_dir=resolved["state_dir"],
-        deploy_state_dir=deploy_state, roles=tuple(roles), extra_sources=use_extra,
-        backup_dir=resolved["backup_dir"])
+    return cameras
 
 
-def load(path: Path) -> Descriptor:
+def load(path: Path, role: str | None = None) -> Descriptor:
     try:
         data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
     except OSError as exc:
         raise DescriptorError(f"descriptor cannot be read ({type(exc).__name__})") from None
     except tomllib.TOMLDecodeError as exc:
         raise DescriptorError(f"descriptor is not valid TOML ({exc})") from None
-    return parse(data)
+    return parse(data, role)
