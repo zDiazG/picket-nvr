@@ -112,6 +112,13 @@ class TestStart:
         assert response.status_code == 200 and response.json()["session_id"] == SESSION["session_id"]
         assert [w for w in capture_writes(storage) if w["method"] == "POST"] == []
 
+    def test_a_repeated_request_id_answers_200_with_the_same_session(self, capture, storage):
+        """The node answers 200 to a request_id it already started, and the Hub passes that status on."""
+        storage.answers[("POST", "/v1/capture/cam01")] = (200, SESSION)
+        response = capture.post(f"{API}/cameras/cam01/capture", json={"request_id": REQUEST, "duration_seconds": 60})
+        assert response.status_code == 200 and response.json()["session_id"] == SESSION["session_id"]
+        assert len([w for w in capture_writes(storage) if w["method"] == "POST"]) == 1
+
     @pytest.mark.parametrize("seconds", [4, 28801, 0])
     def test_a_duration_outside_five_seconds_to_eight_hours_is_refused_before_the_node(self, capture, storage, seconds):
         response = capture.post(f"{API}/cameras/cam01/capture", json={"request_id": REQUEST, "duration_seconds": seconds})
