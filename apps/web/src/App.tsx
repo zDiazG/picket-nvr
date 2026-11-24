@@ -19,6 +19,7 @@ import { SetupPage } from './pages/SetupPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx';
 import { ReauthDialog } from './components/ReauthDialog.tsx';
+import { MotionProvider } from './motion.tsx';
 
 const STAFF = ['admin', 'operator'] as const;
 const ADMIN = ['admin'] as const;
@@ -28,6 +29,14 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 export function App() {
+  return (
+    <MotionProvider>
+      <Screens />
+    </MotionProvider>
+  );
+}
+
+function Screens() {
   const { state, signOut, refresh } = useAuth();
 
   switch (state.status) {

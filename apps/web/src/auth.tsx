@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { HubError, changePassword, getMe, getSetupState, setupAdmin, signIn, signOut } from './api/client.ts';
 import type { Me, Registration, SetupAdmin } from './api/types.ts';
 import { clearAudioPreference } from './lib/audio.ts';
+import { clearMotionTest } from './lib/motion.ts';
 
 export type AuthState =
   | { status: 'loading' }
@@ -46,8 +47,9 @@ export async function resolveAuth(signal?: AbortSignal): Promise<AuthState> {
     if (!(err instanceof HubError) || err.status !== 401) {
       return { status: 'error', message: err instanceof HubError ? err.message : 'The hub cannot be reached.' };
     }
-    // The login session has ended: its sound preference ends with it.
+    // The login session has ended: its sound preference and any animation test end with it.
     clearAudioPreference();
+    clearMotionTest();
   }
   return signedOut(signal);
 }
@@ -88,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       signOut: async () => {
         clearAudioPreference();
+        clearMotionTest();
         try {
           await signOut();
         } catch {

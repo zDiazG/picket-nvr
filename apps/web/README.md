@@ -243,6 +243,22 @@ detection, `system`, or `unknown` for recordings made before the hub kept the na
   use.
 - Usable at phone width.
 
+### Animations
+
+- The logo in the top bar is the generated tab icon, inlined. Its eye glances, blinks and changes
+  its pupil at random (`src/lib/eye/`, a port of `tools/brand/eyegen.py`); requestAnimationFrame
+  runs only during an action, and nothing runs while the tab is hidden. With brand motion off the
+  eye rests and the tab icon is the `-static` copy.
+- Three categories: `brand` (the eye), `recording` (the REC indicator, which stays visible and
+  static when off) and `interface` (panel and camera-slot transitions). `src/lib/motion.ts`
+  resolves the instance switches, the user's overrides, the OS reduced-motion request and the
+  admin test mode into `data-motion-brand`, `-recording` and `-interface` on the root element; the
+  CSS follows those attributes. The order is in [docs/design.md](../../docs/design.md#animation-settings).
+- Settings, Appearance: admins set the switches for everyone and whether users may change them;
+  each user may override what is on (Default, On, Off). Admins also get a test panel for this
+  browser only (`localStorage` key `picket.motion.test`, cleared on sign-out): force switches on,
+  shorten the pauses between eye actions, and play an action now. A banner shows while it is on.
+
 ## Pages
 
 | Route | Page | Roles | Hub routes it reads |
@@ -260,7 +276,7 @@ detection, `system`, or `unknown` for recordings made before the hub kept the na
 | `/settings/general` | Account and version | admin, operator | `GET /about`, `GET /me` |
 | `/settings/storage` | Free space against the reserve | admin, operator | `GET /health/overview` |
 | `/settings/notifications` | Your notification settings, read-only | all | `GET /me/notifications` |
-| `/settings/appearance` | Light and dark toggle, side menu choice, instance default | all | `GET /settings/appearance` |
+| `/settings/appearance` | Light and dark toggle, side menu choice, instance default, animations; admins also set the instance animations and test them | all | `GET`, `PUT /settings/appearance`, `GET`, `PUT /me/settings` |
 | `/settings/account` | Change your password | all | `PUT /me/password` |
 | `/settings/sign-up` | Sign-up on (with approval) or off | admin | `GET`, `PUT /settings/registration` |
 | `/settings/nodes` | Node registry | admin | `GET /nodes` |
@@ -305,7 +321,8 @@ the part of `/api/v1` the pages use, from memory:
 - PTZ on the Garage camera, with three presets and the `duplicate` answer for a repeated command
   ID,
 - sample events and exports, which feed the timeline markers and Recent clips,
-- simulated camera management.
+- simulated camera management,
+- the instance appearance and per-user settings, including the animation switches.
 
 Any other route answers 501 "not implemented".
 
@@ -430,8 +447,8 @@ files wrongly without saying so.
   only when the answer has no `playlist_path` (`liveManifestPath` in
   `src/components/LiveView.tsx`). The `live.mp4` stream is used only when the manifest path ends
   in `index.m3u8`.
-- `UserSettings` (`PUT /me/settings`) holds a theme, a scale and the camera layout, and it
-  refuses other fields. The side menu choice therefore lives in this browser, per user
+- `UserSettings` (`PUT /me/settings`) holds a theme, a scale, the camera layout and animation
+  switches, and it refuses other fields. The side menu choice therefore lives in this browser, per user
   (`src/lib/sidebar.ts`). A field for it in the contract would let the choice follow the user
   across devices.
 - `EventSource` is `detector`, `motion` or `manual`. There is no scheduled clip. The interface

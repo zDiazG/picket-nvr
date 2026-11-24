@@ -5,6 +5,7 @@ import { useAuth } from '../auth.tsx';
 import { NAV, allowed, isNavActive, useRoles } from '../lib/access.ts';
 import { effectiveMode, useSidebar, useWide } from '../lib/sidebar.ts';
 import { currentTheme, setTheme, type Theme } from '../lib/theme.ts';
+import { useMotion } from '../motion.tsx';
 import { Brand } from './Brand.tsx';
 import { Icon } from './Icon.tsx';
 
@@ -30,6 +31,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const items = NAV.filter((n) => allowed(roles, n.access));
   const pending = usePendingCount(roles.includes('admin'), pathname);
+  const { test } = useMotion();
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -62,6 +64,14 @@ export function Shell({ children }: { children: ReactNode }) {
           </button>
         </div>
       </header>
+      {test.active && (
+        <div role="status" className="border-b border-line bg-panel2 px-3 py-1.5 text-xs">
+          Animation test mode is on in this browser.{' '}
+          <Link to="/settings/appearance" className="text-accent hover:underline">
+            Animation settings
+          </Link>
+        </div>
+      )}
       <div className="flex flex-1">
         <nav
           id="main-nav"

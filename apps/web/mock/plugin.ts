@@ -271,6 +271,22 @@ export function mockHub(): Plugin {
         return send(res, 200, body());
       };
 
+      // Appearance and per-user settings: stored in memory, motion kept when a write omits it.
+      if (path === '/settings/appearance' && method === 'PUT') {
+        if (!adminOnly) return err(res, 403, 'forbidden', 'This needs the admin role.');
+        const b = await readJson(req);
+        Object.assign(fx.appearance, b, { motion: b.motion ?? fx.appearance.motion });
+        return send(res, 200, fx.appearance);
+      }
+      if (path === '/me/settings') {
+        const current = fx.mySettings.get(user.id) ?? fx.defaultSettings();
+        if (method === 'PUT') {
+          const b = await readJson(req);
+          fx.mySettings.set(user.id, { ...current, ...b, motion: 'motion' in b ? b.motion : current.motion });
+        }
+        return send(res, 200, fx.mySettings.get(user.id) ?? current);
+      }
+
       if (path === '/users' || path.startsWith('/users/') || path === '/grants' || path === '/settings/registration') {
         if (UNAVAILABLE.has('users')) return err(res, 501, 'not_implemented', 'Not implemented yet.');
         if (!adminOnly) return err(res, 403, 'forbidden', 'Your role may not do this.');

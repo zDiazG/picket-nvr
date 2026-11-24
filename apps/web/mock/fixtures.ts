@@ -92,7 +92,22 @@ export const about = {
   source_url: 'https://example.invalid/picket-source',
 };
 
-export const appearance = { default_theme: 'graphite', default_scale: 100, accent: null, locked: false, palettes: [] };
+export const appearance: Record<string, unknown> = {
+  default_theme: 'graphite',
+  default_scale: 100,
+  accent: null,
+  locked: false,
+  palettes: [],
+  motion: {
+    enabled: true,
+    categories: { brand: true, recording: true, interface: true },
+    brand: { glance: true, blink: true, pupil: true },
+    users_may_change: true,
+  },
+};
+/** Per-user settings by user ID; a user without an entry has the defaults. */
+export const mySettings = new Map<string, Record<string, unknown>>();
+export const defaultSettings = () => ({ theme: null, scale: null, camera_layout: { group_id: null, columns: null }, motion: null });
 
 export const myNotifications = {
   ntfy: { enabled: true, thumbnails: false, server: 'https://ntfy.example.invalid', topic_set: true, status: { last_delivery_utc: ago(25), last_failure_utc: null, last_failure_code: null } },
