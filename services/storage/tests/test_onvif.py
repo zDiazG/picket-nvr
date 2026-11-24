@@ -221,6 +221,88 @@ class Ptz(Base):
         self.assertEqual(cam.ptz_log[-1][:5], ("ContinuousMove", "profile_main", 0.0, 0.0, 0.0))
 
 
+class PresetWrites(Base):
+    def test_set_preset_sends_the_name_and_returns_the_token_the_camera_picks(self) -> None:
+        cam = self.camera()
+        c = client(cam)
+        token = c.ptz_set_preset("profile_main", "  Gate  ")
+        self.assertEqual(cam.ptz_log[-1], ("SetPreset", "profile_main", "Gate", ""))
+        self.assertEqual(token, "4")
+        self.assertEqual(cam.presets["4"], "Gate")
+        self.assertIn("4", [p["token"] for p in c.ptz_get_presets("profile_main")])
+
+    def test_set_preset_with_a_token_overwrites_that_preset(self) -> None:
+        cam = self.camera()
+        token = client(cam).ptz_set_preset("profile_main", "Door", "2")
+        self.assertEqual((token, cam.ptz_log[-1]), ("2", ("SetPreset", "profile_main", "Door", "2")))
+        self.assertEqual(cam.presets["2"], "Door")
+        self.assertEqual(len(cam.presets), 3)
+
+    def test_names_keep_their_characters_on_the_wire(self) -> None:
+        cam = self.camera()
+        name = 'Tom & "Jerry" <yard>'
+        client(cam).ptz_set_preset("profile_main", name)
+        self.assertEqual(cam.ptz_log[-1][2], name)
+
+    def test_names_and_tokens_are_checked_before_anything_is_sent(self) -> None:
+        cam = self.camera()
+        c = client(cam)
+        for name in ("", "   ", "x" * 101, "line\nbreak", "nul\x00", None, 7):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                c.ptz_set_preset("profile_main", name)
+        with self.assertRaises(ValueError):
+            c.ptz_set_preset("profile_main", "Gate", "2</m:PresetToken><evil/>")
+        with self.assertRaises(ValueError):
+            c.ptz_remove_preset("profile_main", "2 3")
+        self.assertEqual(cam.onvif_calls, [])
+
+    def test_the_longest_name_is_accepted(self) -> None:
+        cam = self.camera()
+        client(cam).ptz_set_preset("profile_main", "x" * 100)
+        self.assertEqual(cam.ptz_log[-1][2], "x" * 100)
+
+    def test_remove_preset_sends_the_token_and_the_camera_forgets_it(self) -> None:
+        cam = self.camera()
+        c = client(cam)
+        c.ptz_remove_preset("profile_main", "2")
+        self.assertEqual(cam.ptz_log[-1], ("RemovePreset", "profile_main", "2"))
+        self.assertEqual([p["token"] for p in c.ptz_get_presets("profile_main")], ["1", "3"])
+
+    def test_removing_an_unknown_preset_is_a_fault(self) -> None:
+        cam = self.camera()
+        with self.assertRaises(onvif.OnvifFault):
+            client(cam).ptz_remove_preset("profile_main", "9")
+        self.assertEqual(len(cam.presets), 3)
+
+    def test_a_camera_without_the_operations_reports_them_as_unsupported(self) -> None:
+        cam = self.camera(onvif_missing=frozenset({"SetPreset", "RemovePreset"}))
+        c = client(cam)
+        with self.assertRaises(onvif.OnvifUnsupported):
+            c.ptz_set_preset("profile_main", "Gate")
+        with self.assertRaises(onvif.OnvifUnsupported):
+            c.ptz_remove_preset("profile_main", "1")
+        self.assertEqual(cam.ptz_log, [])
+
+    def test_a_camera_fault_on_a_write_is_an_onvif_fault_and_changes_nothing(self) -> None:
+        cam = self.camera(onvif_faulted=frozenset({"SetPreset", "RemovePreset"}))
+        c = client(cam)
+        with self.assertRaises(onvif.OnvifFault) as raised:
+            c.ptz_set_preset("profile_main", "Gate")
+        self.assertNotIsInstance(raised.exception, (onvif.OnvifAuthError, onvif.OnvifUnsupported))
+        with self.assertRaises(onvif.OnvifFault):
+            c.ptz_remove_preset("profile_main", "1")
+        self.assertEqual(cam.presets, {"1": "Preset 1", "2": "Preset 2", "3": "Preset 3"})
+
+    def test_a_refused_login_is_an_auth_error_without_the_secret(self) -> None:
+        cam = self.camera()
+        with self.assertRaises(onvif.OnvifAuthError) as raised:
+            client(cam, password="wrong-password-123").ptz_set_preset("profile_main", "Gate")
+        self.assertNotIn("wrong-password-123", str(raised.exception))
+        with self.assertRaises(onvif.OnvifAuthError):
+            client(cam, password="wrong-password-123").ptz_remove_preset("profile_main", "1")
+        self.assertEqual(cam.ptz_log, [])
+
+
 class Quirks(Base):
     def test_table_lookup_is_case_insensitive_and_defaults_safely(self) -> None:
         self.assertIs(onvif.quirks_for("Yoosee"), onvif.QUIRKS["yoosee"])

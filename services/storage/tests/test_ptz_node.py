@@ -10,8 +10,9 @@ import json
 import sys
 import threading
 import time
-import uuid
 import unittest
+import unittest.mock
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -385,6 +386,129 @@ class Presets(PtzCase):
         status, _, error = self.send({"command_id": COMMAND.format(1), "action": "recall_preset", "preset_id": "1"})
         self.assertEqual((status, error["code"]), (409, "presets_unsupported"))
         self.assertEqual(self.log("GotoPreset"), [])
+
+
+class PresetWrites(PtzCase):
+    def save(self, body, client: str = "hub"):
+        raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+        return self.node.call("POST", "/v1/ptz/cam01/presets", client, body=raw,
+                              headers={"Content-Type": "application/json"})
+
+    def remove(self, preset: str, client: str = "hub"):
+        return self.node.call("DELETE", f"/v1/ptz/cam01/presets/{preset}", client)
+
+    def test_a_saved_preset_is_listed_and_can_be_recalled(self) -> None:
+        self.build()
+        self.probe()
+        status, _, body = self.save({"name": "Gate"})
+        self.assertEqual((status, body), (201, {"id": "4", "name": "Gate"}))
+        self.assertEqual(self.log("SetPreset"), [("SetPreset", "profile_main", "Gate", "")])
+        status, _, listed = self.node.call("GET", "/v1/ptz/cam01/presets", "hub")
+        self.assertIn({"id": "4", "name": "Gate"}, listed["presets"])
+        status, _, body = self.send({"command_id": COMMAND.format(1), "action": "recall_preset", "preset_id": "4"})
+        self.assertEqual((status, body["outcome"]), (202, "accepted"))
+        self.assertEqual(self.log("GotoPreset")[-1][2], "4")
+
+    def test_a_token_in_the_request_overwrites_that_preset(self) -> None:
+        self.build()
+        self.probe()
+        status, _, body = self.save({"name": "Door", "preset_id": "2"})
+        self.assertEqual((status, body), (201, {"id": "2", "name": "Door"}))
+        self.assertEqual(self.log("SetPreset")[-1], ("SetPreset", "profile_main", "Door", "2"))
+
+    def test_a_new_preset_is_refused_at_the_limit_and_an_overwrite_is_not(self) -> None:
+        self.build()
+        self.probe()
+        with unittest.mock.patch.object(ptz_node, "MAX_PRESETS", 3):
+            status, _, body = self.save({"name": "Gate"})
+            self.assertEqual((status, body["code"]), (409, "presets_full"))
+            self.assertEqual(self.log("SetPreset"), [], "a refused save sends the camera nothing")
+            status, _, body = self.save({"name": "Gate", "preset_id": "2"})
+            self.assertEqual(status, 201)
+        self.assertEqual(len(self.log("SetPreset")), 1)
+
+    def test_names_outside_the_rules_are_refused_before_the_camera_is_contacted(self) -> None:
+        self.build()
+        self.probe()
+        bodies = [{"name": ""}, {"name": "   "}, {"name": "x" * 101}, {"name": "line\nbreak"}, {"name": 7},
+                  {}, {"name": "ok", "preset_id": "bad id"}, {"name": "ok", "preset_id": 2},
+                  {"name": "ok", "extra": True}, b"[]", b"{not json"]
+        for body in bodies:
+            with self.subTest(body=body):
+                status, _, _ = self.save(body)
+                self.assertEqual(status, 400)
+        self.assertEqual(self.log("SetPreset"), [])
+
+    def test_a_removed_preset_is_gone_and_a_second_removal_is_404(self) -> None:
+        self.build()
+        self.probe()
+        status, _, body = self.remove("2")
+        self.assertEqual((status, body), (200, {"id": "2"}))
+        self.assertEqual(self.log("RemovePreset"), [("RemovePreset", "profile_main", "2")])
+        status, _, body = self.remove("2")
+        self.assertEqual((status, body["code"]), (404, "preset_not_found"))
+        self.assertEqual(len(self.log("RemovePreset")), 1)
+        status, _, body = self.remove("bad.id")
+        self.assertEqual((status, body["code"]), (404, "preset_not_found"))
+
+    def test_only_the_hub_role_may_save_or_remove(self) -> None:
+        self.build()
+        self.probe()
+        for client in ("vision", "vision2"):
+            with self.subTest(client=client):
+                status, _, body = self.save({"name": "Gate"}, client)
+                self.assertEqual((status, body["code"]), (403, "forbidden"))
+                status, _, body = self.remove("1", client)
+                self.assertEqual((status, body["code"]), (403, "forbidden"))
+        self.assertEqual(self.camera.ptz_log, [])
+
+    def test_a_moving_camera_refuses_a_save_until_it_stops(self) -> None:
+        self.build()
+        self.probe()
+        status, _, _ = self.move(duration_ms=5000, pan=0.5)
+        self.assertEqual(status, 202)
+        status, _, body = self.save({"name": "Gate"})
+        self.assertEqual((status, body["code"]), (409, "ptz_busy"))
+        self.assertEqual(self.log("SetPreset"), [])
+        self.send({"command_id": COMMAND.format(2), "action": "stop"})
+        status, _, body = self.save({"name": "Gate"})
+        self.assertEqual(status, 201)
+
+    def test_a_camera_that_refuses_the_operation_or_faults_says_so(self) -> None:
+        self.build(onvif_missing=frozenset({"SetPreset"}))
+        self.probe()
+        status, _, body = self.save({"name": "Gate"})
+        self.assertEqual((status, body["code"]), (409, "presets_unsupported"))
+        status, _, body = self.remove("1")
+        self.assertEqual(status, 200)
+
+    def test_a_camera_fault_on_a_write_is_unavailable_and_is_audited(self) -> None:
+        self.build(onvif_faulted=frozenset({"SetPreset", "RemovePreset"}))
+        self.probe()
+        status, _, body = self.save({"name": "Gate"})
+        self.assertEqual((status, body["code"]), (503, "ptz_unavailable"))
+        status, _, body = self.remove("1")
+        self.assertEqual((status, body["code"]), (503, "ptz_unavailable"))
+        self.assertTrue(any("failed=OnvifFault" in d for d in self.audit_details()))
+        self.assertEqual(len(self.camera.presets), 3)
+
+    def test_a_camera_without_presets_cannot_save_or_remove(self) -> None:
+        self.build(onvif_missing=frozenset({"GetPresets"}))
+        self.probe()
+        status, _, body = self.save({"name": "Gate"})
+        self.assertEqual((status, body["code"]), (409, "presets_unsupported"))
+        status, _, body = self.remove("1")
+        self.assertEqual((status, body["code"]), (409, "presets_unsupported"))
+        self.assertEqual(self.camera.ptz_log, [])
+
+    def test_saves_and_removals_are_audited_with_the_preset_token(self) -> None:
+        self.build()
+        self.probe()
+        self.save({"name": "Gate"})
+        self.remove("1")
+        details = self.audit_details()
+        self.assertTrue(any(d.endswith("preset-save preset=4") for d in details), details)
+        self.assertTrue(any("preset-remove preset=1" in d for d in details), details)
 
 
 class ControlConnection(PtzCase):

@@ -43,6 +43,7 @@ import socketserver
 import threading
 import time
 import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape
 from dataclasses import dataclass, field
 
 SDP = (
@@ -61,8 +62,10 @@ ONVIF_OPERATIONS = (
     "GetServices", "GetCapabilities", "GetProfiles", "GetStreamUri",
     "GetVideoEncoderConfiguration", "GetVideoEncoderConfigurations",
     "GetConfigurations", "ContinuousMove", "Stop", "GotoPreset", "GetPresets",
+    "SetPreset", "RemovePreset",
 )
-PTZ_OPERATIONS = ("GetConfigurations", "ContinuousMove", "Stop", "GotoPreset", "GetPresets")
+PTZ_OPERATIONS = ("GetConfigurations", "ContinuousMove", "Stop", "GotoPreset", "GetPresets",
+                  "SetPreset", "RemovePreset")
 STALE_HOST = "192.0.2.250"  # documentation range: nothing answers here
 
 NS_ENV = "http://www.w3.org/2003/05/soap-envelope"
@@ -102,6 +105,8 @@ class Faults:
     # Operations for which the camera closes the connection without answering, as some
     # firmware does for PTZ operations it does not implement.
     onvif_dropped: frozenset[str] = field(default_factory=frozenset)
+    # Operations answered with a SOAP fault that is neither "not authorized" nor "not supported".
+    onvif_faulted: frozenset[str] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
         allowed = {"ok", "auth_failure", "slow", "offline", "session_limit", "missing"}
@@ -272,6 +277,8 @@ class _OnvifBehavior:
             self.onvif_calls.append(operation)
         if operation in faults.onvif_dropped:
             return None, b""
+        if operation in faults.onvif_faulted:
+            return 200, _fault("Receiver", "ter:InvalidArgVal", "the preset store is full")
         if operation in faults.onvif_missing or (operation in PTZ_OPERATIONS and not faults.onvif_ptz):
             return 400, _fault("Receiver", "ter:ActionNotSupported", "Optional Action Not Implemented")
         host = STALE_HOST if faults.stale_uri else f"127.0.0.1:{self.onvif_port}"
@@ -330,9 +337,28 @@ class _OnvifBehavior:
             return _envelope(f'<tptz:GetConfigurationsResponse {decl}><tptz:PTZConfiguration token="ptz1">'
                              f'<tt:Name>PTZ</tt:Name>{zoom}</tptz:PTZConfiguration></tptz:GetConfigurationsResponse>')
         if operation == "GetPresets":
-            presets = "".join(f'<tptz:Preset token="{n}"><tt:Name>Preset {n}</tt:Name></tptz:Preset>'
-                              for n in (1, 2, 3))
+            with self.lock:
+                stored = list(self.presets.items())
+            presets = "".join(f'<tptz:Preset token="{t}"><tt:Name>{escape(n)}</tt:Name></tptz:Preset>'
+                              for t, n in stored)
             return _envelope(f'<tptz:GetPresetsResponse {decl}>{presets}</tptz:GetPresetsResponse>')
+        if operation == "SetPreset":
+            wanted = children.get("PresetToken", "")
+            name = children.get("PresetName", "")
+            with self.lock:
+                token = wanted or str(max((int(t) for t in self.presets if t.isdigit()), default=0) + 1)
+                self.presets[token] = name
+                self.ptz_log.append(("SetPreset", children.get("ProfileToken", ""), name, wanted))
+            return _envelope(f'<tptz:SetPresetResponse {decl}><tptz:PresetToken>{token}</tptz:PresetToken>'
+                             f'</tptz:SetPresetResponse>')
+        if operation == "RemovePreset":
+            token = children.get("PresetToken", "")
+            with self.lock:
+                if token not in self.presets:
+                    return _fault("Sender", "ter:InvalidArgVal", "no such preset")
+                del self.presets[token]
+                self.ptz_log.append(("RemovePreset", children.get("ProfileToken", ""), token))
+            return _envelope(f'<tptz:RemovePresetResponse {decl}/>')
         if operation == "ContinuousMove":
             if faults.require_addressing and not any(_local(e.tag) == "Action" for e in root.iter()):
                 return _fault("Sender", "ter:InvalidArgVal", "WS-Addressing required")
@@ -371,6 +397,7 @@ class FakeCamera(_OnvifBehavior, socketserver.ThreadingTCPServer):
         self.requests = 0
         self.onvif_calls: list[str] = []
         self.ptz_log: list[tuple] = []
+        self.presets: dict[str, str] = {"1": "Preset 1", "2": "Preset 2", "3": "Preset 3"}
         self._onvif: _OnvifServer | None = None
         self._sessions: dict[str, int] = {}
         self._next_session = 1

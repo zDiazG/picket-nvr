@@ -34,6 +34,7 @@ STOP_ATTEMPTS = 3
 STOP_RETRY_DELAY = 0.3
 LOCK_WAIT = 5.0
 STOP_WAIT = 15.0
+MAX_PRESETS = 256
 PRESET_TOKEN = re.compile(r"^[A-Za-z0-9._:\-]{1,128}$")
 
 Audit = Callable[[str, str, str, str], None]   # event, username, source, detail
@@ -229,6 +230,49 @@ class PtzController:
             except onvif.OnvifUnsupported:
                 self.audit("ptz", username, source, detail + " unsupported")
                 raise PtzError(409, "ptz-unavailable") from None
+            except onvif.OnvifError as exc:
+                self.audit("ptz", username, source, f"{detail} failed={type(exc).__name__}")
+                raise PtzError(502, "camera-error") from None
+        self.audit("ptz", username, source, detail)
+
+    def save_preset(self, camera_id: str, username: str, source: str, name: str,
+                    preset_token: str | None = None, max_presets: int = MAX_PRESETS) -> str:
+        """Save the current position as a preset and return the camera's token for it.
+
+        A camera that is moving has no position to save, so the call waits for the move to end
+        and is refused with ``ptz-busy`` if that does not happen in time. A new preset (one whose
+        token the camera does not list yet) is refused once the camera holds ``max_presets``."""
+        target = self._target(camera_id)
+        detail = f"camera={camera_id} preset-save"
+        with self._exclusive(camera_id, self.lock_wait):
+            if self._closed:
+                raise PtzError(503, "shutting-down")
+            if camera_id in self._timers:
+                raise PtzError(409, "ptz-busy")
+            client = target.client_factory()
+            try:
+                listed = {p["token"] for p in client.ptz_get_presets(target.profile_token)}
+                if preset_token not in listed and len(listed) >= max_presets:
+                    raise PtzError(409, "presets-full")
+                token = client.ptz_set_preset(target.profile_token, name, preset_token)
+            except onvif.OnvifUnsupported:
+                self.audit("ptz", username, source, detail + " unsupported")
+                raise PtzError(409, "presets-unsupported") from None
+            except onvif.OnvifError as exc:
+                self.audit("ptz", username, source, f"{detail} failed={type(exc).__name__}")
+                raise PtzError(502, "camera-error") from None
+        self.audit("ptz", username, source, f"{detail} preset={token[:64]}")
+        return token
+
+    def remove_preset(self, camera_id: str, username: str, source: str, preset_token: str) -> None:
+        target = self._target(camera_id)
+        detail = f"camera={camera_id} preset-remove preset={preset_token[:64]}"
+        with self._exclusive(camera_id, self.lock_wait):
+            try:
+                target.client_factory().ptz_remove_preset(target.profile_token, preset_token)
+            except onvif.OnvifUnsupported:
+                self.audit("ptz", username, source, detail + " unsupported")
+                raise PtzError(409, "presets-unsupported") from None
             except onvif.OnvifError as exc:
                 self.audit("ptz", username, source, f"{detail} failed={type(exc).__name__}")
                 raise PtzError(502, "camera-error") from None

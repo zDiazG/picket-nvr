@@ -192,6 +192,21 @@ def _check_token(value: str, what: str) -> str:
     return value
 
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+MAX_PRESET_NAME = 100
+
+
+def check_preset_name(name: object) -> str:
+    """A preset name: 1 to 100 characters after trimming, no control characters. The name is
+    the label the camera stores; the hub and the node list it back with the same limit."""
+    if not isinstance(name, str):
+        raise ValueError("invalid preset name")
+    cleaned = name.strip()
+    if not 1 <= len(cleaned) <= MAX_PRESET_NAME or _CONTROL.search(cleaned):
+        raise ValueError("invalid preset name")
+    return cleaned
+
+
 class OnvifClient:
     """One camera. Calls are serialised and spaced by the vendor's `min_interval`.
 
@@ -506,4 +521,29 @@ class OnvifClient:
         _check_token(preset_token, "preset token")
         self._settle()
         self.call("ptz", PTZ, "GotoPreset", f"<m:ProfileToken>{escape(profile_token)}</m:ProfileToken>"
+                  f"<m:PresetToken>{escape(preset_token)}</m:PresetToken>")
+
+    def ptz_set_preset(self, profile_token: str, name: str, preset_token: str | None = None) -> str:
+        """Save the camera's current position as a preset and return the preset token.
+
+        Without `preset_token` the camera picks one. With it, an existing preset of that token
+        is overwritten. The camera's answer is required to carry a token: a save that cannot be
+        addressed afterwards is reported as a fault."""
+        _check_token(profile_token, "profile token")
+        name = check_preset_name(name)
+        children = (f"<m:ProfileToken>{escape(profile_token)}</m:ProfileToken>"
+                    f"<m:PresetName>{escape(name)}</m:PresetName>")
+        if preset_token is not None:
+            _check_token(preset_token, "preset token")
+            children += f"<m:PresetToken>{escape(preset_token)}</m:PresetToken>"
+        root = self.call("ptz", PTZ, "SetPreset", children)
+        token = _first_text(root, "PresetToken")
+        if not token or not _SAFE_TOKEN.match(token):
+            raise OnvifFault("SetPreset: no usable preset token")
+        return token
+
+    def ptz_remove_preset(self, profile_token: str, preset_token: str) -> None:
+        _check_token(profile_token, "profile token")
+        _check_token(preset_token, "preset token")
+        self.call("ptz", PTZ, "RemovePreset", f"<m:ProfileToken>{escape(profile_token)}</m:ProfileToken>"
                   f"<m:PresetToken>{escape(preset_token)}</m:PresetToken>")

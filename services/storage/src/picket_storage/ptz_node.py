@@ -7,6 +7,8 @@ gets 403):
   POST /v1/ptz/{camera}                 move, stop or recall_preset; 202
   GET  /v1/ptz/{camera}/capabilities    what the last probe found
   GET  /v1/ptz/{camera}/presets         the camera's presets, read from the camera
+  POST /v1/ptz/{camera}/presets         save the current position as a preset; 201
+  DELETE /v1/ptz/{camera}/presets/{preset}   remove a preset; 200
 
 The commands run on the emergency pages' ``PtzController``: a move carries its duration as
 the ONVIF timeout, a timer stops the camera when the time is up, and a stop, a newer command
@@ -52,6 +54,7 @@ MAX_BODY_BYTES = 4096
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 PRESET_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 COMMAND_FIELDS = {"command_id", "lease_id", "sequence", "action", "pan", "tilt", "zoom", "duration_ms", "preset_id"}
+PRESET_FIELDS = {"name", "preset_id"}
 READY, NO_PTZ, FAILED = "ready", "no_ptz", "failed"
 NO_CAPABILITIES = {"ptz": False, "zoom": False, "presets": False}
 
@@ -306,6 +309,14 @@ def _failure(exc: PtzError) -> ApiError:
     return _unavailable("the camera's control connection did not answer")
 
 
+def _preset_failure(exc: PtzError) -> ApiError:
+    if exc.code == "presets-full":
+        return ApiError(409, "presets_full", f"the camera already holds {MAX_PRESETS} presets")
+    if exc.code == "presets-unsupported":
+        return ApiError(409, "presets_unsupported", "the camera reports no presets")
+    return _failure(exc)
+
+
 def _resolve(request: Request, need: str | None = None) -> tuple[PtzNode, str, dict]:
     """(node, camera id, capabilities) for a camera that can do ``need``; raises the contract's error."""
     if request.peer is None or request.peer.role != "hub":
@@ -413,6 +424,51 @@ def _presets(node: PtzNode, camera_id: str) -> list[dict]:
             if isinstance(p.get("token"), str) and PRESET_ID.match(p["token"])][:MAX_PRESETS]
 
 
+def post_preset(request: Request) -> Response:
+    """Save the camera's current position as a preset. The camera picks the token unless
+    ``preset_id`` names one, which overwrites that preset."""
+    if request.peer is None or request.peer.role != "hub":
+        raise ApiError(403, "forbidden", "only the hub may save a preset")
+    body = request.json()
+    if not isinstance(body, dict):
+        raise ApiError(400, "invalid_body", "the body must be a JSON object")
+    unknown = set(body) - PRESET_FIELDS
+    if unknown:
+        raise ApiError(400, "unknown_field", f"unknown fields: {', '.join(sorted(unknown))}")
+    try:
+        name = onvif.check_preset_name(body.get("name"))
+    except ValueError:
+        raise ApiError(400, "invalid_field", f"name must be 1 to {onvif.MAX_PRESET_NAME} characters, "
+                                             "without control characters") from None
+    preset_id = body.get("preset_id")
+    if preset_id is not None and (not isinstance(preset_id, str) or not PRESET_ID.match(preset_id)):
+        raise ApiError(400, "invalid_field", "preset_id must be a preset token")
+    node, camera_id, _ = _resolve(request, "presets")
+    who, source = f"hub:{request.peer.node_id}", request.client_ip or "-"
+    try:
+        token = node.controller.save_preset(camera_id, who, source, name, preset_id, max_presets=MAX_PRESETS)
+    except PtzError as exc:
+        raise _preset_failure(exc) from None
+    if not PRESET_ID.match(token):
+        raise _unavailable("the camera returned a preset token the node cannot use")
+    return Response(201, {"id": token, "name": name})
+
+
+def delete_preset(request: Request) -> Response:
+    if request.peer is None or request.peer.role != "hub":
+        raise ApiError(403, "forbidden", "only the hub may remove a preset")
+    preset_id = request.params["preset"]
+    node, camera_id, _ = _resolve(request, "presets")
+    if not PRESET_ID.match(preset_id) or not any(p["token"] == preset_id for p in _presets(node, camera_id)):
+        raise ApiError(404, "preset_not_found", "the camera reports no such preset")
+    who, source = f"hub:{request.peer.node_id}", request.client_ip or "-"
+    try:
+        node.controller.remove_preset(camera_id, who, source, preset_id)
+    except PtzError as exc:
+        raise _preset_failure(exc) from None
+    return Response(200, {"id": preset_id})
+
+
 def get_capabilities(request: Request) -> Response:
     if request.peer is None or request.peer.role != "hub":
         raise ApiError(403, "forbidden", "only the hub may read PTZ capabilities")
@@ -437,3 +493,5 @@ def register_ptz_routes(router: Router) -> None:
     router.add("POST", "/v1/ptz/{camera}", post_command, roles=("hub", "vision"), max_body=MAX_BODY_BYTES)
     router.add("GET", "/v1/ptz/{camera}/capabilities", get_capabilities, roles=("hub", "vision"))
     router.add("GET", "/v1/ptz/{camera}/presets", get_presets, roles=("hub", "vision"))
+    router.add("POST", "/v1/ptz/{camera}/presets", post_preset, roles=("hub", "vision"), max_body=MAX_BODY_BYTES)
+    router.add("DELETE", "/v1/ptz/{camera}/presets/{preset}", delete_preset, roles=("hub", "vision"))
