@@ -277,6 +277,35 @@ class Quirks(Base):
         c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
         self.assertEqual(waits, [])
 
+    def test_the_settle_time_counts_from_the_stop_so_only_the_rest_is_waited(self) -> None:
+        cam = self.camera()
+        waits: list[float] = []
+        now = [100.0]
+        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, vendor="yoosee",
+                              sleep=lambda s: (waits.append(s), now.__setitem__(0, now[0] + s)),
+                              clock=lambda: now[0])
+        c.ptz_stop("profile_main")
+        now[0] += 0.3   # 0.3 s of the 0.9 s settle time passed before the next move
+        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
+        self.assertEqual(len(waits), 1)
+        self.assertAlmostEqual(waits[0], 0.6, places=2)
+        self.assertEqual(cam.ptz_log[-2][0:4], ("ContinuousMove", "profile_main", 0.0, 0.0), "the stop was a zero-velocity move")
+        self.assertEqual(cam.ptz_log[-1][2], 0.25)
+
+    def test_a_move_longer_than_the_vendor_limit_is_cut_to_it(self) -> None:
+        cam = self.camera()
+        limit = onvif.QUIRKS["yoosee"].max_move_seconds
+        client(cam, vendor="yoosee").ptz_continuous_move("profile_main", pan=0.5, seconds=5.0)
+        self.assertEqual(cam.ptz_log[-1][5], f"PT{limit:.1f}S")
+
+    def test_a_camera_without_a_quirk_entry_is_not_cut_to_the_vendor_limit(self) -> None:
+        cam = self.camera()
+        for vendor in (None, "unknown-vendor"):
+            client(cam, vendor=vendor).ptz_continuous_move("profile_main", pan=0.5, seconds=5.0)
+            self.assertEqual(cam.ptz_log[-1][5], "PT5.0S", f"vendor {vendor!r} keeps the requested 5 s")
+        client(cam).ptz_continuous_move("profile_main", pan=0.5, seconds=30.0)
+        self.assertEqual(cam.ptz_log[-1][5], f"PT{onvif.MAX_MOVE_SECONDS:.1f}S", "only the module cap applies")
+
 
 if __name__ == "__main__":
     unittest.main()
