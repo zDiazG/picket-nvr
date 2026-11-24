@@ -47,7 +47,7 @@ MAX_EVENTS = 50
 TERMINATE_GRACE_S = 30.0       # SIGINT lets FFmpeg close the open segment; SIGKILL follows
 AUDIO_SILENT_SEGMENTS = 2      # this many segments without sound from an audio source restart the child
 AUDIO_RECHECK_S = 300.0        # a run without audio asks again this often whether the main stream has it
-AUDIO_PROBE_S = 10             # how long the audio probe may take
+AUDIO_PROBE_S = 20             # how long the audio probe may take; a main stream nobody reads takes about 8 s to open
 
 
 SUPERVISE_RESET_S = 60.0   # a recorder that ran this long before failing starts its backoff over
@@ -68,6 +68,8 @@ def _has_audio(url: str) -> bool:
     """True when the stream at `url` has an audio track right now (a short ffprobe)."""
     proc = subprocess.run(
         ["ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-timeout", str(RTSP_TIMEOUT_US),
+         # The default analysis reads 5 s of the stream, which doubles the time of a cold open.
+         "-analyzeduration", "1000000", "-probesize", "100000",
          "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", url],
         capture_output=True, text=True, timeout=AUDIO_PROBE_S, check=False)
     return proc.returncode == 0 and "audio" in proc.stdout

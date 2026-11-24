@@ -52,6 +52,26 @@ class Command(unittest.TestCase):
             make(self.root, audio_source_url="rtsp://192.0.2.1:554/onvif1")
 
 
+class Probe(unittest.TestCase):
+    def test_the_probe_reads_little_and_may_take_longer_than_a_warm_stream_needs(self) -> None:
+        from unittest import mock
+        done = mock.Mock(returncode=0, stdout="audio\n")
+        with mock.patch.object(recorder.subprocess, "run", return_value=done) as run:
+            self.assertTrue(recorder._has_audio(MAIN))
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[argv.index("-analyzeduration") + 1], "1000000")
+        self.assertEqual(argv[argv.index("-probesize") + 1], "100000")
+        # A main stream that nobody reads opens in about 8 s; the limit leaves room for that.
+        self.assertGreaterEqual(run.call_args.kwargs["timeout"], 20)
+        self.assertEqual(argv[-1], MAIN)
+
+    def test_a_probe_without_an_audio_track_or_with_an_error_is_false(self) -> None:
+        from unittest import mock
+        for done in (mock.Mock(returncode=0, stdout=""), mock.Mock(returncode=1, stdout="audio\n")):
+            with mock.patch.object(recorder.subprocess, "run", return_value=done):
+                self.assertFalse(recorder._has_audio(MAIN))
+
+
 class Decisions(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

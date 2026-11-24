@@ -116,7 +116,7 @@ exist. Otherwise recording continues and the reason is printed.
   only after it is listed.
 - Sound for a sub-profile recording comes from the `<id>_main` restream as a second
   input. Some cameras send no sound on the sub stream. Both inputs are timed by arrival,
-  so picture and sound keep their order. A short ffprobe (10 seconds at most) decides
+  so picture and sound keep their order. A short ffprobe (20 seconds at most) decides
   whether the main stream has sound. A run with sound restarts after two segments
   without sound. A run without sound asks again every 300 seconds. A failed probe means
   no sound for that run. The picture is never held back for sound.
