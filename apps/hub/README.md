@@ -111,6 +111,12 @@ requires the server certificate to carry exactly one node URI,
 name when the TLS handshake ends, before it sends the request, so a camera login in a request body
 never reaches another node.
 
+The hub also refuses a storage node whose certificate serial is in `revoked.json` in the directory
+of `storage.ca`, the list `pki revoke` writes. It checks the list at each handshake and on each
+response, and reads it again when the file changes, so a revoke needs no restart; a connection
+already open to that node carries at most one more request. Without the file nothing is revoked. A
+file that cannot be read or parsed refuses the node and logs the reason.
+
 ## How it works
 
 - **Accounts.** Argon2id hashes, sessions, settings and the audit log in SQLite under `data_dir`. A

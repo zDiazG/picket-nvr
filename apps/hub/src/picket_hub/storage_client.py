@@ -6,19 +6,25 @@ handshake it requires the server certificate to carry exactly one node URI,
 locate a node, they never identify it. The check runs when the handshake completes, before one
 byte of the request is sent, so a camera login in a request body never reaches a node with
 another identity. It runs again on the response headers, before any body is read or relayed.
+
+Both checks also refuse a node whose certificate serial is on the revocation list beside the CA
+certificate (``revoked.json``, see revocation.py). The list is re-read when it changes.
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import ssl
 from typing import Any
 
 import httpx
 
 from .config import StorageNode
+from .revocation import RevocationList
 
 URI_PREFIX = "urn:picket:node:"
+LOG = logging.getLogger("picket_hub.storage_client")
 
 
 class StorageUnavailable(Exception):
@@ -37,8 +43,9 @@ class StorageStatus(Exception):
         self.status, self.code, self.message = status, code, message
 
 
-def make_context(node: StorageNode) -> ssl.SSLContext:
+def make_context(node: StorageNode, revoked: RevocationList | None = None) -> ssl.SSLContext:
     expected = node.expected_san
+    revoked = revoked or RevocationList.beside(node.ca)
 
     class NodeSSLObject(ssl.SSLObject):
         """Refuses the connection when the handshake ends with another node's certificate."""
@@ -46,7 +53,7 @@ def make_context(node: StorageNode) -> ssl.SSLContext:
         def do_handshake(self) -> None:
             super().do_handshake()
             try:
-                check_peer_uri(self.getpeercert(), expected)
+                check_peer(self.getpeercert(), expected, revoked)
             except StorageRefused as exc:
                 raise ssl.SSLCertVerificationError(str(exc)) from None
 
@@ -66,10 +73,19 @@ def check_peer_uri(certificate: dict | None, expected: str) -> None:
         raise StorageRefused("the storage node presented an unexpected identity")
 
 
+def check_peer(certificate: dict | None, expected: str, revoked: RevocationList) -> None:
+    check_peer_uri(certificate, expected)
+    reason = revoked.refusal(certificate)
+    if reason:
+        LOG.warning("refused the storage node certificate: %s", reason)
+        raise StorageRefused(f"the storage node certificate is revoked ({reason})")
+
+
 class StorageClient:
     def __init__(self, node: StorageNode) -> None:
         self.node = node
-        self._context = make_context(node)
+        self._revoked = RevocationList.beside(node.ca)
+        self._context = make_context(node, self._revoked)
         self._client = self._new_client()
 
     def _new_client(self) -> httpx.AsyncClient:
@@ -90,15 +106,18 @@ class StorageClient:
             cause = exc
             while cause is not None:
                 if isinstance(cause, ssl.SSLCertVerificationError):
-                    identity = "unexpected identity" in str(cause)
-                    raise StorageRefused("the storage node presented an unexpected identity" if identity
-                                         else "the storage node certificate was not accepted") from exc
+                    if "unexpected identity" in str(cause):
+                        raise StorageRefused("the storage node presented an unexpected identity") from exc
+                    if "is revoked" in str(cause):
+                        raise StorageRefused("the storage node certificate is revoked") from exc
+                    raise StorageRefused("the storage node certificate was not accepted") from exc
                 cause = cause.__cause__ or cause.__context__
             raise StorageUnavailable(f"storage node unreachable: {type(exc).__name__}") from exc
         try:
             stream = response.extensions.get("network_stream")
             ssl_object = stream.get_extra_info("ssl_object") if stream is not None else None
-            check_peer_uri(ssl_object.getpeercert() if ssl_object is not None else None, self.node.expected_san)
+            check_peer(ssl_object.getpeercert() if ssl_object is not None else None, self.node.expected_san,
+                       self._revoked)
         except StorageUnavailable:
             await response.aclose()
             old, self._client = self._client, self._new_client()   # drop pooled connections to that peer
