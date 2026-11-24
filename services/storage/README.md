@@ -221,6 +221,9 @@ replaces or removes one camera's streams through `PUT` and `DELETE /api/streams`
 Other cameras keep their streams and their recorders. The child restarts only when the
 API does not answer or when the socket path is longer than 100 bytes. The answer of a
 camera change says which of the two happened (`restreamer_restarted`).
+When the path is too long the node prints `restreamer control socket disabled` at start,
+live relay answers `503 live_disabled`, and every camera change restarts the child. Use a state
+directory short enough for `<state-dir>/restreamer-api/api.sock` to fit.
 
 ## Live relay
 

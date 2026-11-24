@@ -13,6 +13,18 @@ from picket_storage import server
 from . import pki
 
 
+def send(connection: http.client.HTTPSConnection, method: str, path: str, body: bytes | None,
+         headers: dict[str, str] | None) -> None:
+    """Send a request. A server that refuses a request after its headers may answer and close
+    before a large body is written; the write then fails although the answer is waiting, so the
+    caller still reads the response. A failure with no answer surfaces from getresponse."""
+    try:
+        connection.request(method, path, body=body, headers=headers or {})
+    except (ssl.SSLError, BrokenPipeError, ConnectionResetError):
+        if body is None or connection.sock is None:   # no body to blame, or the handshake itself failed
+            raise
+
+
 class ApiFixture:
     """Starts an ApiServer on a loopback port. Certificates: ``hub`` and ``vision`` are valid
     client certificates, ``other_ca_vision`` comes from a CA the server does not trust."""
@@ -52,7 +64,7 @@ class ApiFixture:
         context = pki.client_context(self.ca.certificate, self.clients[client] if client else None)
         connection = http.client.HTTPSConnection("127.0.0.1", self.api.port, context=context, timeout=timeout)
         try:
-            connection.request(method, path, body=body, headers=headers or {})
+            send(connection, method, path, body, headers)
             response = connection.getresponse()
             raw = response.read()
             parsed = json.loads(raw) if raw and response.getheader("Content-Type") == "application/json" else None
@@ -66,7 +78,7 @@ class ApiFixture:
         context = pki.client_context(self.ca.certificate, self.clients[client] if client else None)
         connection = http.client.HTTPSConnection("127.0.0.1", self.api.port, context=context, timeout=timeout)
         try:
-            connection.request(method, path, body=body, headers=headers or {})
+            send(connection, method, path, body, headers)
             response = connection.getresponse()
             data = response.read()
             return response.status, {k.lower(): v for k, v in response.getheaders()}, data

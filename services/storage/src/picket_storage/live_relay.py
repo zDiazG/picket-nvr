@@ -64,7 +64,9 @@ def read_live(request: Request) -> Response:
     restreamer = getattr(service, "restreamer", None)
     socket_path = getattr(restreamer, "api_socket", None)
     if context.config.live_relays == 0 or socket_path is None or getattr(service, "live_slots", None) is None:
-        raise _unavailable("live_disabled", "this node does not relay live video")
+        reason = ("this node does not relay live video" if context.config.live_relays == 0 or restreamer is None
+                  else "the restreamer control socket is not available; its path may be too long")
+        raise _unavailable("live_disabled", reason)
     slots: threading.BoundedSemaphore = service.live_slots
     if not slots.acquire(blocking=False):
         raise _unavailable("live_busy", "every live relay slot is in use")

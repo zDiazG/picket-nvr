@@ -122,6 +122,12 @@ class LiveRelay(unittest.TestCase):
         status, _headers, body = self.node.call("GET", self.path, "hub")
         self.assertEqual((status, body["code"]), (503, "live_disabled"))
 
+    def test_a_dropped_control_socket_is_named_in_the_answer(self) -> None:
+        self.service.restreamer.api_socket = None
+        status, _headers, body = self.node.call("GET", self.path, "hub")
+        self.assertEqual((status, body["code"]), (503, "live_disabled"))
+        self.assertIn("control socket", body["message"])
+
     def test_slots_are_bounded_and_freed_when_the_hub_leaves(self) -> None:
         self.set_limit(1)
         self.service.live_slots = type(self.service.live_slots)(1)

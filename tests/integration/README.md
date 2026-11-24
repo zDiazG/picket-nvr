@@ -51,5 +51,5 @@ throwaway CA made for each run.
 
 The restreamer's control socket lives under the node's state directory. Its path must fit the
 100-byte Unix socket limit. The test uses a short state directory for this reason. With a longer
-path the node starts without the socket, and the hub reports `503 camera_offline` for live view
-with no message about the path.
+path the node prints `restreamer control socket disabled` at start and runs without the socket, and
+live view fails.
