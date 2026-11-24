@@ -82,6 +82,9 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Changed
 
+- Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`
+  (it was `secondary`), matching `main`. Requests still accept `primary` and `secondary`
+  as aliases of `main` and `sub`.
 - Storage OpenAPI 0.9.0 and hub role: `POST /v1/cameras` and `PATCH /v1/cameras/{camera}`
   refuse a bare host (an address without a port) with 400 `port_required`. A bare host
   used to be saved with a default port, so a camera on another port looked offline. An

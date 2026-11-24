@@ -375,7 +375,7 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
         return {"probed_by_node_id": config.storage.node_id, "profiles": profiles,
                 "capabilities": {"ptz": bool(raw.get("ptz")), "zoom": False, "presets": False,
                                  "audio": any(isinstance(p, dict) and p.get("audio") for p in listed)},
-                "suggested": {"main": suggested.get("main"), "secondary": suggested.get("sub")},
+                "suggested": {"main": suggested.get("main"), "sub": suggested.get("sub")},
                 "discovery": discovery_view(raw.get("discovery"))}
 
     @api.post("/cameras/discover")
