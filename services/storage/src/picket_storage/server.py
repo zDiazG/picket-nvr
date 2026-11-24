@@ -13,6 +13,8 @@ subject; this module fixes the exact form):
   * each appears exactly once; a certificate that carries anything else is refused
 
 The certificate must chain to ``listen.client_ca``; TLS checks that before a handler runs.
+A certificate whose serial is on the revocation list beside ``client_ca`` (revocation.py) is
+refused right after the handshake, and again on each request of a kept-alive connection.
 Whether a role may call a route is checked per route, and an optional allow list narrows a
 role to named node IDs (the hub's node registry supplies it once the hub exists).
 
@@ -36,6 +38,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 from urllib.parse import parse_qsl, urlsplit
+
+from .revocation import RevocationList
 
 LOG = logging.getLogger("picket_storage.server")
 
@@ -291,6 +295,9 @@ class _Handler(BaseHTTPRequestHandler):
                 raise ApiError(414, "target_too_long", "the request target is too long")
             self._check_version()
             parts = urlsplit(self.path)
+            refusal = self.server.revoked(self._peer_certificate(), self.client_address[0])
+            if refusal:
+                raise ApiError(401, "unauthorized", "this certificate is not accepted", {"Connection": "close"})
             route, params = self.server.router.match(method, parts.path)
             peer = None
             if route.roles is not None:
@@ -438,12 +445,21 @@ class NodeServer(ThreadingHTTPServer):
     request_queue_size = 32
 
     def __init__(self, address: tuple[str, int], ssl_context: ssl.SSLContext, router: Router, context: Any,
-                 allowed_nodes: dict[str, frozenset[str]] | None = None) -> None:
+                 allowed_nodes: dict[str, frozenset[str]] | None = None,
+                 revocation: RevocationList | None = None) -> None:
         self.ssl_context = ssl_context
         self.router = router
         self.context = context
         self.allowed_nodes = allowed_nodes
+        self.revocation = revocation
         super().__init__(address, _Handler)
+
+    def revoked(self, certificate: dict | None, client: str) -> str | None:
+        """The reason to refuse this peer certificate, logged, or None."""
+        reason = self.revocation.refusal(certificate) if self.revocation is not None else None
+        if reason:
+            LOG.warning("refused a client certificate from %s: %s", client, reason)
+        return reason
 
     def get_request(self):  # noqa: ANN201
         sock, addr = self.socket.accept()
@@ -457,6 +473,9 @@ class NodeServer(ThreadingHTTPServer):
             request.settimeout(_Handler.timeout)
             request.do_handshake()
         except (ssl.SSLError, OSError):
+            self.shutdown_request(request)
+            return
+        if self.revoked(request.getpeercert(), client_address[0]):
             self.shutdown_request(request)
             return
         super().process_request_thread(request, client_address)
@@ -490,7 +509,7 @@ class ApiServer:
         address or the certificate files are unusable; the caller decides what that means."""
         ssl_context = build_ssl_context(self.certificate, self.key, self.client_ca)
         self.httpd = NodeServer((self.address, self.port), ssl_context, self.router, self.context,
-                                self.allowed_nodes)
+                                self.allowed_nodes, RevocationList.beside(self.client_ca))
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.2},
                                        name="storage-api", daemon=True)

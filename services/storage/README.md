@@ -380,6 +380,13 @@ are capped before they are read. The node checks the client certificate against
 the subject CN. The server key is read from the credential named by
 `listen.tls_key_credential`, never from an argument.
 
+The node refuses a client certificate whose serial is in `revoked.json` in the directory
+of `listen.client_ca`, the list that `pki revoke` writes and `pki install --revoked` places
+there. It checks the list after each handshake and on each request, and reads it again when
+the file changes, so a revoke needs no restart. Without the file nothing is revoked. A file
+that cannot be read or parsed refuses every client certificate and logs the reason until it
+is fixed. Browser routes without a client certificate are not affected.
+
 Clip uploads take the `Content-SHA256` header and the query parameters `camera`,
 `start`, `end`, `producer_id` and `profile` (`main` or `sub`, default `main`). The node
 refuses media whose duration differs from the declared window by more than 2 seconds.

@@ -31,7 +31,10 @@ See [architecture.md](architecture.md#mtls-identities).
 
 The CA key stays on the admin machine with mode 0600, and `pki sign` refuses to run on a
 node. A node's key is generated on the node and is never printed. `pki revoke` adds a
-certificate to a deny list.
+certificate to a deny list, `revoked.json` beside the CA certificate. The storage node and the hub
+read that list from the directory of their CA certificate, refuse a listed peer at the next
+handshake or request, and refuse every peer while the list cannot be parsed. A revoke reaches a
+node once the new list is in place there, for example by running `pki install --revoked` again.
 
 ## Emergency access on the storage node
 
