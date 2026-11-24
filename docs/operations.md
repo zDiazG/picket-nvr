@@ -21,6 +21,9 @@ The usual order, run as the deploying user:
 2. `picket-deploy bootstrap` installs what the role needs: packages, and the go2rtc binary
    pinned in `manifest/artifacts.toml`, verified against its SHA-256. A failed run resumes
    where it stopped. `--print-sudoers` prints the one sudoers rule that unattended runs need.
+   The rule names `/usr/lib/picket/root-helper`. Install the helper there, owned by root and
+   not writable by group or others. The command refuses to print the rule otherwise, and it
+   refuses any `--helper` path other than that one.
 3. `picket-deploy pki request --role storage ...` on the node creates its key and a signing
    request. `pki sign` on the admin machine signs it. `pki install` on the node verifies the
    result and installs key, certificate and CA certificate. `pki init` creates the CA once.

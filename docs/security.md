@@ -81,4 +81,5 @@ and reach go2rtc only through its configuration file, also mode 0600.
 - Exit status is 0 when done, 2 when refused and 1 on failure.
 
 Unattended runs need one sudoers rule: the deploying user may run the helper as root without
-a password, and nothing else (`picket-deploy bootstrap --print-sudoers`).
+a password, and nothing else (`picket-deploy bootstrap --print-sudoers`). The rule names the
+root-owned copy `/usr/lib/picket/root-helper`, never a file in the source tree or on `PATH`.

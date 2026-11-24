@@ -39,6 +39,10 @@ class Step:
         return [self.verb] + [f"<staged:{a.name}>" if isinstance(a, Stage) else a for a in self.args]
 
 
+# The root-owned copy a sudoers rule may name. Writable by root only, so the deploying user cannot swap it.
+INSTALLED_HELPER = "/usr/lib/picket/root-helper"
+
+
 def sudoers_rule(helper: str, user: str | None = None) -> str:
     """The one rule unattended runs need: the helper without a password, nothing else."""
     import getpass
@@ -99,10 +103,10 @@ class HelperRunner(RootRunner):
             result = self._run(self.command(Step("check access", "ping"), {}), capture_output=True, text=True)
         except FileNotFoundError:
             raise RunnerError("sudo is not installed; install it and this rule "
-                              f"(picket-deploy bootstrap --print-sudoers): {sudoers_rule(self.helper)}") from None
+                              f"(picket-deploy bootstrap --print-sudoers): {sudoers_rule(INSTALLED_HELPER)}") from None
         if result.returncode != 0:
             raise RunnerError("sudo -n cannot run the helper without a password; install this rule "
-                              f"(picket-deploy bootstrap --print-sudoers): {sudoers_rule(self.helper)}")
+                              f"(picket-deploy bootstrap --print-sudoers): {sudoers_rule(INSTALLED_HELPER)}")
 
     def run(self, step: Step) -> str:
         paths = self.stage(step)
