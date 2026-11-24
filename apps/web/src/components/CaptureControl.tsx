@@ -14,7 +14,11 @@ const NOTE_MS = 12_000;
 const SWAP_MS = 220;
 const NOTE_WIDTH = 288;
 
-const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+/** Interface motion off. Before the switches are resolved (no root attribute), the OS setting decides. */
+const calm = () => {
+  const set = document.documentElement.dataset.motionInterface;
+  return set ? set === 'off' : window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+};
 const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 interface Note {
