@@ -135,12 +135,17 @@ class StorageClient:
         """A camera write, probe or test. The body may hold a camera login: it is sent once over
         this mTLS connection and never logged or kept. Error statuses are raised with the node's
         code and message, which never repeat a secret."""
+        return (await self.write_json_status(method, path, body, ok))[1]
+
+    async def write_json_status(self, method: str, path: str, body: dict | None,
+                                ok: tuple[int, ...] = (200, 201)) -> tuple[int, dict]:
+        """Like write_json, with the node's status, for routes whose 200 and 201 differ."""
         response = await self._send(path, method=method, json_body=body)
         if response.status_code not in ok:
             raise await self._error(response)
         try:
             await response.aread()
-            return response.json()
+            return response.status_code, response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise StorageUnavailable("the storage node sent an unreadable answer") from exc
         finally:

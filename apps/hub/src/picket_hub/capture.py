@@ -123,14 +123,15 @@ def capture_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key)
         payload = {"request_id": body.request_id, "deadline": _format(deadline),
                    "part_seconds": DEFAULT_PART_SECONDS, "requested_profile": "main"}
         try:
-            created = await hub().storage.write_json("POST", f"/v1/capture/{camera_id}", payload, ok=(200, 201))
+            status, created = await hub().storage.write_json_status(
+                "POST", f"/v1/capture/{camera_id}", payload, ok=(200, 201))
         except (StorageStatus, StorageUnavailable) as exc:
             audit(request, session, "capture.start", camera_id, "failure")
             raise node_failure(exc, ApiError) from None
         audit(request, session, "capture.start", camera_id, "success")
         if isinstance(created, dict) and isinstance(created.get("session_id"), str):
             await run_in_threadpool(hub().accounts.remember_capture_owner, created["session_id"], session.user.id, camera_id)
-        return JSONResponse(created, status_code=201)
+        return JSONResponse(created, status_code=status)   # 200 for a repeated request_id, 201 for a new session
 
     @api.get("/cameras/{camera_id}/capture")
     async def get_capture(camera_id: str, session: SessionDep):
