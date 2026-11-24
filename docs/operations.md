@@ -129,3 +129,18 @@ PATH [--replace]` restores an archive that lies inside `/var/lib/picket`. The ar
 the state databases and the configuration, not the media. Credentials are not in the archive
 and have to be put back by hand. See
 [services/storage/README.md](../services/storage/README.md#backup-and-restore).
+
+## Coverage and restore drills
+
+`python3 tools/drills/coverage.py --index PATH --camera ID [--end ISO8601Z] [--hours 72]
+[--gap-seconds 5] [--min-share 0.99] [--json FILE]` reports the covered time of one camera
+in a window that ends at `--end` (default now). The index is opened read-only. Exit code 0
+means the window passes: verified segments cover at least `--min-share` of it. Exit code 1
+means it fails. Uncovered time at either edge of the window counts as a gap.
+
+`python3 tools/drills/restore.py ARCHIVE` restores a backup archive into a temporary
+directory, with a new media root, and rebuilds the media index there. Exit code 0 means
+the drill passes: the archive verifies, the restore finishes with media intact, and the
+rebuilt index has the same row count and segment IDs as the media sidecars inside the
+archive. Exit code 1 prints the reason. The archive must hold at least one segment
+(`--clip` or `--segment-id` at backup time), because the manifest records no index snapshot.
