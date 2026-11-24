@@ -496,6 +496,19 @@ export function mockHub(): Plugin {
           if (!camera.ptz) return err(res, 409, 'ptz_unsupported', 'This camera does not report PTZ.');
           return send(res, 200, { presets: [{ id: 'gate', name: 'Gate' }, { id: 'driveway', name: 'Driveway' }, { id: 'door', name: 'Side door' }] });
         }
+        if (sub === '/presets' && method === 'POST') {
+          // The mock keeps no preset store: a save answers with the name it was given.
+          if (UNAVAILABLE.has('ptz')) return err(res, 501, 'not_implemented', 'Not implemented yet.');
+          if (!camera.ptz) return err(res, 409, 'ptz_unsupported', 'This camera does not report PTZ.');
+          const b = await readJson(req);
+          const name = typeof b.name === 'string' ? b.name.trim() : '';
+          if (!name) return err(res, 400, 'invalid_field', 'name must be 1 to 100 characters.');
+          return send(res, 201, { id: `mock-${Date.now().toString(36)}`, name });
+        }
+        if (sub.startsWith('/presets/') && method === 'DELETE') {
+          if (UNAVAILABLE.has('ptz')) return err(res, 501, 'not_implemented', 'Not implemented yet.');
+          return send(res, 204);
+        }
         if (sub === '/credentials' && method === 'PUT') return cameraAdmin('credentials', req, res, user, session, camera);
         if (sub === '/live' && method === 'POST') {
           const b = await readJson(req);

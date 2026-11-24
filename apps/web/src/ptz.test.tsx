@@ -361,6 +361,57 @@ describe('presets', () => {
   });
 });
 
+describe('saving and removing presets', () => {
+  const typeName = (name: string) => userEvent.setup().type(screen.getByLabelText('Preset name'), name);
+
+  it('saves the current position under the trimmed name, clears the field and lists the presets again', async () => {
+    const user = userEvent.setup();
+    const h = hubFor({
+      'POST /cameras/cam02/presets': ({ body }) => json(201, { id: '4', name: (body as { name: string }).name }),
+    });
+    mountPad();
+    await screen.findByRole('list', { name: 'Presets' });
+    const save = screen.getByRole('button', { name: 'Save current position' });
+    expect(save).toBeDisabled();
+    await user.type(screen.getByLabelText('Preset name'), '  Driveway ');
+    expect(save).toBeEnabled();
+    await user.click(save);
+    expect(await screen.findByText('Saved preset Driveway.')).toBeInTheDocument();
+    expect((h.find('POST', '/cameras/cam02/presets')[0]?.body as unknown)).toEqual({ name: 'Driveway' });
+    expect(screen.getByLabelText('Preset name')).toHaveValue('');
+    await waitFor(() => expect(h.find('GET', '/cameras/cam02/presets')).toHaveLength(2));
+  });
+
+  it('removes a preset from the list and says which one went', async () => {
+    const h = hubFor({ 'DELETE /cameras/cam02/presets/gate': () => new Response(null, { status: 204 }) });
+    mountPad();
+    await screen.findByRole('list', { name: 'Presets' });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Delete preset Gate' }));
+    await waitFor(() => expect(h.find('DELETE', '/cameras/cam02/presets/gate')).toHaveLength(1));
+    expect(await screen.findByText('Deleted preset Gate.')).toBeInTheDocument();
+  });
+
+  it('keeps the typed name and shows the refusal when the camera has no room for another preset', async () => {
+    hubFor({ 'POST /cameras/cam02/presets': () => apiError(409, 'presets_full', 'the camera already holds 256 presets') });
+    mountPad();
+    await screen.findByRole('list', { name: 'Presets' });
+    await typeName('Gate 2');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save current position' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('the camera already holds 256 presets');
+    expect(screen.getByLabelText('Preset name')).toHaveValue('Gate 2');
+    expect(screen.getByRole('button', { name: 'Pan left' })).toBeInTheDocument();
+  });
+
+  it('shows the save and delete controls only to a user who may move the camera', async () => {
+    hubFor();
+    mountPad(ptzCamera({ actions: ['view_live', 'view_archive'] }));
+    expect(await screen.findByRole('list', { name: 'Presets' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save current position' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Preset name')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Delete preset/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('where the pad appears', () => {
   function mountApp(hash: string, cam: Camera, routes: Record<string, Handler> = {}) {
     window.location.hash = hash;

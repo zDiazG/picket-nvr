@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { acquirePtzControl, HubError, listPtzPresets, newSessionId, postPtz } from '../api/client.ts';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { acquirePtzControl, createPtzPreset, deletePtzPreset, HubError, listPtzPresets, newSessionId, postPtz } from '../api/client.ts';
 import type { Camera, PtzCommand, PtzPreset } from '../api/types.ts';
 import { HIDE_AFTER_USE_MS, HIDE_UNUSED_MS, PRESS_SPEED, createPtzPulse, readPtzView, writePtzView, type PtzPulse, type PtzVector, type PtzView } from '../lib/ptz.ts';
 import { useResource } from '../lib/resource.ts';
@@ -79,6 +79,8 @@ export function PtzControl({ camera }: { camera: Camera }) {
   const [open, setOpen] = useState(true);
   const [held, setHeld] = useState(false);
   const [uses, setUses] = useState(0);   // each use restarts the hide timer
+  const [presetName, setPresetName] = useState('');
+  const [presetBusy, setPresetBusy] = useState(false);
   const controlRef = useRef<{ lease: Promise<{ lease_id: string; sequence: number }> | null; sequence: number; at: number }>({ lease: null, sequence: 0, at: 0 });
   const pulseRef = useRef<PtzPulse | null>(null);
 
@@ -182,6 +184,45 @@ export function PtzControl({ camera }: { camera: Camera }) {
     } catch (e) {
       if (e instanceof HubError && e.status === 501) setUnavailable(true);
       else setError(describePtzError(e));
+    }
+  }
+
+  // Saving and removing need the same grant as moving: the pad's own check, repeated for the preset controls.
+  const canManage = camera.actions.includes('ptz');
+
+  async function savePreset(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const name = presetName.trim();
+    if (!name || presetBusy) return;
+    setError(null);
+    setNote(null);
+    setPresetBusy(true);
+    try {
+      const saved = await createPtzPreset(camera.id, { name });
+      setPresetName('');
+      setNote(`Saved preset ${saved.name}.`);
+      presets.reload();
+    } catch (err) {
+      if (err instanceof HubError && err.status === 501) setUnavailable(true);
+      else setError(describePtzError(err));
+    } finally {
+      setPresetBusy(false);
+    }
+  }
+
+  async function removePreset(p: PtzPreset) {
+    setError(null);
+    setNote(null);
+    setPresetBusy(true);
+    try {
+      await deletePtzPreset(camera.id, p.id);
+      setNote(`Deleted preset ${p.name || p.id}.`);
+      presets.reload();
+    } catch (err) {
+      if (err instanceof HubError && err.status === 501) setUnavailable(true);
+      else setError(describePtzError(err));
+    } finally {
+      setPresetBusy(false);
     }
   }
 
@@ -301,12 +342,41 @@ export function PtzControl({ camera }: { camera: Camera }) {
               ) : (
                 <ul className="flex max-h-32 flex-wrap gap-1 overflow-y-auto" aria-label="Presets">
                   {presets.data.map((p) => (
-                    <li key={p.id}>
+                    <li key={p.id} className="flex items-center gap-0.5">
                       <button type="button" className="btn !min-h-7 !px-2 text-xs" onClick={() => void recall(p)}>{p.name || p.id}</button>
+                      {canManage && (
+                        <button
+                          type="button"
+                          className="btn !min-h-7 !px-1.5 text-xs"
+                          aria-label={`Delete preset ${p.name || p.id}`}
+                          title="Delete preset"
+                          disabled={presetBusy}
+                          onClick={() => void removePreset(p)}
+                        >
+                          Delete
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
               ))}
+            {canManage && (
+              <form className="flex flex-wrap items-center gap-1" aria-label="Save current position" onSubmit={(e) => void savePreset(e)}>
+                <label className="sr-only" htmlFor={`ptz-preset-name-${camera.id}`}>Preset name</label>
+                <input
+                  id={`ptz-preset-name-${camera.id}`}
+                  className="field !min-h-7 min-w-0 flex-1 !py-0.5 text-xs"
+                  value={presetName}
+                  maxLength={100}
+                  placeholder="Preset name"
+                  autoComplete="off"
+                  onChange={(e) => setPresetName(e.target.value)}
+                />
+                <button type="submit" className="btn !min-h-7 !px-2 text-xs" disabled={presetBusy || presetName.trim() === ''}>
+                  Save current position
+                </button>
+              </form>
+            )}
           </div>
         )}
       </div>

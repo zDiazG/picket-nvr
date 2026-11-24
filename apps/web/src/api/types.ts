@@ -79,6 +79,7 @@ export type PtzControlLease = S['PtzControlLease'];
 export type CaptureSession = S['CaptureSession'];
 export type CaptureRequest = S['CaptureRequest'];
 export type PtzPreset = S['PtzPreset'];
+export type PtzPresetCreate = S['PtzPresetCreate'];
 export type NodeClip = S['ClipItem'];
 export type NodeClipPage = S['ClipPage'];
 export type PtzResult = S['PtzResult'];
