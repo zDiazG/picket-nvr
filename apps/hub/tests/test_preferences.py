@@ -83,7 +83,8 @@ def test_the_built_in_themes_pass_their_own_rule():
 
 
 def test_the_default_appearance_is_graphite_unlocked_without_palettes(admin, viewer):
-    expected = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False, "palettes": []}
+    expected = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False, "palettes": [],
+                "motion": preferences.DEFAULT_MOTION}
     assert admin.get(f"{API}/settings/appearance").json() == expected
     assert viewer.get(f"{API}/settings/appearance").json() == expected          # any signed-in user reads it
     assert Browser(TestClient(admin.app, base_url=ORIGIN)).get(f"{API}/settings/appearance").status_code == 401
@@ -174,9 +175,9 @@ def test_only_an_admin_writes_the_appearance(admin, viewer):
 
 
 def test_user_settings_start_empty_and_persist_per_user(admin, viewer):
-    empty = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}}
+    empty = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None}
     assert admin.get(f"{API}/me/settings").json() == empty
-    chosen = {"theme": "amoled", "scale": 115, "camera_layout": {"group_id": None, "columns": 4}}
+    chosen = {"theme": "amoled", "scale": 115, "camera_layout": {"group_id": None, "columns": 4}, "motion": None}
     assert put_me(admin, theme="amoled", scale=115, camera_layout=chosen["camera_layout"]).json() == chosen
     assert admin.get(f"{API}/me/settings").json() == chosen
     assert viewer.get(f"{API}/me/settings").json() == empty                      # another user is untouched
@@ -244,3 +245,81 @@ def test_the_stored_document_is_json_the_hub_wrote(admin):
     with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw:
         value = raw.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()[0]
     assert json.loads(value)["palettes"][0]["id"] == "harbour"
+
+
+# -- animation switches ----------------------------------------------------------------------
+def motion(**change) -> dict:
+    return {"enabled": True, "categories": {"brand": True, "recording": True, "interface": True},
+            "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True, **change}
+
+
+def override(enabled=None, categories=None, brand=None) -> dict:
+    return {"enabled": enabled,
+            "categories": {"brand": None, "recording": None, "interface": None, **(categories or {})},
+            "brand": {"glance": None, "blink": None, "pupil": None, **(brand or {})}}
+
+
+def test_a_document_stored_without_motion_reads_as_every_switch_on(admin):
+    old = {"default_theme": "light", "default_scale": 100, "accent": None, "locked": False, "palettes": []}
+    user_id = admin.get(f"{API}/me").json()["id"]
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw, raw:
+        raw.execute("INSERT INTO settings(key, value) VALUES ('appearance', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(old),))
+        raw.execute("INSERT INTO user_settings(user_id, value, updated_utc) VALUES (?,?,?)",
+                    (user_id, json.dumps({"theme": None, "scale": 95,
+                                          "camera_layout": {"group_id": None, "columns": None}}),
+                     "2026-11-24T00:00:00Z"))
+    body = admin.get(f"{API}/settings/appearance").json()
+    assert body["default_theme"] == "light" and body["motion"] == motion()
+    mine = admin.get(f"{API}/me/settings").json()
+    assert mine["scale"] == 95 and mine["motion"] is None
+
+
+def test_an_admin_stores_the_motion_switches_and_an_omitted_motion_keeps_them(admin, viewer):
+    chosen = motion(enabled=True, categories={"brand": False, "recording": True, "interface": False},
+                    brand={"glance": True, "blink": False, "pupil": True}, users_may_change=False)
+    response = put(admin, appearance(motion=chosen))
+    assert response.status_code == 200, response.text
+    assert response.json()["motion"] == chosen
+    assert viewer.get(f"{API}/settings/appearance").json()["motion"] == chosen
+    kept = put(admin, appearance(default_scale=110))                            # no motion in the body
+    assert kept.status_code == 200 and kept.json()["motion"] == chosen
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw:
+        value = json.loads(raw.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()[0])
+    assert value["motion"] == chosen
+
+
+@pytest.mark.parametrize("bad", [
+    None, "off", motion(enabled="yes"), motion(enabled=1), motion(users_may_change=None),
+    motion(surprise=True), motion(categories={"brand": True, "recording": True}),
+    motion(categories={"brand": True, "recording": True, "interface": True, "timeline": True}),
+    motion(brand={"glance": True, "blink": True, "pupil": "no"}),
+    motion(brand={"glance": True, "blink": True, "pupil": True, "wink": True}),
+])
+def test_malformed_motion_switches_are_a_400(admin, bad):
+    response = put(admin, appearance(motion=bad))
+    assert response.status_code == 400 and response.json()["code"] == "invalid_request", bad
+    assert admin.get(f"{API}/settings/appearance").json()["motion"] == motion()
+
+
+def test_a_user_stores_motion_overrides_as_given(admin, viewer):
+    assert put(admin, appearance(motion=motion(users_may_change=False))).status_code == 200
+    mine = override(enabled=None, categories={"brand": False}, brand={"pupil": True})
+    response = put_me(viewer, motion=mine)
+    assert response.status_code == 200, response.text                         # stored even when users may not change
+    assert response.json()["motion"] == mine
+    assert viewer.get(f"{API}/me/settings").json()["motion"] == mine
+    assert admin.get(f"{API}/me/settings").json()["motion"] is None             # another user is untouched
+    kept = put_me(viewer, scale=90)                                             # no motion in the body
+    assert kept.status_code == 200 and kept.json()["motion"] == mine
+    cleared = put_me(viewer, motion=None)
+    assert cleared.status_code == 200 and cleared.json()["motion"] is None
+
+
+@pytest.mark.parametrize("bad", [
+    "off", {"enabled": None}, override(enabled="no"), {**override(), "users_may_change": True},
+    override(categories={"timeline": None}), override(brand={"wink": False}), override(brand={"blink": 0}),
+])
+def test_malformed_motion_overrides_are_a_400(admin, bad):
+    response = put_me(admin, motion=bad)
+    assert response.status_code == 400 and response.json()["code"] == "invalid_request", bad

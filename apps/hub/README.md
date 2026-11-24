@@ -154,6 +154,11 @@ never reaches another node.
   means the instance default. While the instance is locked, a request that sets a theme or scale is `403`
   `appearance_locked`, and the layout can still change. A user theme that names a palette an admin has since
   removed reads as null. Groups do not exist yet, so a layout `group_id` is `422` `unknown_group`.
+- **Animation switches.** The appearance carries `motion`: a master switch, the categories `brand`,
+  `recording` and `interface`, the logo-eye actions `glance`, `blink` and `pupil`, and `users_may_change`,
+  all true by default and for documents stored before the field existed. `/me/settings` carries the
+  user's `motion` overrides, each nullable (null follows the instance), stored as given. A write that
+  omits `motion` keeps the stored value. The hub only stores the switches; the browser applies them.
 - **Live.** `POST /cameras/{id}/live` creates a session (`201`; `200` when the session ID already
   exists) and answers with `connect_path` and `playlist_path`, both under `/api/v1/live-sessions/{id}`.
   A session is renewed while its viewer plays. It ends 30 s after the last renewal
