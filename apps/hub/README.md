@@ -1,4 +1,4 @@
-# picket-hub
+# Hub
 
 The Picket NVR hub. It serves the web interface and the browser API under
 `/api/v1`, owns accounts and sessions, turns the camera's live stream from the storage node into
@@ -20,7 +20,8 @@ the instance appearance, per-user preferences, `/health`, `/about`.
 Every other operation of the contract answers `501` with the standard error body.
 
 Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`POST`, `PATCH` and
-`DELETE /nodes`), events, exports, vision node, audio on the HLS fallback, WebSocket live transport,
+`DELETE /nodes`), events and review items, exports, groups, notification settings, node settings,
+logs, metrics, camera motion, vision node, audio on the HLS fallback, WebSocket live transport,
 sending mail. The hub talks to one storage node.
 
 The deploy tool has no hub role yet, so the steps below are manual.
@@ -174,8 +175,8 @@ never reaches another node.
   - **HLS.** One FFmpeg per camera copies the video into HLS (fMP4, 2 s segments by default) in a
     temporary directory under `data_dir`. Viewers share it. It is served as
     `/api/v1/live-sessions/{id}/index.m3u8`, `init.mp4` and `segN.m4s`. Audio is dropped on this path
-    (`-an`); only the MP4 stream above carries sound. FFmpeg reads from (ADR-0029), chosen again at
-    every start: 1. the camera's `restream_url`, when the configuration sets one (same-host staging); 2.
+    (`-an`); only the MP4 stream above carries sound. FFmpeg reads one source, chosen again at
+    every start: 1. the camera's `restream_url`, when the configuration sets one (same-host setups only); 2.
     the storage node's `GET /v1/cameras/{id}/live` over mutual TLS. The hub reads the response in Python,
     which checks the node's URI identity, and pipes it to FFmpeg's stdin, so FFmpeg opens no connection
     and the hub holds no camera credential; 3. when the node is unreachable or answers 5xx,
@@ -202,7 +203,7 @@ never reaches another node.
   is unaffected. Per-segment times in the coverage answer would remove the estimate.
 - **Camera management.** `POST /cameras`, `PATCH /cameras/{id}`, `PUT /cameras/{id}/credentials`,
   `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role (all but
-  `PATCH` also a recent sign-in) and call the storage node's camera routes over mTLS (ADR-0028).
+  `PATCH` also a recent sign-in) and call the storage node's camera routes over mTLS.
   `POST /cameras/discover` takes `{"address"}`, a host or `host:port`, and returns the node's open ports
   for that one host (the fixed list the node tries, no range scan; no login is sent). The hub passes a
   bare host (no port) to the node unchanged, so the node refuses it with `port_required` on create and
@@ -216,7 +217,7 @@ never reaches another node.
   `keep_footage=false` is `422 footage_removal_unsupported`. A camera in the hub's own `[[cameras]]`
   is `409 camera_configured`; the node's `defined_by_main_file` and `defined_by_operator` pass through
   as 409. The contract's "removing" state is not built: a failed removal is repeated by the admin.
-- **PTZ** (ADR-0030). `POST /cameras/{id}/ptz` (`move`, `stop`, `recall_preset`) and
+- **PTZ**. `POST /cameras/{id}/ptz` (`move`, `stop`, `recall_preset`) and
   `GET /cameras/{id}/presets` need the `ptz` grant (admins hold it): a camera the caller cannot see is
   `404`, a visible one without the grant `403`. The hub holds no camera login and never contacts a
   camera; it forwards the command to the storage node over mutual TLS, which probes the camera over
@@ -235,7 +236,7 @@ never reaches another node.
   Commands carry a lease and increasing sequence; the hub and node reject commands from replaced leases
   and delayed lower sequences. `ptz.move` is audited once per movement start: a move that arrives before
   the previous one would have ended continues it and writes no row; `ptz.stop` and `ptz.preset` are audited each time.
-- **Manual capture** (ADR-0033, contracts 0.9.0 unreleased). `POST`, `GET` and `DELETE /cameras/{id}/capture`
+- **Manual capture** (contract 0.9.0, not yet released). `POST`, `GET` and `DELETE /cameras/{id}/capture`
   start, read and stop the camera's manual recording for a user with the live grant. The hub sets the
   deadline from `duration_seconds` (5 to 28800) and relays the session to the storage node, which owns it
   and writes the parts (15 minutes each, main profile). A start while a session is active returns that
@@ -254,7 +255,7 @@ never reaches another node.
 - **Web.** `web_dist` is served at `/` with a fallback to `index.html` for page routes. Every response
   carries a strict content security policy (`script-src 'self'`; inline style attributes only).
 
-Differences from the contract 0.9.0, for the owners of the contract:
+Differences from contract 0.9.0:
 
 - The cookie is named `__Host-picket-session` when `session.secure_cookie` is true (the default); without it, `picket_session`.
 - Live sessions are not a WebSocket. The hub serves the low-latency stream at `connect_path` followed by
