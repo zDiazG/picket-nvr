@@ -218,11 +218,15 @@ class RoleTests(unittest.TestCase):
             (role_text("hub", public_origin='"https://hub.example.net/app"'), "hub.public_origin"),
             (role_text("hub", storage_url='"http://192.0.2.20:8790"'), "hub.storage_url"),
             (role_text("hub", storage_node_id='"Bad Node"'), "hub.storage_node_id"),
-            (role_text("hub", credentials='["x"]'), "hub has unknown key credentials"),
+            (role_text("hub", credentials='["Bad Name"]'), "hub.credentials"),
         ]
         for text, key in cases:
             with self.subTest(key=key):
                 self.refused(text, key)
+
+    def test_hub_lists_its_identity_credential(self) -> None:
+        desc = parse_text(role_text("hub", credentials='["hub-identity-hmac"]'))
+        self.assertEqual(desc.all_credentials, ("hub-identity-hmac",))
 
     def test_unit_kind_defaults_to_system(self) -> None:
         self.assertEqual(parse_text(role_text("hub")).unit_kind, "system")

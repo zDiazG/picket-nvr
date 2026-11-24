@@ -110,6 +110,11 @@ class HubUnitTests(unittest.TestCase):
         self.assertIn("PYTHONPATH=/opt/picket/hub/current", self.text)
         self.assertNotIn("WorkingDirectory=", self.text)
 
+    def test_listed_credential_is_loaded_by_path(self) -> None:
+        text = render(HUB.replace("[hub]\n", '[hub]\ncredentials = ["hub-identity-hmac"]\n'))
+        self.assertEqual(directive_lines(text, "LoadCredential"),
+                         ["LoadCredential=hub-identity-hmac:/etc/picket/credentials/hub-identity-hmac"])
+
     def test_no_restreamer_precheck_and_no_credentials_without_a_listed_name(self) -> None:
         self.assertNotIn("ExecCondition=", self.text)
         self.assertEqual(directive_lines(self.text, "LoadCredential"), [])

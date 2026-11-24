@@ -52,7 +52,7 @@ ROLE_KEYS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                           "storage_url", "storage_instance_id"})),
     # apps/hub/src/picket_hub/config.py: listen, data_dir, public_origin, storage peer
     "hub": (frozenset({"release_source", "release_version", "listen_address", "port", "public_origin",
-                       "storage_url", "storage_node_id", "service_user", "memory_max", "unit_kind"}),
+                       "storage_url", "storage_node_id", "service_user", "memory_max", "credentials", "unit_kind"}),
             frozenset({"release_source", "release_version", "listen_address", "port", "public_origin",
                        "storage_url", "storage_node_id"})),
 }
