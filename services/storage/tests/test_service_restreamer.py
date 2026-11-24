@@ -50,6 +50,27 @@ class PortFromConfiguration(unittest.TestCase):
         self.assertEqual(Service(loaded, Path("/nonexistent")).quarantine_max_bytes, 5368709120)
 
 
+class LongStatePath(unittest.TestCase):
+    def test_a_dropped_control_socket_is_reported_at_start(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+        from picket_storage import config, service as service_module
+        loaded = config.load(ROOT / "tests/fixtures/contracts/restream-and-quarantine.toml")
+        state = Path("/nonexistent") / ("s" * 90)   # the socket path below it exceeds 100 bytes
+        for socket_dropped, expected in ((True, True), (False, False)):
+            svc = service_module.Service(loaded, state, restreamer_binary="/bin/true")
+            stub = mock.Mock(api_socket=None if socket_dropped else Path("/x/api.sock"))
+            err = io.StringIO()
+            with mock.patch.object(service_module, "Restreamer", return_value=stub), contextlib.redirect_stderr(err):
+                svc.start_restreamer()
+            stub.start.assert_called_once_with()
+            self.assertEqual("control socket disabled" in err.getvalue(), expected)
+            if expected:
+                self.assertIn("live relay is off", err.getvalue())
+                self.assertIn(str(svc.restreamer_api_socket), err.getvalue())
+
+
 class WithRestreamer(unittest.TestCase):
     configuration = base.Lifecycle.configuration
     service = base.Lifecycle.service

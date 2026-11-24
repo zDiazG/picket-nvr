@@ -42,7 +42,7 @@ from . import accounts as accounts_module, activity, camera_api, alerts, capture
 from .emergency import EmergencyApp, PtzTarget, mount as emergency_mount
 from .index import DEFAULT_SCRUB_RATE, Index
 from .recorder import CameraRecorder
-from .restreamer import Restreamer, stream_name
+from .restreamer import MAX_SOCKET_PATH_BYTES, Restreamer, stream_name
 from .server import ApiServer, Router
 from .state import StateDb
 from .timeutil import format_utc, parse_utc
@@ -161,6 +161,12 @@ class Service:
             binary=self.restreamer_binary, state_dir=self.state_dir, cameras=self.config.cameras,
             credentials_dir=self.credential_dirs, port=self.restream_port,
             api_socket=self.restreamer_api_socket)
+        if self.restreamer.api_socket is None:
+            # The restreamer drops a control socket whose path the kernel cannot address. Live
+            # relay needs that socket, so say so here instead of failing later with live_disabled.
+            print(f"restreamer control socket disabled: {self.restreamer_api_socket} is longer than "
+                  f"{MAX_SOCKET_PATH_BYTES} bytes; live relay is off and a camera change restarts the "
+                  "restreamer. Use a shorter state directory.", file=sys.stderr, flush=True)
         self.restreamer.start()
 
     def start_api(self) -> bool:
