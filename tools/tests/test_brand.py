@@ -21,17 +21,41 @@ class GeneratedIcons(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for name, kind, palette, seed, profile in build.SET:
                 os.makedirs(os.path.join(tmp, os.path.dirname(name)), exist_ok=True)
+                variants = [name] + ([name + "-static"] if build.is_favicon(name) else [])
                 build.compose(name, kind, palette, seed, profile, tmp)
-                fresh = Path(tmp, name + ".svg").read_text()
-                committed = (BRAND / (name + ".svg")).read_text()
-                self.assertEqual(fresh, committed, f"{name}.svg differs; run tools/brand/build.py")
+                if build.is_favicon(name):
+                    build.compose(name, kind, palette, seed, profile, tmp, static=True)
+                for variant in variants:
+                    fresh = Path(tmp, variant + ".svg").read_text()
+                    committed = (BRAND / (variant + ".svg")).read_text()
+                    self.assertEqual(fresh, committed, f"{variant}.svg differs; run tools/brand/build.py")
+        expected = {f"{name}.svg" for name, *_ in build.SET}
+        expected |= {f"{name}-static.svg" for name, *_ in build.SET if build.is_favicon(name)}
+        committed = {path.relative_to(BRAND).as_posix() for path in BRAND.rglob("*.svg")}
+        self.assertEqual(committed, expected)
 
-    def test_every_icon_is_well_formed_and_animated(self):
+    def test_animated_icons_animate_and_static_ones_do_not(self):
         for path in sorted(BRAND.rglob("*.svg")):
             with self.subTest(path.name):
                 root = ET.parse(path).getroot()
                 self.assertEqual(root.get("viewBox"), "0 0 512 512")
-                self.assertIn("animate", path.read_text())
+                if path.stem.endswith("-static"):
+                    self.assertNotIn("<animate", path.read_text())
+                else:
+                    self.assertIn("<animate", path.read_text())
+
+    def test_every_icon_marks_the_eye_parts(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        for path in sorted(BRAND.rglob("*.svg")):
+            with self.subTest(path.name):
+                root = ET.parse(path).getroot()
+                parts = {el.get("data-part"): el for el in root.iter() if el.get("data-part")}
+                self.assertEqual(set(parts), {"eye", "lid", "sclera", "iris", "pupil"})
+                self.assertIn(parts["eye"].get("data-thickness"), {"11", "12"})
+                self.assertEqual(parts["lid"].tag, ns + "path")
+                self.assertEqual(parts["sclera"].tag, ns + "path")
+                self.assertEqual(parts["iris"].tag, ns + "g")
+                self.assertEqual(parts["pupil"].tag, ns + "circle")
 
     def test_every_loop_has_a_pupil_reaction_and_ends_at_rest(self):
         for seed in range(20):

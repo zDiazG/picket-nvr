@@ -1,6 +1,8 @@
 """Build the Picket icon set into apps/web/public/brand/<group>/.
 
 Run from the repository root: python3 -I tools/brand/build.py
+Each favicon also gets <name>-static.svg: the eye at rest, without SMIL, for browsers whose
+viewer turned brand animation off.
 Optional: --preview DIR also writes short-cooldown demo copies and still eye states there.
 """
 from __future__ import annotations
@@ -118,14 +120,17 @@ def svg(defs, body):
             f'<defs>{defs}</defs>{body}</svg>\n')
 
 
-def eye(u, p, seed, prof, t, transform):
+def eye(u, p, seed, prof, t, transform, static=False):
+    if static:
+        return E.static_eye_svg(u, p, E.REST, t, transform), 1, 0.0
     tl = E.Timeline(seed, prof["total"], prof["cooldown"])
     frames = tl.build()
     total = frames[-1].t
     return E.eye_svg(u, p, frames, t, transform, total), len(frames), total
 
 
-def compose(name, kind, p, seed, prof, out_dir=OUT):
+def compose(name, kind, p, seed, prof, out_dir=OUT, static=False):
+    """Write one icon. static=True writes <name>-static.svg with the eye at rest and no SMIL."""
     u = "".join(w[0] for w in os.path.basename(name).split("-")) + str(seed)
     if kind in ("ring-boat", "ring-anchor", "ring-fav"):
         d, under, over = ring_scene(u, p)
@@ -137,9 +142,9 @@ def compose(name, kind, p, seed, prof, out_dir=OUT):
             d += ad
             mid = ag
         if kind == "ring-fav":
-            ey, n, tot = eye(u, p, seed, prof, 11, "translate(256 256) scale(1.9)")
+            ey, n, tot = eye(u, p, seed, prof, 11, "translate(256 256) scale(1.9)", static)
         else:
-            ey, n, tot = eye(u, p, seed, prof, 11, "translate(256 200) scale(1.42)")
+            ey, n, tot = eye(u, p, seed, prof, 11, "translate(256 200) scale(1.42)", static)
         text = svg(d, under + mid + over + ey)
     elif kind in ("globe-anchor", "globe-fav"):
         d, body, edge = globe24(u, p)
@@ -147,14 +152,14 @@ def compose(name, kind, p, seed, prof, out_dir=OUT):
         if kind == "globe-anchor":
             ad, mid = anchor24(u)
             d += ad
-            ey, n, tot = eye(u, p, seed, prof, 12, "translate(256 168) scale(1.62)")
+            ey, n, tot = eye(u, p, seed, prof, 12, "translate(256 168) scale(1.62)", static)
         else:
-            ey, n, tot = eye(u, p, seed, prof, 12, "translate(256 256) scale(2.05)")
+            ey, n, tot = eye(u, p, seed, prof, 12, "translate(256 256) scale(2.05)", static)
         text = svg(d, body + mid + edge + ey)
     else:
         raise ValueError(kind)
     ET.fromstring(text)
-    path = os.path.join(out_dir, name + ".svg")
+    path = os.path.join(out_dir, name + ("-static" if static else "") + ".svg")
     with open(path, "w") as fh:
         fh.write(text)
     return path, n, tot, len(text)
@@ -171,11 +176,17 @@ SET = [
     ("globe-anchor/favicon-globe-purple", "globe-fav", GLOBE24, 3201, FAV),
 ]
 
+def is_favicon(name):
+    return os.path.basename(name).startswith("favicon-")
+
+
 if __name__ == "__main__":
     for name, kind, p, seed, prof in SET:
         os.makedirs(os.path.join(OUT, os.path.dirname(name)), exist_ok=True)
         path, n, tot, size = compose(name, kind, p, seed, prof)
         print(f"{name}: {n} keyframes, loop {tot/60:.1f} min, {size/1024:.1f} KiB")
+        if is_favicon(name):
+            compose(name, kind, p, seed, prof, static=True)
         if PREVIEW:
             os.makedirs(os.path.join(PREVIEW, os.path.dirname(name)), exist_ok=True)
             compose(name, kind, p, seed + 7, DEMO, PREVIEW)

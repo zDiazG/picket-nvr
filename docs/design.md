@@ -33,6 +33,11 @@ squints, blinks fast, sometimes double-blinks, and rarely narrows or widens its 
 thins on the side the iris touches. Because no script runs in these contexts, each file holds a
 seeded pseudo-random sequence: 20 minutes for app icons and 30 minutes for tab icons.
 
+Every tab icon also has a `-static` copy with the eye at rest and no animation, used when the
+viewer has brand animation off. The eye's parts carry `data-part` (`eye`, with the lid
+thickness in `data-thickness`, then `lid`, `sclera`, `iris` and `pupil`), so the web app can
+inline an icon, drop its SMIL and move the same parts from a script.
+
 The icons are generated. Change `tools/brand/eyegen.py` (the eye and its behaviour) or
 `tools/brand/build.py` (the compositions), then run `python3 -I tools/brand/build.py` from the
 repository root. `--preview DIR` also writes copies with short pauses and still eye states for
