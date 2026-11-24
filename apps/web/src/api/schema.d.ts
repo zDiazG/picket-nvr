@@ -1074,8 +1074,32 @@ export interface paths {
          */
         get: operations["listPtzPresets"];
         put?: never;
-        post?: never;
+        /**
+         * Save the camera's current position as a preset.
+         * @description The camera stores its current position under the name given. Without preset_id the camera picks the token; with it, the preset of that token is overwritten. A new preset is refused with 409 presets_full once the camera holds 256 presets, and a camera that is moving is refused with 409 ptz_busy until it stops. The name is 1 to 100 characters after trimming. A camera the caller cannot see is 404; a visible camera without the ptz grant is 403 forbidden. Audited as ptz.preset_create. Saves share the move rate limit: at most 10 per second and 100 per minute per user and camera, 429 beyond that.
+         */
+        post: operations["createPtzPreset"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cameras/{camera_id}/presets/{preset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove one preset from the camera.
+         * @description Same access as saving a preset: a camera the caller cannot see is 404, a visible one without the ptz grant is 403. A preset the camera does not report is 404 preset_not_found. Audited as ptz.preset_delete. Shares the move rate limit.
+         */
+        delete: operations["deletePtzPreset"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2510,6 +2534,12 @@ export interface components {
             license: "AGPL-3.0-or-later";
             /** @description Where the corresponding source of the running version is offered. */
             source_url: string;
+        };
+        PtzPresetCreate: {
+            /** @description The name the preset is listed with. Surrounding spaces are removed. */
+            name: string;
+            /** @description The token of an existing preset to overwrite. Omit to let the camera choose. */
+            preset_id?: string;
         };
         PtzPreset: {
             /** @description The camera's own preset token. */
@@ -4827,6 +4857,66 @@ export interface operations {
                         presets: components["schemas"]["PtzPreset"][];
                     };
                 };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["NodeUnreachable"];
+        };
+    };
+    createPtzPreset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                camera_id: components["parameters"]["CameraId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PtzPresetCreate"];
+            };
+        };
+        responses: {
+            /** @description Preset saved. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PtzPreset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["NodeUnreachable"];
+        };
+    };
+    deletePtzPreset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                camera_id: components["parameters"]["CameraId"];
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preset removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

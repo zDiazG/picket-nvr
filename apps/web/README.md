@@ -162,6 +162,9 @@ the hub use UTC.
 - The pad shows when the camera reports PTZ and the user holds the `ptz` action. Zoom buttons
   show when the camera reports zoom. Presets (from `GET /cameras/{id}/presets`) show when the
   camera reports them. Recalling a preset sends `recall_preset`.
+- "Save current position" posts the typed name (trimmed, 1 to 100 characters) to
+  `POST /cameras/{id}/presets`; each preset has a Delete action (`DELETE /cameras/{id}/presets/{preset_id}`).
+  Both show only to a user with the `ptz` action. A refusal, such as a full preset list, shows in the panel.
 - A press sends one move at speed 0.25 for 800 ms (`duration_ms`). The camera stops by itself.
   The Stop button sends `stop`. Releasing the press sends nothing.
 - Each press needs a control lease (`POST /cameras/{id}/ptz/control`), which the page renews

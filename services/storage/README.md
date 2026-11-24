@@ -315,8 +315,10 @@ main file is 409 `defined_by_main_file`. An unknown camera is 404.
 
 Until a vision node is enrolled, the hub sends PTZ commands to this node. The routes
 are `POST /v1/ptz/{camera}` (`move`, `stop` or `recall_preset`),
-`GET /v1/ptz/{camera}/capabilities` and `GET /v1/ptz/{camera}/presets`. All three are
-for the hub role only.
+`GET /v1/ptz/{camera}/capabilities`, `GET /v1/ptz/{camera}/presets`, `POST /v1/ptz/{camera}/presets`
+(save the current position; the name is 1 to 100 characters) and `DELETE /v1/ptz/{camera}/presets/{preset}`.
+All of them are for the hub role only. A save is refused with 409 `presets_full` at 256 presets and with
+409 `ptz_busy` while the camera moves.
 
 The node probes each camera over ONVIF at start, after a camera change, and then every
 60 seconds while the camera does not answer. A camera without PTZ is probed every ten

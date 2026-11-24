@@ -1,4 +1,4 @@
-import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LiveSession, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
+import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LiveSession, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzPresetCreate, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
 
 export const API_BASE = '/api/v1';
 export const CSRF_HEADER = 'X-CSRF-Token';
@@ -342,6 +342,10 @@ export const acquirePtzControl = (cameraId: string) =>
   request<PtzControlLease>(`/cameras/${encodeURIComponent(cameraId)}/ptz/control`, { method: 'POST', body: {} });
 export const listPtzPresets = async (cameraId: string, signal?: AbortSignal): Promise<PtzPreset[]> =>
   (await request<{ presets: PtzPreset[] }>(`/cameras/${encodeURIComponent(cameraId)}/presets`, { signal })).presets;
+export const createPtzPreset = (cameraId: string, body: PtzPresetCreate) =>
+  request<PtzPreset>(`/cameras/${encodeURIComponent(cameraId)}/presets`, { method: 'POST', body });
+export const deletePtzPreset = (cameraId: string, presetId: string) =>
+  request<void>(`/cameras/${encodeURIComponent(cameraId)}/presets/${encodeURIComponent(presetId)}`, { method: 'DELETE' });
 
 export function eventThumbnailUrl(id: string): string {
   return `${API_BASE}/events/${encodeURIComponent(id)}/thumbnail`;

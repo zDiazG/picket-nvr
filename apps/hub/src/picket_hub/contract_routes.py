@@ -76,6 +76,8 @@ OPERATIONS = (
     ("DELETE", "/live-sessions/{session_id}"),
     ("POST", "/cameras/{camera_id}/ptz"),
     ("GET", "/cameras/{camera_id}/presets"),
+    ("POST", "/cameras/{camera_id}/presets"),
+    ("DELETE", "/cameras/{camera_id}/presets/{preset_id}"),
     ("GET", "/cameras/{camera_id}/coverage"),
     ("GET", "/cameras/{camera_id}/motion"),
     ("GET", "/cameras/{camera_id}/playlist"),
