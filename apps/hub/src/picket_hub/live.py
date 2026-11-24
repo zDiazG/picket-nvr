@@ -31,6 +31,7 @@ import shutil
 import time
 import uuid
 from collections import deque
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,6 +44,7 @@ log = logging.getLogger("picket_hub.live")
 FILE_NAME = re.compile(r"^(index\.m3u8|init\.mp4|seg[0-9]{1,9}\.m4s)$")
 STREAM_NAME = "live.mp4"       # the low-latency stream of a session, served by `fragments`
 TOUCH_SECONDS = 5.0            # how often a playing viewer renews its session
+REAUTH_SECONDS = 30.0          # how often an open stream asks again whether its viewer may still watch
 RESTART_BACKOFF = 5.0
 STILL_TTL = 5.0
 MAX_SESSIONS_PER_USER = 32   # a grid of cameras in a few tabs; more is a runaway client
@@ -329,8 +331,9 @@ class LiveManager:
 
     def end(self, session_id: str) -> LiveSession | None:
         session = self.sessions.pop(session_id, None)
-        if session is not None:
-            self.streams[session.camera_id].last_activity = self.clock()
+        stream = self.streams.get(session.camera_id) if session is not None else None
+        if stream is not None:   # a session fed by the node's relay has no packager stream
+            stream.last_activity = self.clock()
         return session
 
     def expires_in(self, session: LiveSession) -> float:
@@ -345,24 +348,27 @@ class LiveManager:
         path = stream.directory / name
         return path if path.is_file() else None
 
-    async def fragments(self, session: LiveSession):
+    async def fragments(self, session: LiveSession, allowed: Callable[[], Awaitable[bool]] | None = None):
         """The session's low-latency stream: the initial segment, then fragments from a keyframe on.
         The first item is produced before this returns it, so a camera that cannot be read raises
-        LiveUnavailable instead of an empty answer. The session is renewed while the viewer plays."""
+        LiveUnavailable instead of an empty answer. The session is renewed while the viewer plays.
+        When `allowed` is given, it is awaited every REAUTH_SECONDS; a false answer ends the live
+        session and the stream, so a revoked grant, a disabled account or a closed browser
+        session stops an open stream within that time."""
         try:
             feed, sub = await self.feeds.subscribe(session.camera_id)
         except FeedUnavailable as exc:
             raise LiveUnavailable(str(exc)) from None
         try:
             yield feed.init
-            last_touch = self.clock()
+            last_touch = last_check = self.clock()
             while not sub.closed or not sub.queue.empty():
+                fragment = None
                 try:
                     fragment = await asyncio.wait_for(sub.queue.get(), 10)
                 except asyncio.TimeoutError:
                     if feed.ended:
                         return
-                    continue
                 if fragment:
                     yield fragment
                 now = self.clock()
@@ -370,6 +376,11 @@ class LiveManager:
                     if self.touch(session.id) is None:
                         return
                     last_touch = now
+                if allowed is not None and now - last_check >= REAUTH_SECONDS:
+                    last_check = now
+                    if not await allowed():
+                        self.end(session.id)
+                        return
         finally:
             await self.feeds.unsubscribe(feed, sub)
 
