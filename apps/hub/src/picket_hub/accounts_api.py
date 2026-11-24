@@ -134,8 +134,14 @@ def account_routes(api: APIRouter, *, hub_ref, config, ApiError, check_origin, c
             raise ApiError(403, "recent_sign_in_required", "confirm your password first")
         return session
 
+    def require_recent_session(session: AnySessionDep) -> Session:
+        if session.recent_until <= time.time():
+            raise ApiError(403, "recent_sign_in_required", "confirm your password first")
+        return session
+
     Admin = Annotated[Session, Depends(require_admin)]
     RecentAdmin = Annotated[Session, Depends(require_recent_admin)]
+    RecentSession = Annotated[Session, Depends(require_recent_session)]
 
     def check_user_id(user_id: str) -> None:
         if not re.fullmatch(UUID, user_id):
@@ -241,7 +247,7 @@ def account_routes(api: APIRouter, *, hub_ref, config, ApiError, check_origin, c
         return accounts().session_info(accounts().restart_recent_window(session))
 
     @api.put("/me/password")
-    def change_password(body: PasswordChange, request: Request, session: AnySessionDep):
+    def change_password(body: PasswordChange, request: Request, session: RecentSession):
         hub = hub_ref()
         key = f"user:{session.user.user_name}"
         wait = hub.throttle.retry_after(key)

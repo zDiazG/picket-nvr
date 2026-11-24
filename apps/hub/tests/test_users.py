@@ -218,6 +218,27 @@ def test_user_administration_needs_a_recent_sign_in(admin):
     assert create(admin, "viewer1").status_code == 201
 
 
+def test_a_password_change_needs_a_recent_sign_in(admin):
+    create(admin, "viewer1")
+    viewer = other(admin)
+    assert viewer.sign_in("viewer1", "initial password 1").status_code == 200
+    first = viewer.request("PUT", f"{API}/me/password", json={"current_password": "initial password 1",
+                                                            "new_password": "another strong passphrase"})
+    assert first.status_code == 200
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as db:
+        db.execute("UPDATE sessions SET recent_until = 0")
+        db.commit()
+    stale = viewer.request("PUT", f"{API}/me/password", json={"current_password": "another strong passphrase",
+                                                             "new_password": "yet another passphrase"})
+    assert stale.status_code == 403 and stale.json()["code"] == "recent_sign_in_required"
+    assert other(admin).sign_in("viewer1", "another strong passphrase").status_code == 200
+    assert other(admin).sign_in("viewer1", "yet another passphrase").status_code == 401
+    assert viewer.post(f"{API}/session/reauth", json={"password": "another strong passphrase"}).status_code == 200
+    changed = viewer.request("PUT", f"{API}/me/password", json={"current_password": "another strong passphrase",
+                                                              "new_password": "yet another passphrase"})
+    assert changed.status_code == 200
+
+
 def test_admin_routes_need_the_csrf_token(admin):
     response = admin.post(f"{API}/users", csrf=False, json={"user_name": "viewer1", "email": "v@example.org",
                                                             "roles": ["viewer"], "initial_password": "initial password 1"})
