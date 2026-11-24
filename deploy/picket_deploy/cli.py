@@ -14,7 +14,7 @@ from . import bootstrap as bootstrap_module
 from . import preflight, status
 from . import upgrade as upgrade_module
 from . import backups as backups_module
-from .descriptor import DescriptorError, load
+from .descriptor import ROLES, DescriptorError, load
 from .host import Host
 from .runner import HelperRunner, PrintRunner, RunnerError, sudoers_rule
 
@@ -41,6 +41,7 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="picket-deploy", description="Deploy a Picket role from a host descriptor.")
     p.add_argument("command", choices=["preflight", "plan", "apply", "status", "bootstrap", "upgrade", "rollback", "backup", "restore"])
     p.add_argument("-d", "--descriptor", type=Path, default=DEFAULT_DESCRIPTOR, help="host descriptor (TOML)")
+    p.add_argument("--role", choices=ROLES, help="role to converge; needed when the descriptor lists more than one")
     p.add_argument("--state-dir", type=Path, help="deploy state directory (lock, history, staging)")
     p.add_argument("--helper", help="path of picket-root-helper")
     p.add_argument("--install-missing", action="store_true", help="install missing essential packages when manage_packages is false")
@@ -67,7 +68,7 @@ def main(argv: list[str] | None = None, host: Host | None = None) -> int:
         print(sudoers_rule(os.path.abspath(find_helper(args.helper))))
         return 0
     try:
-        desc = load(args.descriptor)
+        desc = load(args.descriptor, args.role)
     except DescriptorError as exc:
         print(f"picket-deploy: descriptor: {exc}", file=sys.stderr)
         return apply_module.EXIT_REFUSED
