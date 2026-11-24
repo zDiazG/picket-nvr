@@ -1,4 +1,4 @@
-# picket-contracts
+# Contracts
 
 Versioned contracts between Picket NVR components: JSON Schemas for files and
 configuration, and OpenAPI 3.1 documents for node-to-node HTTP. Components
@@ -20,7 +20,7 @@ components use these contracts.
 | `schemas/vision/configuration.schema.json` | Vision node TOML configuration, schema 1 |
 | `schemas/vision/clip-metadata.schema.json` | Metadata a vision node writes for each clip before upload, including its actual `main` or `sub` source profile |
 | `openapi/storage.openapi.yaml` | Storage node HTTP routes, OpenAPI 3.1: signed emergency identity sync, fallback segment ingest, activity windows, camera management and port discovery, live relay, PTZ, manual capture sessions and clip listing, for the hub and vision nodes |
-| `openapi/vision.openapi.yaml` | Vision node HTTP routes for the hub: still, live relay, PTZ, settings, logs, metrics |
+| `openapi/vision.openapi.yaml` | Planned vision node HTTP routes for the hub: still, live relay, PTZ, settings, logs, metrics (not served yet) |
 | `schemas/hub/configuration.schema.json` | Hub TOML configuration, schema 1: listeners, internal TLS, database, node registry bootstrap, sessions, TOTP issuer, exports, tunnel (off by default) |
 | `schemas/hub/appearance.schema.json` | Instance appearance: default theme, scale, accent, lock and custom palettes with contrast metadata |
 | `schemas/hub/emergency-identity-snapshot.schema.json` | Signed account and per-camera action snapshot used by storage emergency sign-in |
@@ -82,7 +82,7 @@ Some rules need code. The tests of the consuming components cover them:
 
 ## Certificate identity rule
 
-Every client of a Picket server uses one rule (ADR-0005). It verifies the
+Every client of a Picket server uses one rule. It verifies the
 certificate chain to the internal Picket CA, then requires the certificate's URI
 name to equal `urn:picket:node:<role>:<node_id>` for the node it means to reach,
 by exact string comparison. The role is `storage`, `vision` or `hub`. A DNS name
@@ -112,8 +112,7 @@ address may skip host name checking, and then the URI check is the only identity
   schema file cannot reference another by `urn:` without a shared registry.
   Tests keep the OpenAPI copies equal.
 - The hub sends no mail yet, so `email_verified` is always false.
-- The state `FORMAT` file uses the marker schema, which is TOML. The design
-  describes its content but not its syntax.
+- The state `FORMAT` file uses the marker schema, which is TOML.
 
 ## License
 

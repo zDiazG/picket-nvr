@@ -36,12 +36,12 @@ Built and tested:
 Planned, not built:
 
 - Motion detection, object detection and snapshots. The detection input is tiled and
-  motion-gated (ADR-0022). The configuration reads `[motion]`, `[detection]` and
+  motion-gated. The configuration reads `[motion]`, `[detection]` and
   `[snapshots]` sections, but the service uses only the detection frame size and frame rate.
   `detection.enabled = true` passes validation and changes nothing: the node runs without
   detection and `status.json` reports detection as `off`.
-- PTZ. Storage handles PTZ until a vision node is enrolled for the camera (ADR-0030).
-- Enrichment modules, such as plate or face recognition. The roadmap lists them; no code
+- PTZ. Storage handles PTZ until a vision node is enrolled for the camera.
+- Enrichment modules, such as plate or face recognition. No code
   exists.
 - Event delivery to the hub. The `[hub]` section is parsed, but no code calls the hub.
 

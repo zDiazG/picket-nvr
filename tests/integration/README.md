@@ -45,7 +45,7 @@ throwaway CA made for each run.
   file as the camera's main stream, then keeps the connection open and sends filler bytes that
   are not MP4. The live path therefore never sees an end of stream, but the test reads only the
   first fragments of it.
-- Emergency access, notifications, retention and the cut-over procedure.
+- Emergency access, notifications and retention.
 
 ## Notes
 

@@ -1,4 +1,4 @@
-# picket-storage
+# Storage node
 
 The Picket NVR storage node, in Python. It records each camera around the clock
 from the profile its configuration names (normally the sub stream), applies
@@ -13,7 +13,7 @@ Part of Picket NVR. See [docs/architecture.md](../../docs/architecture.md) and
 
 Implemented and tested: the recorder, index, retention and alerts, camera commands,
 the node API, the live relay, break-glass access, backup and restore. Manual capture
-and PTZ for the hub follow picket-contracts 0.9.0, which is not released yet.
+and PTZ for the hub follow contract version 0.9.0, which is not released yet.
 
 The deploy tool installs, upgrades and rolls back this service. The Hub identity cache
 needs the shared systemd credential `hub-identity-hmac` on both sides.
@@ -287,7 +287,8 @@ arguments.
 
 These routes are for the hub role only: `POST /v1/cameras`,
 `PATCH /v1/cameras/{camera}`, `PUT /v1/cameras/{camera}/credentials`,
-`DELETE /v1/cameras/{camera}`, `POST /v1/cameras/probe` and `POST /v1/cameras/test`.
+`DELETE /v1/cameras/{camera}`, `POST /v1/cameras/probe`, `POST /v1/cameras/discover` (a port scan of
+the node's host, used while a camera is added) and `POST /v1/cameras/test`.
 Any other role gets 403.
 
 The service cannot write `/etc`. It keeps the cameras it manages in
@@ -514,9 +515,8 @@ for the kill test.
 
 The quota tests mount a size-limited tmpfs inside an unprivileged user namespace. They
 skip where the host does not allow that. Set `PICKET_REQUIRE_FS=1` to fail instead.
-CI does not set it, and its runner does not allow user namespaces, so CI skips these
-tests. Their results come from a workstation and are kept as evidence, not as a CI
-check.
+The project's CI does not set it, and its runners do not allow user namespaces, so these tests
+skip there. Run them with `PICKET_REQUIRE_FS=1` on a host that allows it.
 
 The test that records a real camera next to the synthetic one needs a loopback
 restreamer URL in `PICKET_RESTREAM_URL`. Without it, the test is skipped.

@@ -8,7 +8,7 @@ signing request, `sign` turns the request into a certificate on the admin machin
 Identity of a node is carried twice, so either side can check it:
   subject      O=Picket, OU=<role>, CN=<node_id>          (ADR-0005: node ID and role in the subject)
   SAN URI      urn:picket:node:<role>:<node_id>           (machine-readable form for peers)
-A server certificate may also carry DNS names (`request --dns`), normally the node's tailnet
+A server certificate may also carry DNS names (`request --dns`), normally the node's DNS name
 device name, so a client can reach the node by name. DNS names locate a node; they never
 identify it. Identity rule for every client: verify the chain to the Picket CA, then
 require the URI name to equal urn:picket:node:<role>:<node_id> for the node it means to

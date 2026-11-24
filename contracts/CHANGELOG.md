@@ -36,7 +36,7 @@ whole; each schema also carries its major version in its `$id`.
 - Storage `PUT /v1/emergency-identities` accepts a Hub-signed account snapshot over mTLS.
 - Hub emergency identity snapshots include generation, issue and expiry times, salted
   scrypt verifiers and per-camera live, archive and PTZ actions.
-- Manual capture sessions (ADR-0033). Storage OpenAPI, hub role only: `POST`, `GET` and
+- Manual capture sessions. Storage OpenAPI, hub role only: `POST`, `GET` and
   `DELETE /v1/capture/{camera}` start, read and stop the camera's session. `CaptureStart`
   carries `request_id`, the `deadline` set by the Hub and `part_seconds` (300 to 3600).
   `CaptureSession` carries the state, the actual and requested profile, `fallback_reason`,
@@ -84,7 +84,7 @@ whole; each schema also carries its major version in its `$id`.
 
 ## [0.8.0] - 2026-11-15
 
-Live view from a remote storage node and camera removal (ADR-0029). Requests and
+Live view from a remote storage node and camera removal. Requests and
 responses only gain routes, optional fields and one optional configuration key.
 
 ### Added
@@ -116,7 +116,7 @@ responses only gain routes, optional fields and one optional configuration key.
 
 ## [0.7.0] - 2026-11-15
 
-Camera management through the storage node (ADR-0028). Requests only gain optional
+Camera management through the storage node. Requests only gain optional
 fields or relax a required one; responses only gain fields. The storage camera
 profile now reads `main` or `sub`, see Changed.
 
@@ -257,7 +257,7 @@ All changes are additive. Every 0.3.0 valid fixture stays valid.
   valid and invalid fixtures.
 - Storage OpenAPI 0.4.0: `POST /v1/activity` takes motion, object and event windows per
   camera, with a revision per window, so storage can apply the recording mode to the
-  footage it holds (ADR-0025).
+  footage it holds.
 - The checker verifies the access declarations of every hub operation and that its
   node routes exist in the node documents; tests compare the identifiers, error model,
   pagination, health, coverage and settings schemas across the three documents, check

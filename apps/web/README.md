@@ -1,4 +1,4 @@
-# picket-web
+# Web interface
 
 The Picket NVR web interface, built with TypeScript, React, Vite and Tailwind. The hub
 serves the production build.
@@ -410,7 +410,8 @@ files wrongly without saying so.
 - Served by the hub build described in its README: sign-in and accounts, cameras and their
   management, live sessions, coverage, archive playlist, PTZ and presets, manual capture, clip
   files and the media relay, the node list, and the settings routes used above.
-- Answered with 501 by the hub today: `GET /events` and `GET /exports`. The timeline markers and
+- Answered with 501 by the hub today: events, exports, notification settings (`GET /me/notifications`),
+  groups and node settings. The timeline markers and
   the Events and Exports pages show nothing or "Not available yet" until the hub serves them.
   Recent clips and the Media page read clip files and do not need them.
 
@@ -445,8 +446,8 @@ from 0.5.0. The playhead marker takes its wall-clock time from it.
 
 ## Status
 
-Served by the hub on a staging host. Sign-in, the camera page, the coverage bar with real gaps and
-click-to-play were checked there in headless Chromium against recordings from a physical camera.
+Checked in headless Chromium against a hub that serves recordings from a physical camera: sign-in,
+the camera page, the coverage bar and click-to-play.
 
 Open:
 

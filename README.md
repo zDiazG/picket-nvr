@@ -33,7 +33,8 @@ Planned, not built:
 - Motion detection and object detection in the vision node. The node records and uploads
   today; the contracts describe the detection interfaces.
 - Notifications to users.
-- TOTP, exports, events from nodes, and node enrolment through the hub API. The hub answers
+- TOTP, events and review items, exports, groups, notification settings, node settings, logs
+  and metrics, the setup checklist, and node enrolment through the hub API. The hub answers
   `501` for these routes.
 - A hub role in the deploy tool. The hub is installed by hand.
 

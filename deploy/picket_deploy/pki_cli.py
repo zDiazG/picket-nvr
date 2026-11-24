@@ -27,7 +27,7 @@ def parser() -> argparse.ArgumentParser:
     req.add_argument("--role", required=True, choices=ROLES)
     req.add_argument("--node-id", required=True)
     req.add_argument("--dns", action="append", default=[], metavar="NAME",
-                     help="also carry this DNS name, normally the tailnet device name; repeatable")
+                     help="also carry this DNS name, normally the node's DNS name; repeatable")
     req.add_argument("--pki-dir", type=Path, default=None, help="default: <state dir>/pki")
     sign = sub.add_parser("sign", help="on the admin machine: sign a request")
     sign.add_argument("--csr", type=Path, required=True)

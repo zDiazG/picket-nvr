@@ -55,7 +55,7 @@ The hub needs:
 - the web build (`npm run build` in `apps/web/`) at the path `web_dist` names.
 
 The first admin is created in the browser with the one-time token the hub writes to
-`<data_dir>/setup-token`, or on the host with `python -m picket_hub.admin create-user`.
+`<data_dir>/setup-token`, or on the host with `python -m picket_hub.admin --config hub.toml create-user NAME --role admin`.
 
 ## The media root
 
