@@ -254,6 +254,35 @@ def test_the_session_streams_low_latency_video_from_the_node(tmp_path, pki, stor
         assert browser.delete(f"{API}/live-sessions/{session_id}").status_code == 204
 
 
+def test_signing_out_ends_an_open_low_latency_stream(tmp_path, pki, storage, need_ffmpeg, monkeypatch):
+    """The stream was authorized when it opened; it asks again while it plays (ADR-0036), so a closed
+    browser session stops it instead of letting it run until the viewer leaves."""
+    from picket_hub import live as live_module
+    monkeypatch.setattr(live_module, "REAUTH_SECONDS", 0.5)
+    with node_hub(tmp_path, pki, storage) as (app, browser):
+        assert browser.setup(app.state.hub.config).status_code == 201
+        session_id, response = open_session(browser)
+        assert response.status_code == 201, response.text
+        base = response.json()["playlist_path"].rsplit("/", 1)[0]
+        hub = app.state.hub
+        chunks_after_sign_out = 0
+        signed_out = False
+        started = time.monotonic()
+        with browser.client.stream("GET", f"{base}/live.mp4") as stream:
+            assert stream.status_code == 200
+            for chunk in stream.iter_bytes():
+                if b"moof" in chunk and not signed_out:
+                    assert browser.delete(f"{API}/session").status_code == 204
+                    signed_out = True
+                elif signed_out:
+                    chunks_after_sign_out += 1
+                if time.monotonic() - started > 20:
+                    pytest.fail("the stream kept running after the browser session was closed")
+        assert signed_out, "no fragment arrived before the stream ended"
+        assert chunks_after_sign_out < 200
+        assert session_id not in hub.live.sessions, "the live session ended with the stream"
+
+
 def test_another_users_session_cannot_read_the_low_latency_stream(tmp_path, pki, storage):
     with node_hub(tmp_path, pki, storage) as (app, browser):
         assert browser.setup(app.state.hub.config).status_code == 201

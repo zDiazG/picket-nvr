@@ -497,10 +497,21 @@ def create_app(config: Config) -> FastAPI:
         return live_body(await owned_live_session(session_id, session))
 
     @api.get("/live-sessions/{session_id}/{name}")
-    async def live_file(session_id: str, name: str, session: SessionDep):
+    async def live_file(session_id: str, name: str, request: Request, session: SessionDep):
         found = await owned_live_session(session_id, session)
         if name == STREAM_NAME:
-            fragments = hub.live.fragments(found)
+            token = request.cookies.get(config.session.cookie_name, "")
+
+            async def still_allowed() -> bool:
+                """The same checks the stream passed when it opened: the browser session is valid and
+                the account still holds the live grant. Asked again while the stream stays open."""
+                def check() -> bool:
+                    current = hub.accounts.load_session(token) if token else None
+                    return (current is not None and not current.user.must_change_password
+                            and "view_live" in hub.accounts.actions_for(current.user, found.camera_id))
+                return await run_in_threadpool(check)
+
+            fragments = hub.live.fragments(found, still_allowed)
             try:
                 first = await fragments.__anext__()
             except (LiveUnavailable, StopAsyncIteration):

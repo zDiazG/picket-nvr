@@ -157,8 +157,10 @@ never reaches another node.
   exists) and answers with `connect_path` and `playlist_path`, both under `/api/v1/live-sessions/{id}`.
   A session is renewed while its viewer plays. It ends 30 s after the last renewal
   (`live.session_ttl_seconds`), or at `DELETE /live-sessions/{id}`. A user holds at most 32 sessions;
-  more get `429`. Every request for a session checks the camera grant again. Two streams serve the
-  session:
+  more get `429`. Every request for a session checks the camera grant again, and an open
+  low-latency stream checks the browser session and the grant every 30 seconds (`recheck_seconds`):
+  a closed browser session, a disabled account or a revoked grant ends the stream and the live
+  session. Two streams serve the session:
   - **Low-latency MP4.** `GET /live-sessions/{id}/live.mp4` is fragmented MP4: the initial segment,
     then fragments. One reader per camera calls the storage node's `GET /v1/cameras/{id}/live` over
     mutual TLS. It passes each fragment to every viewer as it arrives, so no segment is cut first. A
