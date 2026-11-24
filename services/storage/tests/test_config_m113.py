@@ -15,7 +15,14 @@ from picket_storage import config  # noqa: E402
 from picket_storage.root import RootRefused  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "contracts"
-SIBLING = ROOT.parent.parent / "picket-contracts" / "fixtures" / "storage" / "configuration"
+# The contracts are the monorepo's contracts/ directory. A checkout that keeps them as a
+# sibling named picket-contracts is accepted too.
+CONTRACTS = next(
+    (c for c in (ROOT.parent.parent / "contracts", ROOT.parent.parent.parent / "picket-contracts")
+     if (c / "fixtures" / "storage" / "configuration").is_dir()),
+    ROOT.parent.parent / "contracts",
+)
+SIBLING = CONTRACTS / "fixtures" / "storage" / "configuration"
 FS_UUID = "0a1b2c3d-0000-4000-8000-000000000001"
 
 
@@ -53,7 +60,7 @@ class ContractFixtures(unittest.TestCase):
             with self.subTest(path.name), self.assertRaises(config.ConfigError):
                 config.load(path, dropin_dir=path.parent / "no-dropins")
 
-    @unittest.skipUnless(SIBLING.is_dir(), "the contracts checkout is not next to this one")
+    @unittest.skipUnless(SIBLING.is_dir(), "no contracts checkout: contracts/ in the monorepo or picket-contracts beside it")
     def test_the_copied_fixtures_still_match_the_contracts(self) -> None:
         for kind in ("valid", "invalid"):
             for path in sorted((SIBLING / kind).glob("*.toml")):
