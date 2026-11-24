@@ -1,0 +1,102 @@
+# Vision node
+
+The Picket NVR vision node, in Python. Today it records: it reads each camera's main
+stream once and hands the footage to the storage node. Motion detection, object detection,
+snapshots and PTZ are not built yet.
+
+Part of Picket NVR; see the repository root for the other components and `docs/` for the
+architecture.
+
+## Status
+
+Built and tested:
+
+- **Capture.** A loopback restreamer (go2rtc by default) holds the camera credentials and
+  serves each camera's main stream. Capture reads only that loopback stream and cuts it
+  into keyframe-aligned fragmented MP4 segments.
+- **Upload.** Closed segments wait in a bounded on-disk spool until storage returns a
+  receipt that matches the checksum and size. Segments go to `PUT /v1/segments/{id}` and
+  kept clips to `PUT /v1/clips/{id}`. The client uses mutual TLS and requires the storage
+  certificate's URI name to be `urn:picket:node:storage:<node_id>`.
+- **Activity reporting.** Activity windows (motion, object, event) wait in an outbox beside
+  the spool and go to `POST /v1/activity`. Nothing in the running service creates windows
+  yet, so the running node sends none.
+- **Local mode fallback.** When storage stays unreachable until the spool is 90 percent
+  full by bytes or by age, the node applies each camera's recording mode itself. Mode `all`
+  keeps every segment. Modes `motion` and `events` keep a segment that overlaps an activity
+  window, widened by the camera's pre and post capture, and drop the others. Kept segments
+  go to the spool as clips. The fallback ends when storage answers.
+- **Spool and cache limits.** Refused items go to a bounded `rejected/` directory. A
+  transient `unknown_camera` answer is retried. Low disk space deletes cache footage first,
+  at most one hour per tick. The spool is touched only when the cache is empty and the
+  space shortage has lasted the grace period. The spool and cache directories may not nest.
+- **Status and alerts.** Each tick writes `status.json` to the state directory. Alerts go to
+  ntfy over HTTPS and, with `--desktop-alerts`, to the desktop through `notify-send`.
+
+Planned, not built:
+
+- Motion detection, object detection and snapshots. The detection input is tiled and
+  motion-gated (ADR-0022). The configuration reads `[motion]`, `[detection]` and
+  `[snapshots]` sections, but the service uses only the detection frame size and frame rate.
+  `detection.enabled = true` passes validation and changes nothing: the node runs without
+  detection and `status.json` reports detection as `off`.
+- PTZ. Storage handles PTZ until a vision node is enrolled for the camera (ADR-0030).
+- Enrichment modules, such as plate or face recognition. The roadmap lists them; no code
+  exists.
+- Event delivery to the hub. The `[hub]` section is parsed, but no code calls the hub.
+
+## Code layout
+
+The code is in `src/picket_vision/`:
+
+- `config.py`: loads and validates the TOML configuration.
+- `restreamer.py`: starts the loopback restreamer and builds its configuration from the
+  camera credentials.
+- `capture.py`: one capture per camera, which cuts segments.
+- `recording.py`: segment cache, spool, activity outbox, mode decisions, local mode fallback
+  and headroom.
+- `uploader.py`: the HTTPS client for storage (segments, clips, activity).
+- `media.py`: probes finished media with `ffprobe` and computes digests.
+- `service.py`: start-up order, supervision, the maintenance tick, `status.json` and the
+  command-line entry point.
+- `alerts.py`: alert state and the desktop and ntfy channels.
+- `ids.py`, `timeutil.py`: UUID and UTC helpers.
+
+## Run
+
+Requires Python 3.11 or later (`tomllib`), `ffmpeg` and `ffprobe` on `PATH`, and the
+restreamer binary unless `--restreamer-binary none` is given. This component has no package
+metadata yet, so run from this directory with `PYTHONPATH=src`:
+
+```sh
+PYTHONPATH=src python3 -m picket_vision.service --config /etc/picket/vision.toml \
+    --state-dir /var/lib/picket/vision --credentials-dir "$CREDENTIALS_DIRECTORY"
+```
+
+The configuration must set `storage.node_id`, the node ID in the storage certificate. The
+service refuses to start without it. The node's certificate is `listen.tls_certificate`, and
+its key is the credential named by `listen.tls_key_credential`. The same certificate is the
+client certificate for storage. `listen.client_ca` is the trust anchor.
+
+Options: `--restreamer-binary` (default `go2rtc`; `none` runs without one),
+`--segment-seconds` (default 10), `--hwaccel vaapi --vaapi-device /dev/dri/renderD128`
+(off by default; not measured), `--desktop-alerts`. `--help` lists the rest.
+
+## Test
+
+```sh
+PICKET_REQUIRE_FFMPEG=1 PICKET_REQUIRE_OPENSSL=1 \
+    python3 -W error::ResourceWarning -m unittest discover -s tests -v
+```
+
+The tests need `ffmpeg`, `ffprobe` and `openssl`. With the `PICKET_REQUIRE_*` variables
+set to `1`, a missing tool fails the test. Without them, the test is skipped.
+
+Two tests read other parts of the repository: one issues real certificates with the deploy
+tool's `pki` module (`deploy/`), and one compares the copied fixtures under
+`tests/fixtures/contracts/` with `contracts/`. `ci/check` runs the suite; `tools/check` at
+the repository root runs it with the other components.
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](../../LICENSE).
