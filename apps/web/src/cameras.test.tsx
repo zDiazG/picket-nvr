@@ -657,3 +657,71 @@ describe('port discovery in the add-camera wizard', () => {
     );
   });
 });
+
+describe('recent addresses in the add-camera wizard', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('lists an address after a successful save, and clicking it fills host and port', async () => {
+    const u = userEvent.setup();
+    hub(['admin'], {
+      'POST /cameras/probe': () => json(200, probeResult),
+      'POST /cameras/test': () => json(200, testOk),
+      'POST /cameras': () =>
+        json(201, {
+          status: 'complete',
+          camera: camera('back-garden', 'Back Garden'),
+          nodes: [{ node_id: 'storage-1', role: 'storage', outcome: 'accepted' }],
+        }),
+    });
+    const first = mount('#/cameras/new');
+    await fillCamera(u);
+    await fillLogin(u);
+    await u.click(screen.getByRole('button', { name: 'Probe camera' }));
+    await screen.findByText(/2 stream\(s\)/);
+    await u.click(screen.getByRole('button', { name: 'Test this stream' }));
+    await screen.findByText(/works:/);
+    await u.click(screen.getByRole('button', { name: 'Next' }));
+    await u.click(screen.getByRole('button', { name: 'Save camera' }));
+    await screen.findByText(/Camera added/);
+    first.unmount();
+
+    mount('#/cameras/new');
+    await u.type(await screen.findByLabelText('Name'), 'Driveway');
+    const recent = screen.getByRole('list', { name: 'Recent addresses' });
+    await u.click(within(recent).getByRole('button', { name: '192.0.2.10:554' }));
+    expect(screen.getByLabelText(/Address/)).toHaveValue('192.0.2.10:554');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
+  it('shows stored entries newest first and fills host and port from the one clicked', async () => {
+    const u = userEvent.setup();
+    localStorage.setItem(
+      'picket.cameraAddresses',
+      JSON.stringify([
+        { host: '192.0.2.21', port: 554, savedAt: 1 },
+        { host: '192.0.2.20', port: 8000, savedAt: 2 },
+      ]),
+    );
+    hub(['admin']);
+    mount('#/cameras/new');
+    const recent = await screen.findByRole('list', { name: 'Recent addresses' });
+    expect(within(recent).getAllByRole('button').map((b) => b.textContent)).toEqual(['192.0.2.20:8000', '192.0.2.21:554']);
+    await u.type(screen.getByLabelText('Name'), 'Gate');
+    await u.click(within(recent).getByRole('button', { name: '192.0.2.21:554' }));
+    expect(screen.getByLabelText(/Address/)).toHaveValue('192.0.2.21:554');
+  });
+
+  it('records nothing when a probe of a bare host resolves no port', async () => {
+    const u = userEvent.setup();
+    hub(['admin'], { 'POST /cameras/probe': () => json(200, probeResult) });
+    mount('#/cameras/new');
+    await u.type(await screen.findByLabelText('Name'), 'Gate');
+    await u.type(screen.getByLabelText(/Address/), '198.51.100.9');
+    await u.click(screen.getByRole('button', { name: 'Next' }));
+    await fillLogin(u);
+    await u.click(screen.getByRole('button', { name: 'Probe camera' }));
+    await screen.findByText(/2 stream\(s\)/);
+    expect(localStorage.getItem('picket.cameraAddresses')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent addresses' })).not.toBeInTheDocument();
+  });
+});

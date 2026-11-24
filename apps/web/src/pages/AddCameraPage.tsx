@@ -12,6 +12,7 @@ import {
   suggestId,
   type Profile,
 } from '../lib/camera-admin.ts';
+import { loadAddresses, rememberAddress, type AddressEntry } from '../lib/addressHistory.ts';
 import { useResource } from '../lib/resource.ts';
 
 const STEPS = ['Name and address', 'Camera login', 'Probe and test', 'Save'] as const;
@@ -44,6 +45,8 @@ export function AddCameraPage() {
   const [tests, setTests] = useState<Partial<Record<Profile, Attempt<CameraTestResult>>>>({});
   const [save, setSave] = useState<Attempt<CameraApplyResult> | null>(null);
   const [discovery, setDiscovery] = useState<(Attempt<CameraDiscovery> & { host?: string }) | null>(null);
+  // Addresses this browser used before, newest first. Kept in this browser only.
+  const [recent, setRecent] = useState<AddressEntry[]>(() => loadAddresses());
 
   const cameras = useResource(listCameras);
   const nodes = useResource(listNodes);
@@ -108,9 +111,12 @@ export function AddCameraPage() {
       // A bare host was resolved to its ONVIF port by the probe: the address carries that port from now on,
       // so the stream test and the save use the port that answered.
       const found = value.discovery?.address;
+      const used = found && found.includes(':') ? found : host;
       if (found && found.includes(':')) {
         setAddress((current) => (current.trim() === host ? found : current));
       }
+      const next = rememberAddress(used);
+      if (next) setRecent(next);
     } catch (e) {
       setProbe({ status: 'error', message: describeCameraError(e) });
     }
@@ -128,6 +134,7 @@ export function AddCameraPage() {
   }
 
   async function runSave() {
+    const savedAddress = address.trim();
     setSave({ status: 'busy' });
     try {
       const value = await createCamera({
@@ -137,6 +144,10 @@ export function AddCameraPage() {
         storage: { node_id: chosenNode, profile },
       });
       setSave({ status: 'ok', value });
+      if (value.status !== 'failed') {
+        const next = rememberAddress(savedAddress);
+        if (next) setRecent(next);
+      }
     } catch (e) {
       setSave({ status: 'error', message: describeCameraError(e) });
     } finally {
@@ -210,6 +221,20 @@ export function AddCameraPage() {
             </label>
             {address !== '' && !addressOk && (
               <p role="alert" className="text-danger">Use a host name or IP address, with an optional port. No scheme or path.</p>
+            )}
+            {recent.length > 0 && (
+              <div className="space-y-1">
+                <span className="text-xs text-muted">Recent addresses</span>
+                <ul aria-label="Recent addresses" className="flex flex-wrap gap-2">
+                  {recent.map((r) => (
+                    <li key={`${r.host}:${r.port}`}>
+                      <button type="button" className="btn" onClick={() => changeAddress(`${r.host}:${r.port}`)}>
+                        {`${r.host}:${r.port}`}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {canFindPorts && (
               <div className="space-y-1">
