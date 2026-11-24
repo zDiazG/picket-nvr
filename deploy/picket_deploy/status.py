@@ -24,7 +24,7 @@ def _state_layout(host, desc):
 
 def collect(desc: Descriptor, host: Host, state_dir: Path | None = None) -> list[str]:
     lines = []
-    versions = [v for v in host.listdir(f"{desc.opt_dir}/storage") if v != "current"]
+    versions = [v for v in host.listdir(desc.install_root) if v != "current"]
     lines.append(f"installed versions: {', '.join(versions) if versions else 'none'}")
     target = host.readlink(desc.current_link)
     lines.append(f"current: {target if target else 'not set'}")
@@ -35,13 +35,13 @@ def collect(desc: Descriptor, host: Host, state_dir: Path | None = None) -> list
         f"{name} {value if value is not None else 'unknown'}" for name, value in (
             ("state", _state_layout(host, desc)),
             ("media", component.media_layout(host, desc)),
-            ("release", component.release_layout(host, release) if release else None))))
-    last = records.load(state_dir).get("storage", {}).get("last_backup") if state_dir else None
+            ("release", component.release_layout(host, release, desc.role) if release else None))))
+    last = records.load(state_dir).get(desc.role, {}).get("last_backup") if state_dir else None
     if last:
         lines.append(f"last backup: {last.get('kind', '?')} {last.get('time', '?')} {last.get('path', '?')}")
     else:
         lines.append("last backup: none recorded")
-    days = Pki(host).expiry_days(f"{desc.etc_dir}/tls/storage.crt")
+    days = Pki(host).expiry_days(f"{desc.etc_dir}/tls/{desc.role}.crt")
     if days is None:
         lines.append("tls certificate: not installed or not readable")
     elif days < 0:

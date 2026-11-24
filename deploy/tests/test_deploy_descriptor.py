@@ -122,13 +122,13 @@ class DescriptorTests(unittest.TestCase):
 
 VISION_TABLE = {
     "release_source": '"/work/picket-vision"', "release_version": '"0.1.0"',
-    "listen_address": '"192.0.2.30"', "port": "8795", "node_id": '"vision-front"',
+    "listen_address": '"192.0.2.30"', "port": "8795", "node_id": '"vision-01"',
     "storage_url": '"https://192.0.2.20:8790"', "storage_instance_id": '"3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"',
 }
 HUB_TABLE = {
     "release_source": '"/work/picket-hub"', "release_version": '"0.1.0"',
     "listen_address": '"192.0.2.40"', "port": "8443", "public_origin": '"https://hub.example.net"',
-    "storage_url": '"https://192.0.2.20:8790"', "storage_node_id": '"storage-front"',
+    "storage_url": '"https://192.0.2.20:8790"', "storage_node_id": '"storage-01"',
 }
 TABLES = {"vision": VISION_TABLE, "hub": HUB_TABLE}
 

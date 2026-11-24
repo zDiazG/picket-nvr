@@ -16,10 +16,11 @@ from . import restreamer as restreamer_module
 from .descriptor import Descriptor
 from .host import Host
 from .runner import Stage, Step
-from .unit import render_config, render_marker, render_tmpfiles, render_unit
+from .unit import render_marker, render_role_config, render_tmpfiles, render_unit
 
 HELPER_CONFIG = "root-helper.toml"
 PLACEHOLDER_ID = "<generated at apply>"
+RESTREAMER_ROLES = ("storage", "vision")  # roles whose service runs the restreamer
 
 
 @dataclass(frozen=True)
@@ -34,9 +35,10 @@ def choose_instance_id(desc: Descriptor, host: Host) -> str | None:
     """Descriptor value, else the media marker's, else the existing configuration's."""
     if desc.instance_id:
         return desc.instance_id
-    marker, _ = preflight.read_marker(host, desc.marker_path)
-    if marker and isinstance(marker.get("instance_id"), str):
-        return marker["instance_id"]
+    if desc.role == "storage":
+        marker, _ = preflight.read_marker(host, desc.marker_path)
+        if marker and isinstance(marker.get("instance_id"), str):
+            return marker["instance_id"]
     text = host.read_text(desc.config_path)
     if text:
         try:
@@ -96,7 +98,7 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
         items.append(Item("change", f"install essential packages: {', '.join(pkgs)}",
                           (Step("install packages", "install-packages", tuple(pkgs)),)))
 
-    if desc.read_group:
+    if desc.read_group:  # storage only: the group that may read media
         if host.group_exists(desc.read_group):
             items.append(Item("keep", f"group {desc.read_group}"))
         else:
@@ -108,36 +110,30 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
         items.append(Item("change", f"create system user {user} (sysusers.d entry)",
                           (Step(f"create user {user}", "create-user", (user,)),)))
 
-    for path, owner, mode, label in (
+    dirs = [
         (desc.etc_dir, "root", 0o755, "configuration directory"),
-        (desc.dropin_dir, "root", 0o755, "drop-in directory"),
         (desc.credentials_dir, "root", 0o700, "credentials directory"),
         (desc.opt_dir, "root", 0o755, "install root"),
-        (f"{desc.opt_dir}/storage", "root", 0o755, "install directory"),
+        (desc.install_root, "root", 0o755, "install directory"),
         (f"{desc.opt_dir}/bin", "root", 0o755, "binary directory"),
-    ):
+    ]
+    if desc.role != "hub":  # drop-ins are read by storage and vision only
+        dirs.insert(1, (desc.dropin_dir, "root", 0o755, "drop-in directory"))
+    for path, owner, mode, label in dirs:
         items.append(_dir_item(host, path, owner, "root", mode, label))
-    items.append(_restreamer_item(desc, host, restreamer, download_dir, fetch))
+    if desc.role in RESTREAMER_ROLES:
+        items.append(_restreamer_item(desc, host, restreamer, download_dir, fetch))
 
-    registered = False
-    text = host.read_text(f"{desc.etc_dir}/{HELPER_CONFIG}")
-    if text:
-        try:
-            registered = desc.media_root in tomllib.loads(text).get("media_roots", [])
-        except tomllib.TOMLDecodeError:
-            registered = False
-    if registered:
-        items.append(Item("keep", f"media root {desc.media_root} registered with the root helper"))
-    else:
-        items.append(Item("change", f"register media root {desc.media_root} with the root helper",
-                          (Step("register media root", "register-media-root", (desc.media_root,)),)))
+    if desc.role == "storage":  # before the unit: its ReadWritePaths names the media root
+        items.append(_media_registration(desc, host))
 
+    tmpfiles_name = f"picket-{desc.role}"
     tmpfiles = render_tmpfiles(desc)
-    if host.read_text("/etc/tmpfiles.d/picket-storage.conf") == tmpfiles:
+    if host.read_text(f"/etc/tmpfiles.d/{tmpfiles_name}.conf") == tmpfiles:
         items.append(Item("keep", "tmpfiles.d entry for the state directory"))
     else:
         items.append(Item("change", f"write tmpfiles.d entry for {desc.state_dir}",
-                          (Step("write tmpfiles entry", "write-tmpfiles", ("picket-storage", Stage("tmpfiles", tmpfiles))),)))
+                          (Step("write tmpfiles entry", "write-tmpfiles", (tmpfiles_name, Stage("tmpfiles", tmpfiles))),)))
 
     if host.exists(f"{desc.install_dir}/.tree-sha256"):
         items.append(Item("keep", f"release {desc.release_version} installed in {desc.install_dir}"))
@@ -156,7 +152,7 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
     else:
         items.append(Item("change", f"write configuration skeleton {desc.config_path} (only because it is missing)",
                           (Step("write configuration skeleton", "install-file",
-                                (desc.config_path, Stage("storage.toml", render_config(desc, iid)),
+                                (desc.config_path, Stage(f"{desc.role}.toml", render_role_config(desc, iid)),
                                  "root", "root", "0644", "--create-only")),)))
 
     unit = render_unit(desc)
@@ -169,6 +165,42 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
     else:
         items.append(Item("keep", f"unit {unit_path}"))
 
+    if desc.role == "storage":
+        items.extend(_media_items(desc, host, iid, user))
+
+    state = host.unit_state(desc.unit_name) if host.exists(unit_path) else {"active": "inactive", "enabled": "disabled"}
+    if state["enabled"] == "enabled" and not unit_changed:
+        items.append(Item("keep", f"{desc.unit_name} enabled"))
+    else:
+        items.append(Item("change", f"enable {desc.unit_name}",
+                          (Step("enable unit", "systemctl", ("enable", desc.unit_name)),)))
+    if start and state["active"] != "active":
+        items.append(Item("change", f"start {desc.unit_name}", (Step("start unit", "systemctl", ("start", desc.unit_name)),)))
+    elif state["active"] == "active":
+        items.append(Item("keep", f"{desc.unit_name} active"))
+    else:
+        items.append(Item("keep", f"{desc.unit_name} not started (pass --start once TLS material and credentials exist)"))
+    return items
+
+
+def _media_registration(desc: Descriptor, host: Host) -> Item:
+    """Storage only: the root helper must know the media root before any unit names it."""
+    text = host.read_text(f"{desc.etc_dir}/{HELPER_CONFIG}")
+    registered = False
+    if text:
+        try:
+            registered = desc.media_root in tomllib.loads(text).get("media_roots", [])
+        except tomllib.TOMLDecodeError:
+            registered = False
+    if registered:
+        return Item("keep", f"media root {desc.media_root} registered with the root helper")
+    return Item("change", f"register media root {desc.media_root} with the root helper",
+                (Step("register media root", "register-media-root", (desc.media_root,)),))
+
+
+def _media_items(desc: Descriptor, host: Host, iid: str, user: str) -> list[Item]:
+    """Storage only: the media root's mode and owner, and its marker."""
+    items: list[Item] = []
     group = desc.read_group or user
     mode = 0o2750 if desc.read_group else 0o750
     items.append(_dir_item(host, desc.media_root, user, group, mode, "media root"))
@@ -185,19 +217,6 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
                           (Step("write media marker", "install-file",
                                 (desc.marker_path, Stage("marker", render_marker(iid, desc.release_version)),
                                  user, group, "0640", "--create-only")),)))
-
-    state = host.unit_state(desc.unit_name) if host.exists(unit_path) else {"active": "inactive", "enabled": "disabled"}
-    if state["enabled"] == "enabled" and not unit_changed:
-        items.append(Item("keep", f"{desc.unit_name} enabled"))
-    else:
-        items.append(Item("change", f"enable {desc.unit_name}",
-                          (Step("enable unit", "systemctl", ("enable", desc.unit_name)),)))
-    if start and state["active"] != "active":
-        items.append(Item("change", f"start {desc.unit_name}", (Step("start unit", "systemctl", ("start", desc.unit_name)),)))
-    elif state["active"] == "active":
-        items.append(Item("keep", f"{desc.unit_name} active"))
-    else:
-        items.append(Item("keep", f"{desc.unit_name} not started (pass --start once TLS material and credentials exist)"))
     return items
 
 

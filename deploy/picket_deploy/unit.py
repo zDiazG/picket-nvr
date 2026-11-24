@@ -163,3 +163,64 @@ def render_config(desc: Descriptor, instance_id: str) -> str:
                   f"onvif = {q(f'{cam.address}:{cam.onvif_port}')}", f"profile = {q(cam.profile)}",
                   f"credential = {q(cam.credential)}"]
     return "\n".join(lines) + "\n"
+
+
+def render_role_config(desc: Descriptor, instance_id: str) -> str:
+    """The first-apply skeleton for a role's configuration file. Like storage's, the operator owns it afterwards."""
+    if desc.role == "vision":
+        return _vision_config(desc, instance_id)
+    if desc.role == "hub":
+        return _hub_config(desc)
+    return render_config(desc, instance_id)
+
+
+def _vision_config(desc: Descriptor, instance_id: str) -> str:
+    q = json.dumps
+    s = desc.settings
+    lines = [
+        "# Written by picket-deploy on first apply. The operator owns this file;",
+        "# apply never overwrites it. Limits and paths are starting points.",
+        "schema = 1",
+        f"instance_id = {q(instance_id)}",
+        f"node_id = {q(s['node_id'])}",
+        "",
+        "[listen]",
+        f"address = {q(desc.listen_address)}",
+        f"port = {desc.port}",
+        f"tls_certificate = {q(desc.etc_dir + '/tls/vision.crt')}",
+        'tls_key_credential = "vision-tls-key"',
+        f"client_ca = {q(desc.etc_dir + '/pki/ca.crt')}",
+        "",
+        "[storage]",
+        f"url = {q(s['storage_url'])}",
+        f"instance_id = {q(s['storage_instance_id'])}",
+        "",
+        "[spool]",
+        f"path = {q(desc.state_dir + '/spool')}",
+        f"max_bytes = {s['spool_max_bytes']}",
+        f"max_age_seconds = {s['spool_max_age_seconds']}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _hub_config(desc: Descriptor) -> str:
+    q = json.dumps
+    s = desc.settings
+    lines = [
+        "# Written by picket-deploy on first apply. The operator owns this file;",
+        "# apply never overwrites it. Paths are starting points.",
+        f"public_origin = {q(s['public_origin'])}",
+        f"data_dir = {q(desc.state_dir)}",
+        "",
+        "[listen]",
+        f"host = {q(desc.listen_address)}",
+        f"port = {desc.port}",
+        "",
+        "[storage]",
+        f"base_url = {q(s['storage_url'])}",
+        f"node_id = {q(s['storage_node_id'])}",
+        f"client_cert = {q(desc.etc_dir + '/tls/hub-client.crt')}",
+        f"client_key = {q(desc.etc_dir + '/tls/hub-client.key')}",
+        f"ca = {q(desc.etc_dir + '/pki/ca.crt')}",
+    ]
+    return "\n".join(lines) + "\n"

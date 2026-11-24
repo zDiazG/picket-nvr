@@ -129,6 +129,9 @@ def _lifecycle(args, desc, host, state_dir) -> int:
     except RunnerError as exc:
         out(f"{args.command}: {exc}")
         return apply_module.EXIT_REFUSED
+    if args.command in ("backup", "restore") and desc.role != "storage":
+        out(f"{args.command}: only the storage role has a backup command; vision and hub do not yet")
+        return apply_module.EXIT_REFUSED
     if args.command == "backup":
         return backups_module.backup(desc, host, runner, state_dir, online=args.online, out=out)
     if args.command == "restore":

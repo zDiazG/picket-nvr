@@ -1,4 +1,9 @@
-"""upgrade and rollback of the storage component (ADR-0012, data and recovery).
+"""upgrade and rollback of a role's release (ADR-0012, data and recovery).
+
+Storage has the full path: its root helper takes a backup before the upgrade and the component
+migrates its data. Vision and hub have no backup command yet, so an upgrade refuses before it
+stops anything when their state directory exists. Before the first start (no state), the
+release switch and rollback follow the same steps, and rollback refuses for lack of a backup.
 
 Upgrade order: checks, stop, back up and verify, install the new release directory, run the
 component's migration if it has one, switch `current`, start, health check. A failure after
@@ -19,9 +24,6 @@ from .apply import EXIT_FAILED, EXIT_LOCKED, EXIT_OK, EXIT_REFUSED, LockError, a
 from .descriptor import Descriptor
 from .host import Host
 from .runner import RootRunner, RunnerError, Step
-
-COMPONENT = "storage"
-
 
 class Unhealthy(RuntimeError):
     pass
@@ -52,8 +54,9 @@ def upgrade(desc: Descriptor, host: Host, runner: RootRunner, state_dir: Path, *
 def _checks(desc: Descriptor, host: Host, out, reader=None) -> tuple[int, int] | None:
     """The release layout and the layout of the data, or None after printing why the upgrade is refused."""
     source = f"{desc.release_source}/src"
-    if not host.is_dir(f"{source}/{component.PACKAGE}"):
-        out("upgrade: refused, the release source has no src/picket_storage")
+    package = component.package(desc.role)
+    if not host.is_dir(f"{source}/{package}"):
+        out(f"upgrade: refused, the release source has no src/{package}")
         return None
     installed = host.read_text(f"{desc.install_dir}/.tree-sha256")
     if installed is not None:
@@ -63,9 +66,14 @@ def _checks(desc: Descriptor, host: Host, out, reader=None) -> tuple[int, int] |
             out(f"upgrade: refused, {exc}")
             return None
         if not same:
-            out(f"upgrade: refused, version {desc.release_version} is installed with other content; bump storage.release_version")
+            out(f"upgrade: refused, version {desc.release_version} is installed with other content; "
+                f"bump {desc.role}.release_version")
             return None
-    new_layout = component.release_layout(host, source)
+    if host.is_dir(desc.state_dir) and desc.role != "storage":
+        out(f"upgrade: refused, the {desc.role} role has no backup command yet, so its state cannot be "
+            "backed up before the upgrade")
+        return None
+    new_layout = component.release_layout(host, source, desc.role)
     if new_layout is None:
         out("upgrade: note: the release declares no layout version, assuming 1")
         new_layout = 1
@@ -79,7 +87,7 @@ def _checks(desc: Descriptor, host: Host, out, reader=None) -> tuple[int, int] |
         out(f"upgrade: refused, the data is layout {found} and the release reads layout {new_layout}. "
             "Downgrades are not supported; restore a backup or install a newer release")
         return None
-    if (state or new_layout) < new_layout and not component.has_migrate(host, source):
+    if (state or new_layout) < new_layout and not component.has_migrate(host, source, desc.role):
         out(f"upgrade: refused, the data is layout {state} and the release needs {new_layout} but ships no migration")
         return None
     return new_layout, state or new_layout
@@ -132,7 +140,7 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
             do(component.verify_step(desc, prev_dir, archive))
             progress["backup"] = True
         do(Step(f"install release {new}", "install-tree", (source, new_dir)))
-        if has_state and component.has_migrate(host, new_dir):
+        if has_state and component.has_migrate(host, new_dir, desc.role):
             progress["migrating"] = True
             do(component.migrate_step(desc, new_dir))
         do(Step(f"point {desc.current_link} at {new_dir}", "set-symlink", (desc.current_link, new_dir)))
@@ -152,7 +160,7 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
     if progress["backup"]:
         entry["pre_upgrade_backup"] = {"path": archive, "from": prev, "to": new, "time": _stamp(now)}
         entry["last_backup"] = {"path": archive, "kind": "pre-upgrade", "time": _stamp(now)}
-    records.update_component(state_dir, COMPONENT, **entry)
+    records.update_component(state_dir, desc.role, **entry)
     migrated = f", layout {old_layout} to {new_layout}" if new_layout != old_layout else ""
     append_history(state_dir, "upgrade", "ok", done, f"{prev} to {new}{migrated}")
     out(f"upgrade: {prev} to {new} done{migrated}" + ("" if was_active or start else "; the unit was not running and was left stopped"))
@@ -208,7 +216,7 @@ def rollback(desc: Descriptor, host: Host, runner: RootRunner, state_dir: Path, 
 
 
 def _rollback(desc, host, runner, state_dir, yes, health_timeout, out, now) -> int:
-    entry = records.load(state_dir).get(COMPONENT, {})
+    entry = records.load(state_dir).get(desc.role, {})
     pre, previous = entry.get("pre_upgrade_backup"), entry.get("previous")
     if not pre or not previous:
         out("rollback: refused, no pre-upgrade backup is recorded")
@@ -217,7 +225,7 @@ def _rollback(desc, host, runner, state_dir, yes, health_timeout, out, now) -> i
     if current != pre.get("to"):
         out(f"rollback: refused, the backup belongs to the upgrade to {pre.get('to')} and the current version is {current}")
         return EXIT_REFUSED
-    prev_dir = f"{desc.opt_dir}/storage/{previous}"
+    prev_dir = f"{desc.install_root}/{previous}"
     if not host.is_dir(prev_dir):
         out(f"rollback: refused, {prev_dir} is no longer installed")
         return EXIT_REFUSED
@@ -246,7 +254,7 @@ def _rollback(desc, host, runner, state_dir, yes, health_timeout, out, now) -> i
         append_history(state_dir, "rollback", "failed", done, str(exc))
         out(f"rollback: failed: {exc}. State and links are uncertain; check before starting the unit")
         return EXIT_FAILED
-    records.update_component(state_dir, COMPONENT, current=previous, previous=None, pre_upgrade_backup=None,
+    records.update_component(state_dir, desc.role, current=previous, previous=None, pre_upgrade_backup=None,
                              rolled_back_from=pre["to"], rolled_back=_stamp(now))
     append_history(state_dir, "rollback", "ok", done, f"{pre['to']} to {previous}")
     out(f"rollback: back on {previous}")

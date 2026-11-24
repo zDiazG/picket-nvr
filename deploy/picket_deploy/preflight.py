@@ -6,6 +6,7 @@ import tomllib
 from dataclasses import dataclass
 
 from . import packages
+from . import component
 from .descriptor import Descriptor
 from .host import Host, HostAccessError
 
@@ -106,15 +107,17 @@ def run(desc: Descriptor, host: Host, install_missing: bool = False) -> list[Che
         else:
             add(f"port {address}:{desc.port}", "error", "address is not assigned to this host")
 
-    _media(desc, host, add)
+    if desc.role == "storage":
+        _media(desc, host, add)
 
     if desc.read_group is not None:
         add("group", "ok", "present" if host.group_exists(desc.read_group) else "will be created")
     add("service user", "ok", "present, reused" if host.user_exists(desc.service_user) else "will be created")
 
-    source = f"{desc.release_source}/src/picket_storage"
+    package = component.package(desc.role)
+    source = f"{desc.release_source}/src/{package}"
     if not host.is_dir(source):
-        add("release source", "error", "src/picket_storage not found under storage.release_source")
+        add("release source", "error", f"src/{package} not found under {desc.role}.release_source")
     else:
         try:
             digest = host.tree_digest(f"{desc.release_source}/src")
@@ -128,7 +131,7 @@ def run(desc: Descriptor, host: Host, install_missing: bool = False) -> list[Che
                 add("release source", "ok", f"version {desc.release_version} installed, content matches")
             else:
                 add("release source", "error",
-                    f"version {desc.release_version} is installed with other content, bump storage.release_version")
+                    f"version {desc.release_version} is installed with other content, bump {desc.role}.release_version")
 
     clock = host.clock_synchronized()
     if clock is None:
