@@ -271,11 +271,16 @@ export function mockHub(): Plugin {
         return send(res, 200, body());
       };
 
-      // Appearance and per-user settings: stored in memory, motion kept when a write omits it.
+      // Appearance and per-user settings: stored in memory, motion, time zone and capture defaults kept
+      // when a write omits them.
       if (path === '/settings/appearance' && method === 'PUT') {
         if (!adminOnly) return err(res, 403, 'forbidden', 'This needs the admin role.');
         const b = await readJson(req);
-        Object.assign(fx.appearance, b, { motion: b.motion ?? fx.appearance.motion });
+        Object.assign(fx.appearance, b, {
+          motion: b.motion ?? fx.appearance.motion,
+          time_zone: b.time_zone ?? fx.appearance.time_zone,
+          capture: b.capture ?? fx.appearance.capture,
+        });
         return send(res, 200, fx.appearance);
       }
       if (path === '/me/settings') {

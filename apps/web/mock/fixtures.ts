@@ -104,6 +104,8 @@ export const appearance: Record<string, unknown> = {
     brand: { glance: true, blink: true, pupil: true },
     users_may_change: true,
   },
+  time_zone: 'UTC',
+  capture: { default_part_seconds: 900, default_duration_seconds: 1800 },
 };
 /** Per-user settings by user ID; a user without an entry has the defaults. */
 export const mySettings = new Map<string, Record<string, unknown>>();

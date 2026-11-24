@@ -4,8 +4,8 @@ import { t, useT } from '../i18n/index.ts';
 import { getCapture, newSessionId, startCapture, stopCapture, HubError } from '../api/client.ts';
 import type { CaptureSession } from '../api/types.ts';
 import {
-  DEFAULT_CHOICE, LENGTH_CHOICES, captureError, customSeconds, lengthFor, recordLayout, remainingText,
-  type CustomUnit, type LengthChoice,
+  LENGTH_CHOICES, captureError, customSeconds, lengthFor, recordLayout, remainingText, startFor, useCaptureDefault,
+  type CustomUnit, type LengthChoice, type LengthStart,
 } from '../lib/capture.ts';
 
 const REFRESH_MS = 10_000;
@@ -42,9 +42,11 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
-  const [choice, setChoice] = useState<LengthChoice>(DEFAULT_CHOICE);
-  const [custom, setCustom] = useState('30');
-  const [unit, setUnit] = useState<CustomUnit>('minutes');
+  // The menu follows the instance default length until the user picks something.
+  const initial = startFor(useCaptureDefault());
+  const [picked, setPicked] = useState<LengthStart | null>(null);
+  const { choice, custom, unit } = picked ?? initial;
+  const pick = (change: Partial<LengthStart>) => setPicked({ choice, custom, unit, ...change });
   const [now, setNow] = useState(() => Date.now());
   const [layout] = useState(recordLayout);
   const alive = useRef(true);
@@ -227,7 +229,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
         </span>
       ) : (
         <span key="menu" className={`${out} flex items-center gap-1`}>
-          <MiniSelect aria-label={tr('capture.length')} value={choice} onChange={(e) => setChoice(e.target.value as LengthChoice)}>
+          <MiniSelect aria-label={tr('capture.length')} value={choice} onChange={(e) => pick({ choice: e.target.value as LengthChoice })}>
             {LENGTH_CHOICES.map((c) => (
               <option key={c.id} value={c.id}>{c.id === 'custom' ? tr('capture.custom') : c.label}</option>
             ))}
@@ -240,9 +242,9 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
                 inputMode="numeric"
                 value={custom}
                 aria-invalid={customInvalid}
-                onChange={(e) => setCustom(e.target.value)}
+                onChange={(e) => pick({ custom: e.target.value })}
               />
-              <MiniSelect aria-label={tr('capture.unit')} value={unit} onChange={(e) => setUnit(e.target.value as CustomUnit)}>
+              <MiniSelect aria-label={tr('capture.unit')} value={unit} onChange={(e) => pick({ unit: e.target.value as CustomUnit })}>
                 <option value="seconds">{tr('capture.unit.seconds')}</option>
                 <option value="minutes">{tr('capture.unit.minutes')}</option>
               </MiniSelect>

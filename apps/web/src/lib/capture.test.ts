@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { HubError } from '../api/client.ts';
 import type { CaptureSession } from '../api/types.ts';
-import { DEFAULT_CHOICE, DEFAULT_SECONDS, LENGTH_CHOICES, RECORD_LAYOUT, captureError, customSeconds, lengthFor, recordLayout, remainingText } from './capture.ts';
+import { DEFAULT_CHOICE, DEFAULT_SECONDS, LENGTH_CHOICES, RECORD_LAYOUT, captureDefault, captureError, customSeconds, lengthFor, partSeconds, recordLayout, remainingText, setCaptureDefault, startFor } from './capture.ts';
 
 const session = (deadline: string) =>
   ({ session_id: 's', camera_id: 'cam01', request_id: 'r', state: 'recording', started_at: '2026-11-20T12:00:00.000Z',
@@ -74,5 +74,39 @@ describe('record layout', () => {
     expect(recordLayout()).toBe('select-first');
     localStorage.setItem('picket.record.layout', 'nonsense');
     expect(recordLayout()).toBe(RECORD_LAYOUT);
+  });
+});
+
+describe('instance default length', () => {
+  afterEach(() => setCaptureDefault(null));
+
+  it('starts the menu on the entry with that length, or on a custom entry', () => {
+    expect(startFor(DEFAULT_SECONDS)).toEqual({ choice: DEFAULT_CHOICE, custom: '30', unit: 'minutes' });
+    expect(startFor(3600).choice).toBe('1h');
+    expect(startFor(1200)).toEqual({ choice: 'custom', custom: '20', unit: 'minutes' });
+    expect(startFor(45)).toEqual({ choice: 'custom', custom: '45', unit: 'seconds' });
+    const custom = startFor(1200);
+    expect(lengthFor(custom.choice, custom.custom, custom.unit)).toBe(1200);
+  });
+
+  it('falls back to the project default for a length out of range', () => {
+    expect(startFor(4).choice).toBe(DEFAULT_CHOICE);
+    expect(startFor(28_801).choice).toBe(DEFAULT_CHOICE);
+  });
+
+  it('keeps the instance default once loaded and the project default otherwise', () => {
+    expect(captureDefault()).toBe(DEFAULT_SECONDS);
+    setCaptureDefault(600);
+    expect(captureDefault()).toBe(600);
+    setCaptureDefault(99_999);
+    expect(captureDefault()).toBe(DEFAULT_SECONDS);
+  });
+
+  it('takes part lengths in whole minutes from 5 to 60', () => {
+    expect(partSeconds('5')).toBe(300);
+    expect(partSeconds('60')).toBe(3600);
+    expect(partSeconds('4')).toBeNull();
+    expect(partSeconds('61')).toBeNull();
+    expect(partSeconds('7.5')).toBeNull();
   });
 });

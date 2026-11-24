@@ -16,6 +16,7 @@ import { currentTheme, setTheme, type Theme } from '../lib/theme.ts';
 import { LOCALES, setLocale, useLocale, useT, type Locale, type MessageKey } from '../i18n/index.ts';
 import { NotFoundPage } from './NotFoundPage.tsx';
 import { AnimationSettings } from './AnimationSettings.tsx';
+import { InstanceTimeSettings } from './InstanceTimeSettings.tsx';
 
 export function SettingsPage() {
   const t = useT();
@@ -69,6 +70,7 @@ function General() {
           <dt className="text-muted">{t('settings.oneTimeCode')}</dt><dd>{me?.totp_enabled ? t('common.on') : t('common.off')}</dd>
         </dl>
       </Card>
+      <InstanceTimeSettings />
       <Card title={t('settings.about')}>
         <ResourceView resource={about} title={t('settings.versionInfo')} what={t('settings.versionWhat')}>
           {(a) => (

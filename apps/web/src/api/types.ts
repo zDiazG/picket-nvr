@@ -45,6 +45,7 @@ export type HealthOverview = S['HealthOverview'];
 export type About = S['About'];
 export type Appearance = S['Appearance'];
 export type AppearanceWrite = S['AppearanceWrite'];
+export type CaptureDefaults = S['CaptureDefaults'];
 export type UserSettings = S['UserSettings'];
 export type Motion = S['Motion'];
 export type MotionOverride = S['MotionOverride'];

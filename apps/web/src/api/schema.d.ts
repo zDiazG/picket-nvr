@@ -986,7 +986,7 @@ export interface paths {
         put?: never;
         /**
          * Start a manual capture of one camera for a chosen length, or return the active session.
-         * @description Starts or returns the shared manual session of the camera (ADR-0033). The request_id makes a retry safe: a repeated start returns the same session with 200, and a start while another session is active returns that session with 200 without changing its deadline. A new session returns 201. The Hub computes the deadline from duration_seconds (5 to 28800) and sends it to the storage node, which keeps it as the limit. The caller needs the live grant; a visible camera without it is 403 capture_grant_required. A duration outside 5 to 28800 is 400 capture_duration_out_of_range. A camera the caller cannot see is 404. Storage refusal passes through: 503 capture_source_unavailable when neither source can serve the session, and 503 node_unreachable when the node does not answer. The default length and part interval are node settings; this contract fixes only the bounds.
+         * @description Starts or returns the shared manual session of the camera (ADR-0033). The request_id makes a retry safe: a repeated start returns the same session with 200, and a start while another session is active returns that session with 200 without changing its deadline. A new session returns 201. The Hub computes the deadline from duration_seconds (5 to 28800) and sends it to the storage node, which keeps it as the limit. An omitted duration_seconds takes the instance default (Appearance.capture.default_duration_seconds), and the part length is always the instance default_part_seconds. The caller needs the live grant; a visible camera without it is 403 capture_grant_required. A duration outside 5 to 28800 is 400 capture_duration_out_of_range. A camera the caller cannot see is 404. Storage refusal passes through: 503 capture_source_unavailable when neither source can serve the session, and 503 node_unreachable when the node does not answer.
          */
         post: operations["postCameraCapture"];
         /**
@@ -1463,12 +1463,12 @@ export interface paths {
         };
         /**
          * The instance appearance with its default theme, scale, accent, palettes, the lock and the animation switches.
-         * @description Any signed-in user reads it. The effective value for a user is the instance value when locked is true, otherwise the user's own theme and scale from /me/settings, then the instance default. The browser caches the last value. From 0.9.0 the hub always returns motion; a document stored before it reads as every switch on.
+         * @description Any signed-in user reads it. The effective value for a user is the instance value when locked is true, otherwise the user's own theme and scale from /me/settings, then the instance default. The browser caches the last value. From 0.9.0 the hub always returns motion; a document stored before it reads as every switch on. From 0.9.0 it also always returns time_zone and capture; a document stored before them reads as UTC and parts of 900 seconds in sessions of 1800 seconds.
          */
         get: operations["getAppearance"];
         /**
          * Replace the instance appearance.
-         * @description The hub computes the contrast of every palette token pair and of the accent against each built-in theme. Any pair below 4.5:1 refuses the whole request with 422 and code contrast_too_low, with one violation per failing pair. A default theme that names a missing palette is refused. Audited.
+         * @description The hub computes the contrast of every palette token pair and of the accent against each built-in theme. Any pair below 4.5:1 refuses the whole request with 422 and code contrast_too_low, with one violation per failing pair. A default theme that names a missing palette is refused. A time_zone the hub's time zone database does not know is 422 invalid_settings with the path time_zone. Audited.
          */
         put: operations["putAppearance"];
         post?: never;
@@ -1528,8 +1528,8 @@ export interface components {
         UtcTimestamp: string;
         CaptureRequest: {
             request_id: components["schemas"]["Uuid"];
-            /** @description Length of the session. The Hub adds it to the time it receives the request. */
-            duration_seconds: number;
+            /** @description Length of the session. The Hub adds it to the time it receives the request. Omitted, the instance default_duration_seconds applies. */
+            duration_seconds?: number;
         };
         CaptureStart: {
             request_id: components["schemas"]["Uuid"];
@@ -2474,6 +2474,13 @@ export interface components {
                 pupil: boolean | null;
             };
         };
+        /** @description An IANA time zone name such as UTC or America/Sao_Paulo. The hub refuses a name its time zone database does not know. */
+        TimeZoneName: string;
+        /** @description What a manual capture uses when the request names no length. The part length bounds are those of the storage node's CaptureStart. */
+        CaptureDefaults: {
+            default_part_seconds: number;
+            default_duration_seconds: number;
+        };
         Appearance: {
             default_theme: components["schemas"]["ThemeRef"];
             default_scale: components["schemas"]["Scale"];
@@ -2484,8 +2491,11 @@ export interface components {
             locked: boolean;
             palettes: components["schemas"]["Palette"][];
             motion?: components["schemas"]["Motion"];
+            /** @description The zone the web shows times in. Default UTC. */
+            time_zone?: components["schemas"]["TimeZoneName"];
+            capture?: components["schemas"]["CaptureDefaults"];
         };
-        /** @description The same document without the contrast metadata, which the hub computes. An omitted motion keeps the stored one. */
+        /** @description The same document without the contrast metadata, which the hub computes. An omitted motion, time_zone or capture keeps the stored one. */
         AppearanceWrite: {
             default_theme: components["schemas"]["ThemeRef"];
             default_scale: components["schemas"]["Scale"];
@@ -2500,6 +2510,8 @@ export interface components {
                 tokens: components["schemas"]["PaletteTokens"];
             }[];
             motion?: components["schemas"]["Motion"];
+            time_zone?: components["schemas"]["TimeZoneName"];
+            capture?: components["schemas"]["CaptureDefaults"];
         };
         About: {
             /** @constant */
@@ -5580,7 +5592,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description A palette or the accent fails the contrast rule, or a reference is wrong. */
+            /** @description A palette or the accent fails the contrast rule, a reference is wrong, or the time zone is unknown. */
             422: {
                 headers: {
                     [name: string]: unknown;

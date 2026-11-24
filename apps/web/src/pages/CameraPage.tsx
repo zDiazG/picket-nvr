@@ -13,7 +13,7 @@ import { CaptureControl } from '../components/CaptureControl.tsx';
 import { PtzControl, canMove } from '../components/PtzControl.tsx';
 import { RecentClips } from '../components/RecentClips.tsx';
 import { Transport, togglePlayback, toggleFullscreen } from '../components/Transport.tsx';
-import { archiveWindow, browserTimeZone, dayBounds, formatClock, formatUtc, nowMs, parseClock, playlistUrl, ymdOf, type Window } from '../lib/time.ts';
+import { archiveWindow, dayBounds, formatClock, formatUtc, nowMs, parseClock, playlistUrl, useTimeZone, ymdOf, type Window } from '../lib/time.ts';
 import { CaptureBadge } from './LivePage.tsx';
 import { t, useT } from '../i18n/index.ts';
 
@@ -50,7 +50,7 @@ export function CameraRoute() {
 
 function CameraPage({ id }: { id: string }) {
   const tr = useT();
-  const timeZone = useMemo(() => browserTimeZone(), []);
+  const timeZone = useTimeZone();
   const now = useNow(30_000);
   const today = ymdOf(now, timeZone);
 

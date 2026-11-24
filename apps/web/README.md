@@ -115,14 +115,15 @@ do too. Markers of expired footage are dimmed.
   a typed length such as `45s`, `5m` or `2h` (1 s to 24 h). Forward is disabled on the live
   picture.
 - Speed of 0.5x, 1x, 1.5x, 2x or 4x for recordings. The live picture always plays at 1x.
-- A typed time to go to, such as `14:05` or `14:05:30`, in the browser's time zone.
+- A typed time to go to, such as `14:05` or `14:05:30`, in the instance time zone.
 - The Record control, centred in the free space, then Go live, and the `?` button that lists
   the keys.
 
 **Recording** (manual capture, `src/components/CaptureControl.tsx`, `src/lib/capture.ts`).
 
 - Record starts a recording of the camera's main stream for the length chosen in the menu:
-  5min, 15min, 30min, 1h, 1h 30min, 3h or Custom. The menu starts on 30min. A custom length
+  5min, 15min, 30min, 1h, 1h 30min, 3h or Custom. The menu starts on the instance default length
+  (30min unless an admin changed it; a length not in the menu starts as Custom). A custom length
   is a whole number of seconds or minutes from 5 s to 8 h. The user needs the live grant on
   the camera.
 - The server holds the deadline. The page asks for the state every 10 s and shows the time
@@ -154,8 +155,10 @@ the file. Past its ends, the recording takes over.
   `g` goes live. `f` toggles full screen.
 - The keys are ignored while a form control, a button or the timeline has focus.
 
-**Time zone.** Times, day boundaries and typed times use the browser's time zone. Requests to
-the hub use UTC.
+**Time zone.** Times, day boundaries and typed times use the instance time zone that an admin sets
+under Settings, General, Instance time (`time_zone` in the appearance, UTC by default). Until the
+hub answers, or when this browser does not know the zone, the browser's own zone applies. Requests
+to the hub use UTC.
 
 **PTZ pad** (`src/components/PtzControl.tsx`, `src/lib/ptz.ts`, `src/lib/float.ts`).
 

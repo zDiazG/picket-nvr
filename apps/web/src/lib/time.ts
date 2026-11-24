@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import type { Interval } from '../api/types.ts';
 import { API_BASE } from '../api/client.ts';
 
@@ -79,6 +80,67 @@ export function zonedTimeToUtc(
 
 export function browserTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+
+/** True when the browser knows the IANA zone name ("UTC", "America/Sao_Paulo"). */
+export function isTimeZone(name: string): boolean {
+  if (!name || name !== name.trim()) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Zones offered in the settings menu; any other IANA name can be typed. */
+export const COMMON_TIME_ZONES: readonly string[] = [
+  'UTC',
+  'America/Sao_Paulo',
+  'America/Argentina/Buenos_Aires',
+  'America/Bogota',
+  'America/Mexico_City',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'Europe/London',
+  'Europe/Lisbon',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'Africa/Johannesburg',
+  'Asia/Dubai',
+  'Asia/Kolkata',
+  'Asia/Shanghai',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+];
+
+// The instance zone the hub serves (Appearance.time_zone). Null until it is loaded, or when the
+// browser does not know it; the browser's own zone applies then.
+let instanceZone: string | null = null;
+const zoneListeners = new Set<() => void>();
+
+export function setInstanceTimeZone(zone: string | null | undefined): void {
+  const next = zone && isTimeZone(zone) ? zone : null;
+  if (next === instanceZone) return;
+  instanceZone = next;
+  for (const l of zoneListeners) l();
+}
+
+/** The zone times are shown in: the instance zone when loaded, otherwise the browser's. */
+export function displayTimeZone(): string {
+  return instanceZone ?? browserTimeZone();
+}
+
+function subscribeZone(l: () => void): () => void {
+  zoneListeners.add(l);
+  return () => zoneListeners.delete(l);
+}
+
+/** displayTimeZone() for a component, which renders again when the instance zone arrives or changes. */
+export function useTimeZone(): string {
+  return useSyncExternalStore(subscribeZone, displayTimeZone, displayTimeZone);
 }
 
 // --- calendar days --------------------------------------------------------
