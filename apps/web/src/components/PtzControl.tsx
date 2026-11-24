@@ -3,6 +3,7 @@ import { acquirePtzControl, HubError, listPtzPresets, newSessionId, postPtz } fr
 import type { Camera, PtzCommand, PtzPreset } from '../api/types.ts';
 import { HIDE_AFTER_USE_MS, HIDE_UNUSED_MS, PRESS_SPEED, createPtzPulse, readPtzView, writePtzView, type PtzPulse, type PtzVector, type PtzView } from '../lib/ptz.ts';
 import { useResource } from '../lib/resource.ts';
+import { t, useT, type MessageKey } from '../i18n/index.ts';
 import { FloatingBox } from './FloatingBox.tsx';
 import { Unavailable } from './ResourceView.tsx';
 
@@ -22,19 +23,19 @@ export function canMove(camera: Camera): boolean {
 }
 
 export function describePtzError(err: unknown): string {
-  if (!(err instanceof HubError)) return 'The hub cannot be reached.';
+  if (!(err instanceof HubError)) return t('ptz.err.unreachable');
   switch (err.status) {
     case 403:
-      return 'Your account may not move this camera.';
+      return t('ptz.err.forbidden');
     case 404:
-      return 'The camera no longer exists.';
+      return t('ptz.err.notFound');
     case 409:
       if (err.code === 'ptz_control_held') {
-        return `Another user is moving this camera. Try again in ${err.retryAfter ?? 15} s.`;
+        return t('ptz.err.held', { seconds: err.retryAfter ?? 15 });
       }
-      return `The camera cannot take that command right now. ${err.message}`;
+      return t('ptz.err.busy', { detail: err.message });
     case 503:
-      return 'The vision node that moves this camera cannot be reached.';
+      return t('ptz.err.nodeUnreachable');
     default:
       return err.message;
   }
@@ -49,7 +50,7 @@ const vector = (d: Dir, speed: number): PtzVector => ({
 });
 
 const KEY_DIR: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', PageUp: 'in', PageDown: 'out' };
-const LABEL: Record<Dir, string> = { up: 'Tilt up', down: 'Tilt down', left: 'Pan left', right: 'Pan right', in: 'Zoom in', out: 'Zoom out' };
+const LABEL: Record<Dir, MessageKey> = { up: 'ptz.tiltUp', down: 'ptz.tiltDown', left: 'ptz.panLeft', right: 'ptz.panRight', in: 'ptz.zoomIn', out: 'ptz.zoomOut' };
 const ARROW: Record<Dir, string> = {
   up: 'M6 15l6-6 6 6',
   down: 'M6 9l6 6 6-6',
@@ -71,6 +72,7 @@ function typing(t: EventTarget | null): boolean {
  * keys pans and tilts, Shift with Page Up and Page Down zooms; a key press also shows the pad.
  */
 export function PtzControl({ camera }: { camera: Camera }) {
+  const tr = useT();
   const [view, setView] = useState<PtzView>(readPtzView);
   const [speed, setSpeed] = useState(PRESS_SPEED);
   const [unavailable, setUnavailable] = useState(false);
@@ -178,7 +180,7 @@ export function PtzControl({ camera }: { camera: Camera }) {
     setUses((n) => n + 1);
     try {
       await send({ command_id: newSessionId(), action: 'recall_preset', preset_id: p.id }, false);
-      setNote(`Moving to ${p.name || p.id}.`);
+      setNote(t('ptz.movingTo', { name: p.name || p.id }));
     } catch (e) {
       if (e instanceof HubError && e.status === 501) setUnavailable(true);
       else setError(describePtzError(e));
@@ -190,15 +192,15 @@ export function PtzControl({ camera }: { camera: Camera }) {
     writePtzView(next);
   }
 
-  if (unavailable) return <Unavailable title="camera movement" what="move this camera and recall its presets." />;
+  if (unavailable) return <Unavailable title={tr('ptz.title')} what={tr('ptz.unavailableWhat')} />;
 
   // A press starts on pointer down, which is a click's worth sooner than the click; Enter and Space still click.
   const pad = (d: Dir) => (
     <button
       type="button"
       className="btn aspect-square !min-h-0 w-full !p-0"
-      aria-label={LABEL[d]}
-      title={`${LABEL[d]} (Shift+${d === 'in' || d === 'out' ? (d === 'in' ? 'Page Up' : 'Page Down') : 'arrow'})`}
+      aria-label={tr(LABEL[d])}
+      title={tr('ptz.padTitle', { label: tr(LABEL[d]), key: d === 'in' ? 'Page Up' : d === 'out' ? 'Page Down' : tr('ptz.arrowKey') })}
       onPointerDown={(e) => e.button === 0 && press(d)}
       onClick={(e) => e.detail === 0 && press(d)}
     >
@@ -217,8 +219,8 @@ export function PtzControl({ camera }: { camera: Camera }) {
           type="button"
           className={`${tool} ${view.pinned ? '!text-accent' : ''}`}
           aria-pressed={view.pinned}
-          aria-label="Keep open"
-          title={view.pinned ? 'Kept open; click to let it hide when not used' : 'Keep open'}
+          aria-label={tr('ptz.keepOpen')}
+          title={view.pinned ? tr('ptz.keptOpen') : tr('ptz.keepOpen')}
           onClick={() => changeView({ ...view, pinned: !view.pinned })}
         >
           <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill={view.pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -230,16 +232,16 @@ export function PtzControl({ camera }: { camera: Camera }) {
         type="button"
         className={tool}
         aria-pressed={!floating}
-        title={floating ? 'Dock under the timeline' : 'Float over the page'}
+        title={floating ? tr('ptz.dockTitle') : tr('ptz.floatTitle')}
         onClick={() => {
           changeView({ ...view, floating: !floating });
           setOpen(true);
         }}
       >
-        {floating ? 'Dock' : 'Float'}
+        {floating ? tr('ptz.dock') : tr('ptz.float')}
       </button>
       {floating && (
-        <button type="button" className={tool} aria-label="Hide" title="Hide" onClick={() => { setOpen(false); setHeld(false); }}>
+        <button type="button" className={tool} aria-label={tr('ptz.hide')} title={tr('ptz.hide')} onClick={() => { setOpen(false); setHeld(false); }}>
           <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M6 12h12" />
           </svg>
@@ -252,12 +254,12 @@ export function PtzControl({ camera }: { camera: Camera }) {
     <>
       <div className={floating ? 'space-y-2' : 'flex flex-wrap items-start justify-center gap-4'}>
         <div className={`space-y-1 ${floating ? '' : 'w-36'}`}>
-          <div className="grid grid-cols-3 gap-1" role="group" aria-label="Direction pad">
+          <div className="grid grid-cols-3 gap-1" role="group" aria-label={tr('ptz.padGroup')}>
             <span />
             {pad('up')}
             <span />
             {pad('left')}
-            <button type="button" className="btn aspect-square !min-h-0 w-full !p-0" aria-label="Stop" title="Stop" onClick={halt}>
+            <button type="button" className="btn aspect-square !min-h-0 w-full !p-0" aria-label={tr('ptz.stop')} title={tr('ptz.stop')} onClick={halt}>
               <span aria-hidden="true" className="h-[22%] w-[22%] rounded-sm bg-current" />
             </button>
             {pad('right')}
@@ -266,7 +268,7 @@ export function PtzControl({ camera }: { camera: Camera }) {
             <span />
           </div>
           {camera.capabilities.zoom && (
-            <div className="grid grid-cols-2 gap-1" role="group" aria-label="Zoom">
+            <div className="grid grid-cols-2 gap-1" role="group" aria-label={tr('ptz.zoom')}>
               {pad('out')}
               {pad('in')}
             </div>
@@ -275,7 +277,7 @@ export function PtzControl({ camera }: { camera: Camera }) {
 
         {SPEED_CONTROL && (
           <div className="min-w-32 space-y-1">
-            <label className="block text-xs text-muted" htmlFor={`ptz-speed-${camera.id}`}>Speed: {Math.round(speed * 100)}%</label>
+            <label className="block text-xs text-muted" htmlFor={`ptz-speed-${camera.id}`}>{tr('ptz.speed', { percent: Math.round(speed * 100) })}</label>
             <input
               id={`ptz-speed-${camera.id}`}
               type="range"
@@ -291,15 +293,15 @@ export function PtzControl({ camera }: { camera: Camera }) {
 
         {camera.capabilities.presets && (
           <div className={`space-y-1 ${floating ? '' : 'min-w-0 max-w-sm flex-1'}`}>
-            {presets.status === 'loading' && <p className="text-xs text-muted">Loading presets</p>}
-            {presets.status === 'unavailable' && <p className="text-xs text-muted" role="status">Presets are not available yet.</p>}
-            {presets.status === 'forbidden' && <p className="text-xs text-muted">Your account may not use presets.</p>}
+            {presets.status === 'loading' && <p className="text-xs text-muted">{tr('ptz.presetsLoading')}</p>}
+            {presets.status === 'unavailable' && <p className="text-xs text-muted" role="status">{tr('ptz.presetsUnavailable')}</p>}
+            {presets.status === 'forbidden' && <p className="text-xs text-muted">{tr('ptz.presetsForbidden')}</p>}
             {presets.status === 'error' && <p role="alert" className="text-xs text-danger">{presets.message}</p>}
             {presets.status === 'ready' &&
               (presets.data.length === 0 ? (
-                <p className="text-xs text-muted">This camera has no presets.</p>
+                <p className="text-xs text-muted">{tr('ptz.noPresets')}</p>
               ) : (
-                <ul className="flex max-h-32 flex-wrap gap-1 overflow-y-auto" aria-label="Presets">
+                <ul className="flex max-h-32 flex-wrap gap-1 overflow-y-auto" aria-label={tr('ptz.presetsAria')}>
                   {presets.data.map((p) => (
                     <li key={p.id}>
                       <button type="button" className="btn !min-h-7 !px-2 text-xs" onClick={() => void recall(p)}>{p.name || p.id}</button>
@@ -321,7 +323,7 @@ export function PtzControl({ camera }: { camera: Camera }) {
   if (floating) {
     return (
       <FloatingBox
-        label="Camera movement"
+        label={tr('ptz.title')}
         tab="PTZ"
         box={view.box}
         onCommit={(box) => changeView({ ...view, box })}
@@ -335,7 +337,7 @@ export function PtzControl({ camera }: { camera: Camera }) {
     );
   }
   return (
-    <section className="space-y-2 rounded-lg border border-line bg-panel p-2" aria-label="Camera movement">
+    <section className="space-y-2 rounded-lg border border-line bg-panel p-2" aria-label={tr('ptz.title')}>
       {header}
       {body}
     </section>

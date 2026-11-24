@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { signUp } from '../api/client.ts';
+import { useT } from '../i18n/index.ts';
 import { AuthLayout, AuthMessage, Field, MIN_NEW_PASSWORD, NEW_USER_NAME_PATTERN, useSubmit } from './AuthForm.tsx';
 
 /**
@@ -7,6 +8,7 @@ import { AuthLayout, AuthMessage, Field, MIN_NEW_PASSWORD, NEW_USER_NAME_PATTERN
  * e-mail is free, so the page never says which; an admin approves the account later.
  */
 export function SignUpPage({ onBack }: { onBack: () => void }) {
+  const t = useT();
   const { busy, error, run } = useSubmit();
   const [userName, setUserName] = useState('');
   const [email, setEmail] = useState('');
@@ -16,18 +18,15 @@ export function SignUpPage({ onBack }: { onBack: () => void }) {
 
   const back = (
     <button type="button" className="text-accent hover:underline" onClick={onBack}>
-      Back to sign-in
+      {t('auth.signUp.backToSignIn')}
     </button>
   );
 
   if (sent) {
     return (
-      <AuthMessage title="Waiting for approval">
-        <p>
-          Your request has been sent. An admin of this hub has to approve the account and choose which cameras it may
-          see. Until then, signing in does not work.
-        </p>
-        <p className="text-muted">If the user name or e-mail was already in use, no account was created.</p>
+      <AuthMessage title={t('auth.signUp.sentTitle')}>
+        <p>{t('auth.signUp.sentBody')}</p>
+        <p className="text-muted">{t('auth.signUp.sentTaken')}</p>
         <p>{back}</p>
       </AuthMessage>
     );
@@ -47,18 +46,18 @@ export function SignUpPage({ onBack }: { onBack: () => void }) {
 
   return (
     <AuthLayout
-      title="Sign up"
-      intro={<p>An admin approves new accounts before they can sign in.</p>}
-      submitLabel="Ask for an account"
+      title={t('auth.signUp.title')}
+      intro={<p>{t('auth.signUp.intro')}</p>}
+      submitLabel={t('auth.signUp.submit')}
       busy={busy}
       error={error}
       onSubmit={submit}
-      footer={<p>Have an account? {back}</p>}
+      footer={<p>{t('auth.signUp.haveAccount')} {back}</p>}
     >
-      <Field label="User name" name="user_name" value={userName} onChange={setUserName} autoComplete="username" pattern={NEW_USER_NAME_PATTERN} hint="3 to 32 characters: lowercase letters, digits, dot, dash, underscore." />
-      <Field label="E-mail" name="email" type="email" value={email} onChange={setEmail} autoComplete="email" />
-      <Field label="Display name" name="display_name" value={displayName} onChange={setDisplayName} autoComplete="name" required={false} maxLength={100} />
-      <Field label="Password" name="password" type="password" value={password} onChange={setPassword} autoComplete="new-password" minLength={MIN_NEW_PASSWORD} maxLength={256} hint={`At least ${MIN_NEW_PASSWORD} characters.`} />
+      <Field label={t('field.userName')} name="user_name" value={userName} onChange={setUserName} autoComplete="username" pattern={NEW_USER_NAME_PATTERN} hint={t('field.userNameHint')} />
+      <Field label={t('field.email')} name="email" type="email" value={email} onChange={setEmail} autoComplete="email" />
+      <Field label={t('field.displayName')} name="display_name" value={displayName} onChange={setDisplayName} autoComplete="name" required={false} maxLength={100} />
+      <Field label={t('field.password')} name="password" type="password" value={password} onChange={setPassword} autoComplete="new-password" minLength={MIN_NEW_PASSWORD} maxLength={256} hint={t('field.passwordHint', { min: MIN_NEW_PASSWORD })} />
     </AuthLayout>
   );
 }

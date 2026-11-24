@@ -3,6 +3,7 @@ import type { Interval } from '../api/types.ts';
 import { clipDetail, clusterMarkers, type ClipItem, type MarkerGroup } from '../lib/clips.ts';
 import { HOUR, MINUTE, buildBar, fractionAt, formatClock, timeAtFraction, timelineTicks } from '../lib/time.ts';
 import { ClipIcon } from './ClipIcon.tsx';
+import { useT, t } from '../i18n/index.ts';
 
 interface Props {
   intervals: readonly Interval[];
@@ -50,7 +51,7 @@ function describeGroup(g: MarkerGroup, timeZone: string): string {
   if (!first) return '';
   const at = formatClock(g.ms, timeZone);
   if (g.items.length === 1) return `${clipDetail(first)}, ${at}`;
-  return `${g.items.length} clips and events from ${at}`;
+  return t('coverage.groupCount', { count: g.items.length, at });
 }
 
 /** The first moment and the last end of a group, as the clock reads them, for its hover label. */
@@ -63,6 +64,7 @@ function spanText(g: MarkerGroup, timeZone: string): string {
 }
 
 export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, positionMs, onPick, items = [], onPan }: Props) {
+  const tr = useT();
   const barRef = useRef<HTMLDivElement>(null);
   const width = useWidth(barRef);
   /** A press on the bar: where it started and where the last move was, to tell a click from a drag. */
@@ -128,7 +130,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
   return (
     <div className="select-none">
       {groups.length > 0 && (
-        <div className="relative mb-1 h-10" role="group" aria-label="Clips and events on this day" data-testid="markers">
+        <div className="relative mb-1 h-10" role="group" aria-label={tr('coverage.markersAria')} data-testid="markers">
           {groups.map((g, i) => {
             const first = g.items[0];
             if (!first) return null;
@@ -139,7 +141,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
               <button
                 key={first.id}
                 type="button"
-                aria-label={`${text}. Play from here.`}
+                aria-label={tr('coverage.markerAria', { text })}
                 onClick={() => onPick(g.ms)}
                 className={`group absolute top-0 flex -translate-x-1/2 flex-col items-center rounded-md ${
                   first.footageAvailable ? '' : 'opacity-50'
@@ -182,7 +184,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
         ref={barRef}
         role="slider"
         tabIndex={0}
-        aria-label="Recording timeline. Arrow keys move the time, Enter plays from it."
+        aria-label={tr('coverage.sliderAria')}
         aria-valuemin={Math.floor(fromMs / 1000)}
         aria-valuemax={Math.floor(Math.max(fromMs, latest) / 1000)}
         aria-valuenow={Math.floor(valueMs / 1000)}
@@ -282,9 +284,9 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
         )}
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-        <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-rec" /> recorded</span>
-        <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-unc" /> uncertain</span>
-        <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-gap" /> gap</span>
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-rec" /> {tr('coverage.recorded')}</span>
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-unc" /> {tr('coverage.uncertain')}</span>
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-gap" /> {tr('coverage.gap')}</span>
       </div>
     </div>
   );

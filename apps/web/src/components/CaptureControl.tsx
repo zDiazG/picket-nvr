@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MiniSelect } from './MiniSelect.tsx';
+import { t, useT } from '../i18n/index.ts';
 import { getCapture, newSessionId, startCapture, stopCapture, HubError } from '../api/client.ts';
 import type { CaptureSession } from '../api/types.ts';
 import {
@@ -35,6 +36,7 @@ interface Note {
  * order set by `recordLayout()`; starting or stopping moves them with a short animation.
  */
 export function CaptureControl({ cameraId, onActive }: { cameraId: string; onActive?: (recording: boolean) => void }) {
+  const tr = useT();
   const [session, setSession] = useState<CaptureSession | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -166,7 +168,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
       await Promise.all([stopCapture(cameraId), leave()]);
       remember();
       setSession(null);
-      say('Recording stopped. The parts already saved are kept.');
+      say(t('capture.stopped'));
     } catch (error) {
       say(captureError(error));
     } finally {
@@ -187,11 +189,11 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
       className={`rec-button relative z-10 ${buttonFirst ? 'order-1' : 'order-2'}`}
       onClick={stop}
       disabled={busy}
-      aria-label="Stop recording"
-      title="Stop recording"
+      aria-label={tr('capture.stopAria')}
+      title={tr('capture.stopAria')}
     >
       <span className="rec-sheen" aria-hidden="true" />
-      <span className="relative">Recording</span>
+      <span className="relative">{tr('capture.recording')}</span>
     </button>
   ) : (
     <button
@@ -201,10 +203,10 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
       className={`record-button relative z-10 ${buttonFirst ? 'order-1' : 'order-2'}`}
       onClick={start}
       disabled={busy || seconds === null}
-      aria-label="Record"
+      aria-label={tr('capture.record')}
     >
       <span aria-hidden="true" className="h-2 w-2 rounded-full bg-current" />
-      Record
+      {tr('capture.record')}
     </button>
   );
 
@@ -219,32 +221,32 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
           key="timer"
           className={`slot-in min-w-[3.25rem] text-sm tabular-nums text-muted ${out}`}
           data-testid="capture-remaining"
-          title="Time left"
+          title={tr('capture.timeLeft')}
         >
           {remainingText(session, now)}
         </span>
       ) : (
         <span key="menu" className={`${out} flex items-center gap-1`}>
-          <MiniSelect aria-label="Length" value={choice} onChange={(e) => setChoice(e.target.value as LengthChoice)}>
+          <MiniSelect aria-label={tr('capture.length')} value={choice} onChange={(e) => setChoice(e.target.value as LengthChoice)}>
             {LENGTH_CHOICES.map((c) => (
-              <option key={c.id} value={c.id}>{c.label}</option>
+              <option key={c.id} value={c.id}>{c.id === 'custom' ? tr('capture.custom') : c.label}</option>
             ))}
           </MiniSelect>
           {choice === 'custom' && (
             <>
               <input
-                aria-label="Amount"
+                aria-label={tr('capture.amount')}
                 className="field !w-14 !min-h-7 !px-1.5 text-sm"
                 inputMode="numeric"
                 value={custom}
                 aria-invalid={customInvalid}
                 onChange={(e) => setCustom(e.target.value)}
               />
-              <MiniSelect aria-label="Unit" value={unit} onChange={(e) => setUnit(e.target.value as CustomUnit)}>
-                <option value="seconds">seconds</option>
-                <option value="minutes">minutes</option>
+              <MiniSelect aria-label={tr('capture.unit')} value={unit} onChange={(e) => setUnit(e.target.value as CustomUnit)}>
+                <option value="seconds">{tr('capture.unit.seconds')}</option>
+                <option value="minutes">{tr('capture.unit.minutes')}</option>
               </MiniSelect>
-              {customInvalid && <span className="text-sm text-danger">From 5 seconds to 8 hours.</span>}
+              {customInvalid && <span className="text-sm text-danger">{tr('capture.rangeHint')}</span>}
             </>
           )}
         </span>
@@ -253,7 +255,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
   );
 
   return (
-    <div ref={group} className="relative flex items-center gap-2" role="group" aria-label="Manual recording">
+    <div ref={group} className="relative flex items-center gap-2" role="group" aria-label={tr('capture.group')}>
       {button}
       {slot}
       {note && (

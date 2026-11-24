@@ -3,6 +3,7 @@ import { deleteCamera } from '../api/client.ts';
 import type { Camera, CameraApplyResult } from '../api/types.ts';
 import { describeCameraError } from '../lib/camera-admin.ts';
 import { ApplyResult } from './ApplyResult.tsx';
+import { useT } from '../i18n/index.ts';
 import { Card } from './ResourceView.tsx';
 
 /**
@@ -10,6 +11,7 @@ import { Card } from './ResourceView.tsx';
  * the request always says keep_footage=true, and the confirmation says what that means.
  */
 export function RemoveCamera({ camera, onRemoved }: { camera: Camera; onRemoved: () => void }) {
+  const t = useT();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,36 +43,36 @@ export function RemoveCamera({ camera, onRemoved }: { camera: Camera; onRemoved:
 
   return (
     <div className="mt-3">
-      <Card title="Remove camera">
+      <Card title={t('remove.title')}>
         {!asking ? (
           <div className="space-y-2">
-            <p className="text-muted">Take this camera off the hub and its storage node. Recordings already made stay.</p>
+            <p className="text-muted">{t('remove.body')}</p>
             <button ref={opener} type="button" className="btn" onClick={() => setAsking(true)}>
-              Remove camera...
+              {t('remove.open')}
             </button>
           </div>
         ) : (
           <div role="group" aria-labelledby="remove-title" className="space-y-3">
-            <h3 id="remove-title" className="font-semibold">Remove {camera.name}?</h3>
+            <h3 id="remove-title" className="font-semibold">{t('remove.question', { name: camera.name })}</h3>
             <ul className="list-disc space-y-1 pl-5">
-              <li>The camera stops recording and its live view ends.</li>
-              <li>Its access grants and settings are removed from every node.</li>
-              <li><strong>Footage stays.</strong> Recordings already made remain on the storage node until retention removes them. They are not deleted now.</li>
-              <li>You can add the camera again later.</li>
+              <li>{t('remove.item1')}</li>
+              <li>{t('remove.item2')}</li>
+              <li><strong>{t('remove.footageStays')}</strong> {t('remove.item3')}</li>
+              <li>{t('remove.item4')}</li>
             </ul>
             <div className="flex flex-wrap gap-2">
               <button type="button" className="btn !border-danger !text-danger" onClick={() => void remove()} disabled={busy}>
-                {busy ? 'Removing' : 'Remove camera'}
+                {busy ? t('remove.removing') : t('remove.confirm')}
               </button>
               <button type="button" className="btn" onClick={close} disabled={busy} autoFocus>
-                Cancel
+                {t('common.cancel')}
               </button>
             </div>
             {error && <p role="alert" className="text-danger">{error}</p>}
             {refused && (
               <>
-                <ApplyResult result={refused} doing="Removing the camera" />
-                <p className="text-muted">The camera is unchanged. You can try again.</p>
+                <ApplyResult result={refused} doing={t('remove.removingDoing')} />
+                <p className="text-muted">{t('remove.unchanged')}</p>
               </>
             )}
           </div>

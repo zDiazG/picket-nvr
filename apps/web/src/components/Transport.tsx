@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { formatDuration, parseDuration } from '../lib/time.ts';
+import { useT, type MessageKey } from '../i18n/index.ts';
 import { MiniSelect } from './MiniSelect.tsx';
 
 export const STEP_PRESETS = [10, 60, 600, 3600] as const;
@@ -65,12 +66,13 @@ const FORWARD = 'M5 5v14l10-7z M18 5v14';
 const PLAY = 'M7 4v16l13-8z';
 const PAUSE = 'M7 4h3.500v16H7z M13.500 4H17v16h-3.500z';
 
-const KEYS: [string, string][] = [
-  ['Space or K', 'Play or pause'],
-  ['Left and Right', 'Step back or forward by the chosen step'],
-  ['J and L', 'Back or forward 10 seconds'],
-  ['G', 'Go to the live picture'],
-  ['F', 'Full screen on or off'],
+/** Keyboard help rows: the key names and what they do, as catalog keys. */
+const KEYS: [MessageKey, MessageKey][] = [
+  ['transport.key.spaceK', 'transport.key.playPause'],
+  ['transport.key.arrows', 'transport.key.step'],
+  ['transport.key.jl', 'transport.key.tenSeconds'],
+  ['transport.key.g', 'transport.key.goLive'],
+  ['transport.key.f', 'transport.key.fullscreen'],
 ];
 
 /**
@@ -78,6 +80,7 @@ const KEYS: [string, string][] = [
  * and forward by a chosen amount, playback speed, a typed time and a way back to live.
  */
 export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onGoTo, speed, onSpeed, onLive, badge, extra }: Props) {
+  const t = useT();
   const shortcutsRef = useRef<HTMLDetailsElement>(null);
   const paused = useVideoPaused(video);
   const preset = (STEP_PRESETS as readonly number[]).includes(stepSeconds);
@@ -138,10 +141,10 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2" role="group" aria-label="Playback controls">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2" role="group" aria-label={t('transport.group')}>
       {badge}
       <div className="flex items-center gap-0.5">
-        <button type="button" className="btn !min-h-7 !px-1.5" onClick={() => onStep(-1)} aria-label={`Back ${step}`} title={`Back ${step} (Left arrow)`}>
+        <button type="button" className="btn !min-h-7 !px-1.5" onClick={() => onStep(-1)} aria-label={t('transport.backAria', { step })} title={t('transport.backTitle', { step })}>
           <Glyph d={BACK} />
         </button>
         <button
@@ -149,8 +152,8 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
           className="btn !min-h-7 !px-2"
           onClick={() => togglePlayback(video)}
           disabled={!video}
-          aria-label={paused ? 'Play' : 'Pause'}
-          title={paused ? 'Play (Space)' : 'Pause (Space)'}
+          aria-label={paused ? t('transport.play') : t('transport.pause')}
+          title={paused ? t('transport.playTitle') : t('transport.pauseTitle')}
         >
           <Glyph d={paused ? PLAY : PAUSE} />
         </button>
@@ -159,20 +162,20 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
           className="btn !min-h-7 !px-1.5"
           onClick={() => onStep(1)}
           disabled={live}
-          aria-label={`Forward ${step}`}
-          title={live ? 'Already at the live picture' : `Forward ${step} (Right arrow)`}
+          aria-label={t('transport.forwardAria', { step })}
+          title={live ? t('transport.alreadyLive') : t('transport.forwardTitle', { step })}
         >
           <Glyph d={FORWARD} />
         </button>
       </div>
 
       <label className="flex items-center gap-1 text-sm text-muted">
-        Step
+        {t('transport.step')}
         <MiniSelect value={custom ? 'custom' : String(stepSeconds)} onChange={(e) => chooseStep(e.target.value)}>
           {STEP_PRESETS.map((s) => (
             <option key={s} value={s}>{formatDuration(s)}</option>
           ))}
-          <option value="custom">Custom{custom && !preset ? ` (${step})` : '...'}</option>
+          <option value="custom">{t('transport.custom')}{custom && !preset ? ` (${step})` : '...'}</option>
         </MiniSelect>
       </label>
       {custom && (
@@ -182,22 +185,22 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
           onChange={(e) => setCustomText(e.target.value)}
           onBlur={commitCustom}
           onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), commitCustom())}
-          aria-label="Custom step"
+          aria-label={t('transport.customStepAria')}
           aria-invalid={customBad}
           placeholder="5m"
           inputMode="text"
           autoComplete="off"
         />
       )}
-      {customBad && <span role="alert" className="text-sm text-danger">Use 1 s to 24 h, like 45s, 5m or 2h.</span>}
+      {customBad && <span role="alert" className="text-sm text-danger">{t('transport.stepInvalid')}</span>}
 
       <label className="flex items-center gap-1 text-sm text-muted">
-        Speed
+        {t('transport.speed')}
         <MiniSelect
           value={live ? 1 : speed}
           disabled={live}
           onChange={(e) => onSpeed(Number(e.target.value))}
-          title={live ? 'The live picture always plays at normal speed' : undefined}
+          title={live ? t('transport.liveSpeed') : undefined}
         >
           {SPEEDS.map((s) => (
             <option key={s} value={s}>{s}x</option>
@@ -210,7 +213,7 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
           type="text"
           inputMode="numeric"
           autoComplete="off"
-          aria-label="Go to"
+          aria-label={t('transport.goToAria')}
           placeholder="--:--"
           maxLength={8}
           style={{ width: `${Math.max(5, time.length) + 1}ch` }}
@@ -222,27 +225,27 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
           aria-invalid={timeError !== null}
           className="field !min-h-7 !px-1 text-center text-sm tabular-nums"
         />
-        <button type="submit" className="btn !min-h-7 !px-2 text-sm" disabled={time === ''}>Go</button>
+        <button type="submit" className="btn !min-h-7 !px-2 text-sm" disabled={time === ''}>{t('transport.go')}</button>
       </form>
       {timeError && <span role="alert" className="text-sm text-danger">{timeError}</span>}
 
       <div className="flex min-w-0 flex-1 justify-center">{extra}</div>
 
       <div className="flex items-center gap-2">
-        <button type="button" className="btn !min-h-7 text-sm" onClick={onLive} disabled={live} title="Go to the live picture (G)">Go live</button>
+        <button type="button" className="btn !min-h-7 text-sm" onClick={onLive} disabled={live} title={t('transport.goLiveTitle')}>{t('transport.goLive')}</button>
         <details ref={shortcutsRef} className="relative" onKeyDown={closeOnEscape}>
-          <summary className="btn !min-h-7 cursor-pointer list-none !px-2 text-sm" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</summary>
+          <summary className="btn !min-h-7 cursor-pointer list-none !px-2 text-sm" aria-label={t('transport.shortcuts')} title={t('transport.shortcuts')}>?</summary>
           <div className="absolute bottom-full right-0 z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-panel p-3 text-xs shadow-lg">
-            <p className="mb-1 font-semibold">Keys on this page</p>
+            <p className="mb-1 font-semibold">{t('transport.keysTitle')}</p>
             <dl className="grid grid-cols-[7.5rem_1fr] gap-y-1">
               {KEYS.map(([k, d]) => (
                 <div key={k} className="contents">
-                  <dt className="font-medium">{k}</dt>
-                  <dd className="text-muted">{d}</dd>
+                  <dt className="font-medium">{t(k)}</dt>
+                  <dd className="text-muted">{t(d)}</dd>
                 </div>
               ))}
             </dl>
-            <p className="mt-2 text-muted">On the timeline: Tab to it, then arrows move one minute (Shift ten minutes, Page Up and Down one hour) and Enter plays from there. The keys above pause while a field or button has focus.</p>
+            <p className="mt-2 text-muted">{t('transport.timelineHelp')}</p>
           </div>
         </details>
       </div>

@@ -1,4 +1,5 @@
 import { clipDetail, clipHeading, type ClipItem } from '../lib/clips.ts';
+import { useT } from '../i18n/index.ts';
 import { ClipIcon } from './ClipIcon.tsx';
 import { Thumb } from './Thumb.tsx';
 
@@ -17,6 +18,7 @@ interface Props {
  * opens only on Play, so a page of cards makes no video requests beyond the pictures.
  */
 export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props) {
+  const t = useT();
   const heading = clipHeading(clip, cameraName, timeZone);
   const detail = clipDetail(clip);
   return (
@@ -26,7 +28,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
           <video className="absolute inset-0 h-full w-full bg-black" src={clip.playUrl} controls autoPlay playsInline preload="metadata" aria-label={heading} />
         ) : clip.playUrl ? (
           <Thumb url={clip.playUrl} className="absolute inset-0 h-full w-full">
-            <button type="button" onClick={onToggle} className="group absolute inset-0 grid place-items-center text-white" aria-label={`Play ${heading}`}>
+            <button type="button" onClick={onToggle} className="group absolute inset-0 grid place-items-center text-white" aria-label={t('clip.playAria', { heading })}>
               <span className="grid h-12 w-12 place-items-center rounded-full bg-black/45 ring-1 ring-white/50 backdrop-blur-sm transition-transform duration-150 group-hover:scale-110 group-hover:bg-black/60">
                 <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M8 5l11 7-11 7z" /></svg>
               </span>
@@ -38,7 +40,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
             )}
           </Thumb>
         ) : (
-          <div className="absolute inset-0 grid place-items-center bg-[#070a0c] text-xs text-white/60">Footage expired</div>
+          <div className="absolute inset-0 grid place-items-center bg-[#070a0c] text-xs text-white/60">{t('clip.expired')}</div>
         )}
       </div>
       <div className="flex items-start gap-2 px-3 py-2">
@@ -48,8 +50,8 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
           <p className="truncate text-xs text-muted">{detail}</p>
         </div>
         {clip.downloadUrl && (
-          <a className="btn !min-h-7 !px-2 text-xs" href={clip.downloadUrl} download aria-label={`Download ${heading}`}>
-            Download
+          <a className="btn !min-h-7 !px-2 text-xs" href={clip.downloadUrl} download aria-label={t('clip.downloadAria', { heading })}>
+            {t('clip.download')}
           </a>
         )}
       </div>

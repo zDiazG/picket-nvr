@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { HubError, createLiveSession, deleteLiveSession, newSessionId } from '../api/client.ts';
 import type { LiveSession } from '../api/types.ts';
 import { HlsPlayer, backoffMs, type PlayerFailure } from './HlsPlayer.tsx';
+import { t, useT } from '../i18n/index.ts';
 
 /** The manifest the player loads: the HLS path when the hub gives one, else the session path itself. */
 export function liveManifestPath(s: LiveSession): string {
@@ -25,6 +26,7 @@ interface Props {
  * asks for a new one when the stream is refused or the hub cannot be reached.
  */
 export function LiveView({ cameraId, className, controls = false, mediaRef }: Props) {
+  const tr = useT();
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' });
   const [generation, setGeneration] = useState(0);
   const failures = useRef(0);
@@ -43,9 +45,9 @@ export function LiveView({ cameraId, className, controls = false, mediaRef }: Pr
         const message =
           err instanceof HubError
             ? err.code === 'codec_unsupported'
-              ? 'This browser cannot play the camera codec.'
+              ? t('live.codecUnsupported')
               : err.message
-            : 'Hub unreachable.';
+            : t('live.hubUnreachable');
         // A refused grant or codec will not fix itself; anything else is worth retrying.
         const permanent = err instanceof HubError && [401, 403, 404, 409].includes(err.status);
         if (permanent) {
@@ -95,10 +97,10 @@ export function LiveView({ cameraId, className, controls = false, mediaRef }: Pr
       role="status"
     >
       {phase.kind === 'starting'
-        ? 'Starting live view'
+        ? tr('live.starting')
         : phase.retryIn === null
           ? phase.message
-          : `${phase.message} Retrying in ${phase.retryIn} s.`}
+          : tr('live.retryIn', { message: phase.message, seconds: phase.retryIn })}
     </div>
   );
 }

@@ -8,12 +8,14 @@ import { currentTheme, setTheme, type Theme } from '../lib/theme.ts';
 import { useMotion } from '../motion.tsx';
 import { Brand } from './Brand.tsx';
 import { Icon } from './Icon.tsx';
+import { useT } from '../i18n/index.ts';
 
 /**
  * One nav element, restyled by width: a bottom bar on phones, an icon rail from 768 px
  * and a labelled sidebar from 1024 px. Items the role may not use are not rendered.
  */
 export function Shell({ children }: { children: ReactNode }) {
+  const t = useT();
   const { state, signOut } = useAuth();
   const roles = useRoles();
   const { pathname } = useLocation();
@@ -40,10 +42,10 @@ export function Shell({ children }: { children: ReactNode }) {
           type="button"
           className="btn !px-2"
           onClick={() => sidebar.toggle(wide)}
-          aria-label={mode === 'hidden' || mode === 'rail' ? 'Show the side menu in full' : 'Collapse the side menu'}
+          aria-label={mode === 'hidden' || mode === 'rail' ? t('shell.showMenu') : t('shell.collapseMenu')}
           aria-expanded={mode === 'expanded'}
           aria-controls="main-nav"
-          title={mode === 'hidden' || mode === 'rail' ? 'Show the side menu in full' : 'Collapse the side menu'}
+          title={mode === 'hidden' || mode === 'rail' ? t('shell.showMenu') : t('shell.collapseMenu')}
         >
           <Icon name="menu" />
         </button>
@@ -51,8 +53,8 @@ export function Shell({ children }: { children: ReactNode }) {
           <Brand />
         </Link>
         <div className="ml-auto flex items-center gap-2">
-          <button type="button" className="btn" onClick={toggle} aria-label="Switch theme" title="Switch theme">
-            {theme === 'dark' ? 'Light' : 'Dark'}
+          <button type="button" className="btn" onClick={toggle} aria-label={t('shell.switchTheme')} title={t('shell.switchTheme')}>
+            {theme === 'dark' ? t('shell.themeLight') : t('shell.themeDark')}
           </button>
           {me && (
             <span className="hidden text-muted sm:inline" title={me.roles.join(', ')}>
@@ -60,34 +62,35 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
           )}
           <button type="button" className="btn" onClick={() => void signOut()}>
-            Sign out
+            {t('common.signOut')}
           </button>
         </div>
       </header>
       {test.active && (
         <div role="status" className="border-b border-line bg-panel2 px-3 py-1.5 text-xs">
-          Animation test mode is on in this browser.{' '}
+          {t('shell.animationTest')}{' '}
           <Link to="/settings/appearance" className="text-accent hover:underline">
-            Animation settings
+            {t('shell.animationSettings')}
           </Link>
         </div>
       )}
       <div className="flex flex-1">
         <nav
           id="main-nav"
-          aria-label="Main"
+          aria-label={t('shell.mainNav')}
           hidden={mode === 'hidden'}
           data-sidebar={mode}
           className={`fixed inset-x-0 bottom-0 z-20 flex overflow-x-auto border-t border-line bg-panel md:sticky md:inset-x-auto md:bottom-auto md:top-12 md:h-[calc(100vh-3rem)] md:w-14 md:shrink-0 md:flex-col md:gap-1 md:overflow-y-auto md:border-r md:border-t-0 md:p-2 ${mode === 'rail' ? '' : 'lg:w-48'}`}
         >
           {items.map((n) => {
             const active = isNavActive(n, pathname);
+            const label = t(n.labelKey);
             return (
               <Link
                 key={n.id}
                 to={n.to}
                 aria-current={active ? 'page' : undefined}
-                title={n.label}
+                title={label}
                 className={`flex min-w-[4.5rem] flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] md:min-w-0 md:flex-none md:rounded-md md:p-2.5 ${
                   mode === 'rail' ? '' : 'lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm'
                 } ${
@@ -95,11 +98,11 @@ export function Shell({ children }: { children: ReactNode }) {
                 } ${n.id === 'settings' ? 'md:mt-auto' : ''}`}
               >
                 <Icon name={n.id} />
-                <span className={mode === 'rail' ? 'md:sr-only' : 'md:sr-only lg:not-sr-only'}>{n.label}</span>
+                <span className={mode === 'rail' ? 'md:sr-only' : 'md:sr-only lg:not-sr-only'}>{label}</span>
                 {n.id === 'users' && pending > 0 && (
-                  <span className={`badge ${mode === 'rail' ? '' : 'lg:ml-auto'}`} title={`${pending} waiting for approval`}>
+                  <span className={`badge ${mode === 'rail' ? '' : 'lg:ml-auto'}`} title={t('shell.pendingBadge', { count: pending })}>
                     <span aria-hidden="true">{pending}</span>
-                    <span className="sr-only">, {pending} waiting for approval</span>
+                    <span className="sr-only">{t('shell.pendingSr', { count: pending })}</span>
                   </span>
                 )}
               </Link>

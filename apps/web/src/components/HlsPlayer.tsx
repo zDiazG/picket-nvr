@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { mseSupported, startMse } from '../lib/mse.ts';
 import { getAudioPreference, setAudioCamera, setAudioVolume, useAudioPreference } from '../lib/audio.ts';
 import { AudioControl } from './AudioControl.tsx';
+import { t, useT } from '../i18n/index.ts';
 
 export type PlayerStatus = 'loading' | 'playing' | 'reconnecting' | 'error';
 
@@ -71,6 +72,7 @@ export function backoffMs(attempt: number): number {
 }
 
 export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, mediaRef, onTime, onFailure, onStatus }: Props) {
+  const tr = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const setVideo = useCallback(
     (el: HTMLVideoElement | null) => {
@@ -195,7 +197,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
           video.src = src;
           play();
         } else {
-          fail({ httpStatus: null, message: 'This browser cannot play HLS.' });
+          fail({ httpStatus: null, message: t('player.unsupported') });
         }
         return;
       }
@@ -281,9 +283,9 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
           className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40 text-sm text-white"
           role="status"
         >
-          {status === 'loading' && 'Loading'}
-          {status === 'reconnecting' && 'Reconnecting'}
-          {status === 'error' && 'Stream unavailable'}
+          {status === 'loading' && tr('player.loading')}
+          {status === 'reconnecting' && tr('player.reconnecting')}
+          {status === 'error' && tr('player.unavailable')}
         </div>
       )}
       {audioId !== undefined && (
