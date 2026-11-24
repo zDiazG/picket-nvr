@@ -1,24 +1,24 @@
-# Example hub configuration for a staging setup on one workstation.
+# Example hub configuration for a single-host setup.
 # Copy it, adjust the paths, and start the hub with:
 #   python -m picket_hub --config hub.toml
 # Relative paths resolve against the directory of this file; "~" is expanded.
 
 # SQLite database and temporary live files live here. The hub sets the directory to mode 0700.
-data_dir = "~/.local/state/picket-staging/hub"
+data_dir = "~/.local/state/picket/hub"
 
 # The origin the browser uses. Every request that changes state must carry it in Origin.
-public_origin = "https://hub.example.ts.net"
+public_origin = "https://hub.example.org"
 # extra_origins = ["http://127.0.0.1:18800"]   # [LAB ONLY] direct access without the proxy
 
-# The built web interface (the `dist` directory of picket-web). Optional.
-web_dist = "~/.local/state/picket-staging/hub/web"
+# The built web interface (the `dist` directory of the web interface). Optional.
+web_dist = "~/.local/state/picket/hub/web"
 
 # A proxy on this host (loopback) is trusted to name the client in X-Forwarded-For without this.
 # Set to true only for a proxy on another host that appends the client address, and only when
 # nothing else can reach the port below.
 trust_forwarded_for = false
 
-# Where the hub listens. Put a TLS-terminating proxy (for example `tailscale serve`) in front of it.
+# Where the hub listens. Put a TLS-terminating proxy (for example a reverse proxy with TLS) in front of it.
 [listen]
 host = "127.0.0.1"
 port = 18800
@@ -27,10 +27,10 @@ port = 18800
 # server certificate to carry the URI urn:picket:node:storage:<node_id>.
 [storage]
 base_url = "https://127.0.0.1:18790"
-node_id = "staging-storage"
-client_cert = "~/.local/state/picket-staging/pki/hub/hub.crt"
-client_key = "~/.local/state/picket-staging/pki/hub/hub-staging-hub.key"
-ca = "~/.local/state/picket-staging/pki/ca/ca.crt"
+node_id = "storage-01"
+client_cert = "~/.local/state/picket/pki/hub/hub.crt"
+client_key = "~/.local/state/picket/pki/hub/hub.key"
+ca = "~/.local/state/picket/pki/ca/ca.crt"
 
 # The hub lists the cameras named here and the ones added through its API. Its camera list does
 # not come from the storage node, although the node's PTZ capabilities are read for each camera.

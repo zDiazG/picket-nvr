@@ -4,7 +4,7 @@ Interface for the HTTPS listener (it does not import this module's internals, on
 
     app = EmergencyApp(accounts, index, media_root, cameras={"cam01": "Front door"},
                        ptz=PtzController(...) or None, restream=RestreamerProxy(...) or None,
-                       allowed_origins=["https://<storage-device>.<tailnet>.ts.net:8443"])
+                       allowed_origins=["https://<node>.example.org:8443"])
     register_browser_routes(app.dispatch, prefix=app.prefix)    # "/emergency"
 
 * `app.dispatch(request) -> Response` takes a `http.Request` and returns a `http.Response`
