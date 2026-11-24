@@ -276,5 +276,98 @@ class ClipListingTests(unittest.TestCase):
                 self.assertEqual(caught.exception.status, 400)
 
 
+class FilteredClipPagingTests(unittest.TestCase):
+    """Category filter and paging over a mixed index: the category is read from each sidecar,
+    so a page has to keep reading the index until it holds `limit` matching clips."""
+
+    # Clip order by start time; the motion clips sit behind runs of other categories.
+    ORDER = ["object", "object", "motion", "segment", "object", "object", "object", "motion",
+             "manual", "motion", "object", "object"]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        import uuid
+        cls.tmp = Path(tempfile.mkdtemp(prefix="clip-filter-"))
+        cls.root = cls.tmp / "media"
+        cls.index = index_module.Index(cls.tmp / "index.sqlite3")
+        base = datetime(2026, 11, 20, 10, 0, tzinfo=timezone.utc)
+        cls.ids: dict[str, list[str]] = {}
+        for n, category in enumerate(cls.ORDER):
+            clip_id, segment_id = str(uuid.uuid4()), str(uuid.uuid4())
+            relative = f"cam01/clips/{clip_id}.mp4"
+            sidecar = {
+                "segment_id": segment_id, "clip_id": clip_id, "camera_id": "cam01", "kind": "clip",
+                "category": category, "relative_path": relative,
+                "start_utc": format_utc(base + timedelta(minutes=n)),
+                "end_utc": format_utc(base + timedelta(minutes=n, seconds=10)),
+                "duration_ms": 10000, "byte_length": 1, "sha256": "0" * 64,
+                "source": {"profile": "main", "origin": "test", "node_id": "storage-node"},
+            }
+            path = cls.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"\0")
+            path.with_suffix(".json").write_text(json.dumps(sidecar), encoding="utf-8")
+            cls.index.add_sidecar(sidecar)
+            cls.ids.setdefault(category, []).append(clip_id)
+        cls.context = SimpleNamespace(
+            config=SimpleNamespace(cameras=[SimpleNamespace(id="cam01")]),
+            service=SimpleNamespace(root=cls.root, index=cls.index, capture=None))
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.index.close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def page(self, **query):
+        query = {"camera": "cam01", **{k: str(v) for k, v in query.items()}}
+        response = capture.get_clips(SimpleNamespace(
+            peer=SimpleNamespace(role="hub"), context=self.context, params={}, query=query, json=lambda: None))
+        self.assertEqual(response.status, 200)
+        return response.body
+
+    def walk(self, **query) -> list[list[str]]:
+        pages, cursor = [], None
+        while True:
+            body = self.page(**query, **({"cursor": cursor} if cursor else {}))
+            pages.append([clip["clip_id"] for clip in body["clips"]])
+            cursor = body["next_cursor"]
+            if cursor is None:
+                return pages
+            self.assertLess(len(pages), len(self.ORDER) + 1, "paging does not end")
+
+    def test_limit_one_pages_through_every_match_exactly_once(self) -> None:
+        for category in ("motion", "object", "manual", "segment"):
+            with self.subTest(category=category):
+                pages = self.walk(category=category, limit=1)
+                self.assertTrue(all(len(page) == 1 for page in pages), pages)
+                self.assertEqual([page[0] for page in pages], self.ids[category])
+
+    def test_a_filter_with_no_match_returns_an_empty_page_without_a_cursor(self) -> None:
+        body = self.page(category="motion", **{"from": "2026-11-20T10:00:00Z", "to": "2026-11-20T10:02:00Z"})
+        self.assertEqual(body, {"clips": [], "next_cursor": None})
+        for limit in (1, 3, 100):
+            with self.subTest(limit=limit):
+                body = self.page(category="motion", limit=limit,
+                                 **{"from": "2026-11-20T10:03:00Z", "to": "2026-11-20T10:07:00Z"})
+                self.assertEqual(body, {"clips": [], "next_cursor": None})
+
+    def test_a_filtered_page_is_full_when_enough_matches_exist(self) -> None:
+        first = self.page(category="motion", limit=2)
+        self.assertEqual([c["clip_id"] for c in first["clips"]], self.ids["motion"][:2])
+        self.assertTrue(all(c["category"] == "motion" for c in first["clips"]))
+        self.assertIsNotNone(first["next_cursor"])
+        last = self.page(category="motion", limit=2, cursor=first["next_cursor"])
+        self.assertEqual([c["clip_id"] for c in last["clips"]], self.ids["motion"][2:])
+        self.assertIsNone(last["next_cursor"])
+        self.assertEqual([len(page) for page in self.walk(category="object", limit=3)], [3, 3, 1])
+
+    def test_unfiltered_pages_cover_the_index_once_and_end_without_an_empty_page(self) -> None:
+        pages = self.walk(limit=4)
+        self.assertEqual([len(page) for page in pages], [4, 4, 4])
+        everything = [clip for page in pages for clip in page]
+        self.assertEqual(len(everything), len(set(everything)))
+        self.assertEqual(len(everything), len(self.ORDER))
+
+
 if __name__ == "__main__":
     unittest.main()
