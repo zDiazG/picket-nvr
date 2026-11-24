@@ -9,12 +9,15 @@ import io
 import os
 import re
 import json
+import stat
 import subprocess
 import sys
 import tempfile
 import tomllib
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import deploy_fakes as fakes
 from picket_deploy import apply as apply_module
@@ -188,18 +191,61 @@ class PrivilegeTests(Base):
         self.assertEqual(code, EXIT_REFUSED)
         self.assertEqual(len(self.commands), 1)
         self.assertEqual(self.sb.steps_run, [])
-        self.assertRegex("\n".join(self.log), r"NOPASSWD: /usr/local/bin/picket-root-helper")
+        self.assertRegex("\n".join(self.log), r"NOPASSWD: /usr/lib/picket/root-helper")
         self.assertFalse((self.sb.state / "history.jsonl").exists())
 
-    def test_print_sudoers_is_one_rule_for_the_helper_only(self) -> None:
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = cli.main(["bootstrap", "--print-sudoers", "--helper", "/usr/local/bin/picket-root-helper"],
-                            host=self.host)
+    def print_sudoers(self, helper=None, owner_check=lambda path: None):
+        """Runs cli.print_sudoers with an explicit owner check, since the test host is not root-owned."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.print_sudoers(helper, owner_check=owner_check)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_printed_rule_names_the_installed_helper_constant(self) -> None:
+        code, out, _err = self.print_sudoers()
         self.assertEqual(code, 0)
-        lines = out.getvalue().splitlines()
+        lines = out.splitlines()
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r"^\S+ ALL=\(root\) NOPASSWD: /usr/local/bin/picket-root-helper$")
+        self.assertRegex(lines[0], r"^\S+ ALL=\(root\) NOPASSWD: /usr/lib/picket/root-helper$")
+        self.assertEqual(cli.INSTALLED_HELPER, "/usr/lib/picket/root-helper")
+
+    def test_the_constant_given_explicitly_is_accepted(self) -> None:
+        code, out, _err = self.print_sudoers(helper=cli.INSTALLED_HELPER)
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith(f": {cli.INSTALLED_HELPER}\n"))
+
+    def test_a_helper_path_outside_the_constant_is_refused(self) -> None:
+        for other in ("/usr/local/bin/picket-root-helper", "/home/deploy/picket/deploy/picket-root-helper",
+                      "/usr/lib/picket/../picket/root-helper-copy"):
+            with self.subTest(helper=other):
+                code, out, err = self.print_sudoers(helper=other)
+                self.assertEqual(code, EXIT_REFUSED)
+                self.assertEqual(out, "")
+                self.assertIn("refusing", err)
+
+    def test_a_candidate_writable_by_others_is_refused(self) -> None:
+        def writable(path):
+            return f"{path} is writable by group or others"
+        code, out, err = self.print_sudoers(owner_check=writable)
+        self.assertEqual(code, EXIT_REFUSED)
+        self.assertEqual(out, "")
+        self.assertIn("writable by group or others", err)
+
+    def test_the_default_owner_check_reads_owner_and_mode_of_each_level(self) -> None:
+        root_file = types.SimpleNamespace(st_uid=0, st_mode=stat.S_IFREG | 0o755)
+        user_writable = types.SimpleNamespace(st_uid=0, st_mode=stat.S_IFREG | 0o666)
+        deploy_owned = types.SimpleNamespace(st_uid=1000, st_mode=stat.S_IFREG | 0o644)
+        with mock.patch.object(Path, "stat", return_value=root_file):
+            self.assertIsNone(cli.trusted_helper_problem(Path(cli.INSTALLED_HELPER)))
+        with mock.patch.object(Path, "stat", return_value=user_writable):
+            self.assertIn("writable by group or others", cli.trusted_helper_problem(Path(cli.INSTALLED_HELPER)))
+        with mock.patch.object(Path, "stat", return_value=deploy_owned):
+            self.assertIn("not owned by root", cli.trusted_helper_problem(Path(cli.INSTALLED_HELPER)))
+
+    def test_a_missing_installed_helper_is_refused_by_the_default_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            problem = cli.trusted_helper_problem(Path(tmp) / "missing" / "root-helper")
+        self.assertIn("cannot be checked", problem)
 
     def test_print_root_commands_changes_nothing(self) -> None:
         path = self.sb.state.parent / "host.toml"

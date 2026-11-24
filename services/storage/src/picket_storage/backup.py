@@ -317,7 +317,23 @@ def _read_manifest(archive: tarfile.TarFile, members: dict[str, tarfile.TarInfo]
         raise BackupError("the manifest has no valid instance ID")
     if not isinstance(manifest.get("files"), list) or not isinstance(manifest.get("credentials"), list):
         raise BackupError("the manifest is incomplete")
+    config = manifest.get("config")
+    if not isinstance(config, dict):
+        raise BackupError("the manifest has no configuration section")
+    _plain_name(config.get("main"), "configuration file name")
+    if config.get("dropin_dir") is not None:
+        _plain_name(config["dropin_dir"], "drop-in directory name")
     return manifest
+
+
+def _plain_name(value, what: str) -> str:
+    """A name taken from the manifest, joined to a restore directory. It must be one file name:
+    an absolute path or a separator would move the target outside that directory."""
+    if not isinstance(value, str) or not 1 <= len(value) <= 255:
+        raise BackupError(f"unsafe {what}: {value!r}")
+    if value in (".", "..") or "/" in value or "\\" in value or "\x00" in value:
+        raise BackupError(f"unsafe {what}: {value!r}")
+    return value
 
 
 def verify(archive_path: Path) -> dict:

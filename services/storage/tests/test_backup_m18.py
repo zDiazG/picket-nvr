@@ -486,6 +486,48 @@ class TamperedArchive(Node):
         self.assertTrue(json.loads(out)["ok"])
 
 
+class ManifestNames(Node):
+    """The main and drop-in names in the manifest join the restore directory. A name that is not
+    one plain file name would point elsewhere, so the archive is refused before anything is written."""
+
+    def rewrite_config(self, archive: Path, key: str, value: str) -> Path:
+        out = self.base / "names.tar"
+        with tarfile.open(archive) as source, tarfile.open(out, "w") as target:
+            for info in source.getmembers():
+                data = source.extractfile(info).read()
+                if info.name == backup.MANIFEST:
+                    manifest = json.loads(data)
+                    manifest["config"][key] = value
+                    data = json.dumps(manifest).encode()
+                info.size = len(data)
+                target.addfile(info, io.BytesIO(data))
+        return out
+
+    def test_an_unsafe_name_refuses_the_archive_before_any_write(self) -> None:
+        archive = self.create(clips=self.clips)
+        unsafe = {
+            "absolute": str(self.base / "escaped.toml"),
+            "dot-dot": "../escaped.toml",
+            "separator": "nested/escaped.toml",
+        }
+        for key in ("main", "dropin_dir"):
+            for label, value in unsafe.items():
+                with self.subTest(key=key, name=label):
+                    bad = self.rewrite_config(archive, key, value)
+                    code, _out, err = self.run_cli(*self.restore_args(bad))
+                    self.assertEqual(code, backup.EXIT_REFUSED)
+                    self.assertIn("unsafe", err)
+                    self.assertFalse((self.base / "new").exists())
+                    self.assertEqual(list(self.base.rglob("escaped.toml")), [])
+                    self.assertEqual(list(self.base.rglob("nested")), [])
+
+    def test_a_plain_name_still_restores(self) -> None:
+        archive = self.create(clips=self.clips)
+        code, _out, err = self.run_cli(*self.restore_args(self.rewrite_config(archive, "main", "storage.toml")))
+        self.assertEqual(code, backup.EXIT_WARNINGS, err)   # restored; no media root was given, so clips were skipped
+        self.assertTrue((self.base / "new" / "etc" / "storage.toml").exists())
+
+
 class WrongInstance(Node):
     def test_an_archive_for_another_instance_is_refused_before_any_write(self) -> None:
         archive = self.create(clips=self.clips)

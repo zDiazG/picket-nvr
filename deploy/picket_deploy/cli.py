@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import stat
 import sys
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from . import upgrade as upgrade_module
 from . import backups as backups_module
 from .descriptor import ROLES, DescriptorError, load
 from .host import Host
-from .runner import HelperRunner, PrintRunner, RunnerError, sudoers_rule
+from .runner import INSTALLED_HELPER, HelperRunner, PrintRunner, RunnerError, sudoers_rule
 
 DEFAULT_DESCRIPTOR = Path("/etc/picket/host.toml")
 SIBLING_HELPER = Path(__file__).resolve().parent.parent / "picket-root-helper"
@@ -35,6 +36,35 @@ def find_helper(explicit: str | None) -> str:
     if explicit:
         return explicit
     return shutil.which("picket-root-helper") or str(SIBLING_HELPER)
+
+
+def trusted_helper_problem(path: Path) -> str | None:
+    """Why `path` cannot be named in a sudoers rule, or None. The file and each directory above it
+    must be owned by root and not writable by group or others, so the deploying user cannot replace it."""
+    for node in (path, *path.parents):
+        try:
+            info = node.stat()
+        except OSError as exc:
+            return f"{node} cannot be checked ({exc.strerror or type(exc).__name__})"
+        if info.st_uid != 0:
+            return f"{node} is not owned by root"
+        if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return f"{node} is writable by group or others"
+    return None
+
+
+def print_sudoers(helper: str | None, owner_check=trusted_helper_problem) -> int:
+    """Print the one sudoers rule, which always names INSTALLED_HELPER. Refuse any other helper path,
+    and print nothing when the installed file or a directory above it is not root-owned."""
+    if helper is not None and os.path.abspath(helper) != INSTALLED_HELPER:
+        print(f"picket-deploy: --print-sudoers names only {INSTALLED_HELPER}; refusing {helper}", file=sys.stderr)
+        return apply_module.EXIT_REFUSED
+    problem = owner_check(Path(INSTALLED_HELPER))
+    if problem:
+        print(f"picket-deploy: refusing the sudoers rule: {problem}", file=sys.stderr)
+        return apply_module.EXIT_REFUSED
+    print(sudoers_rule(INSTALLED_HELPER))
+    return 0
 
 
 def parser() -> argparse.ArgumentParser:
@@ -65,8 +95,7 @@ def main(argv: list[str] | None = None, host: Host | None = None) -> int:
     args = parser().parse_args(argv)
     host = host or Host()
     if args.command == "bootstrap" and args.print_sudoers:
-        print(sudoers_rule(os.path.abspath(find_helper(args.helper))))
-        return 0
+        return print_sudoers(args.helper)
     try:
         desc = load(args.descriptor, args.role)
     except DescriptorError as exc:
