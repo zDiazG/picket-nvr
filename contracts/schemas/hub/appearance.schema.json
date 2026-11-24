@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:picket:contracts:hub:appearance:1",
   "title": "Instance appearance (schema 1)",
-  "description": "The instance appearance the hub stores and serves: default theme, scale, accent override, custom palettes and the lock. Every palette and the accent carry the contrast ratios the hub computed; a ratio below 4.5 is never stored. Rules JSON Schema cannot express are checked by the hub's tests: the contrast values equal the ones computed from the colors, the palette pairs cover text, muted, accent, danger and ok on bg, surface and raised and accent_text on accent, palette IDs are unique, and a default theme of the form palette:<id> names a palette in the list.",
+  "description": "The instance appearance the hub stores and serves: default theme, scale, accent override, custom palettes and the lock. Every palette and the accent carry the contrast ratios the hub computed; a ratio below 4.5 is never stored. Rules JSON Schema cannot express are checked by the hub's tests: the contrast values equal the ones computed from the colors, the palette pairs cover text, muted, accent, danger and ok on bg, surface and raised and accent_text on accent, palette IDs are unique, and a default theme of the form palette:<id> names a palette in the list. motion holds the animation switches; a document without it reads as every switch on.",
   "type": "object",
   "$defs": {
     "identifier": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
@@ -69,6 +69,37 @@
         }
       }
     },
+    "motionCategories": {
+      "type": "object",
+      "required": ["brand", "recording", "interface"],
+      "additionalProperties": false,
+      "properties": {
+        "brand": { "type": "boolean" },
+        "recording": { "type": "boolean" },
+        "interface": { "type": "boolean" }
+      }
+    },
+    "brandMotion": {
+      "type": "object",
+      "required": ["glance", "blink", "pupil"],
+      "additionalProperties": false,
+      "properties": {
+        "glance": { "type": "boolean" },
+        "blink": { "type": "boolean" },
+        "pupil": { "type": "boolean" }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "required": ["enabled", "categories", "brand", "users_may_change"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "categories": { "$ref": "#/$defs/motionCategories" },
+        "brand": { "$ref": "#/$defs/brandMotion" },
+        "users_may_change": { "type": "boolean" }
+      }
+    },
     "palette": {
       "type": "object",
       "required": ["id", "name", "base", "tokens", "contrast"],
@@ -106,6 +137,7 @@
       "type": "array",
       "maxItems": 8,
       "items": { "$ref": "#/$defs/palette" }
-    }
+    },
+    "motion": { "$ref": "#/$defs/motion" }
   }
 }

@@ -71,6 +71,14 @@ whole; each schema also carries its major version in its `$id`.
 - Schemas `storage/camera-discovery` and `storage/error`, with valid and invalid fixtures
   for the discovery result and for the error bodies `port_required` and
   `onvif_port_not_found`.
+- Hub OpenAPI 0.9.0 animation switches. `Appearance.motion` (schema `Motion`) holds the
+  master switch, the categories `brand`, `recording` and `interface`, the logo-eye actions
+  `glance`, `blink` and `pupil`, and `users_may_change`; all default to true, and a stored
+  document without it reads as every switch on. `UserSettings.motion` (schema
+  `MotionOverride`, nullable, each field nullable) holds a user's overrides; null follows
+  the instance. An omitted `motion` in `PUT /settings/appearance` or `PUT /me/settings`
+  keeps the stored value. Schema `hub/appearance` gains the optional `motion`, with valid
+  and invalid fixtures.
 
 ### Changed
 
