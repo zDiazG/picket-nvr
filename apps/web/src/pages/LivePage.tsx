@@ -4,11 +4,13 @@ import { listCameras } from '../api/client.ts';
 import type { Camera } from '../api/types.ts';
 import { LiveView } from '../components/LiveView.tsx';
 import { PtzControl, canMove } from '../components/PtzControl.tsx';
+import { t, useT } from '../i18n/index.ts';
 
 export function CaptureBadge({ camera }: { camera: Camera }) {
   const { capture, stale, node_reachable } = camera.state;
   const ok = capture === 'capturing' && node_reachable && !stale;
-  const text = !node_reachable ? 'offline' : stale ? 'stale' : capture;
+  const t = useT();
+  const text = !node_reachable ? t('state.offline') : stale ? t('state.stale') : capture;
   return (
     <span className={`inline-flex items-center gap-1 text-xs ${ok ? 'text-ok' : 'text-danger'}`}>
       <span aria-hidden="true" className={`h-2 w-2 rounded-full ${ok ? 'bg-ok' : 'bg-danger'}`} />
@@ -18,6 +20,7 @@ export function CaptureBadge({ camera }: { camera: Camera }) {
 }
 
 export function LivePage() {
+  const tr = useT();
   const [cameras, setCameras] = useState<Camera[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** The camera whose movement panel is open. One at a time: the panel binds keys to the window. */
@@ -28,17 +31,17 @@ export function LivePage() {
     listCameras(ctl.signal)
       .then((c) => setCameras(c.filter((x) => x.actions.includes('view_live'))))
       .catch((e: unknown) => {
-        if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load cameras.');
+        if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : t('live.loadError'));
       });
     return () => ctl.abort();
   }, []);
 
   if (error) return <p role="alert" className="text-danger">{error}</p>;
-  if (!cameras) return <p className="text-muted">Loading cameras</p>;
-  if (cameras.length === 0) return <p className="text-muted">No cameras are shared with you yet.</p>;
+  if (!cameras) return <p className="text-muted">{tr('live.loading')}</p>;
+  if (cameras.length === 0) return <p className="text-muted">{tr('live.empty')}</p>;
 
   return (
-    <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]" aria-label="Cameras">
+    <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]" aria-label={tr('live.listLabel')}>
       {cameras.map((c) => (
         <li key={c.id} className="overflow-hidden rounded-lg border border-line bg-panel">
           <LiveView cameraId={c.id} className="aspect-video w-full" />
@@ -52,10 +55,10 @@ export function LivePage() {
                   type="button"
                   className="btn"
                   aria-expanded={moving === c.id}
-                  aria-label={`Move camera ${c.name}`}
+                  aria-label={tr('live.moveAria', { name: c.name })}
                   onClick={() => setMoving(moving === c.id ? null : c.id)}
                 >
-                  Move
+                  {tr('live.move')}
                 </button>
               )}
               <CaptureBadge camera={c} />

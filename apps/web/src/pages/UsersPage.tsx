@@ -15,6 +15,7 @@ import {
 import type { Camera, Grant, GrantAction, Role, User, UserStatus } from '../api/types.ts';
 import { useAuth } from '../auth.tsx';
 import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
+import { t, useT, type MessageKey } from '../i18n/index.ts';
 import { formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { Field, MIN_NEW_PASSWORD, NEW_USER_NAME_PATTERN, useSubmit } from './AuthForm.tsx';
@@ -22,15 +23,16 @@ import { Field, MIN_NEW_PASSWORD, NEW_USER_NAME_PATTERN, useSubmit } from './Aut
 /** Roles the hub gives to new accounts. operator is in the contract but the hub refuses it. */
 const ROLES: readonly Role[] = ['viewer', 'admin'];
 /** Grant actions the hub supports today; the others answer 422 unsupported_action. */
-const ACTIONS: readonly { id: GrantAction; label: string }[] = [
-  { id: 'view_live', label: 'Live' },
-  { id: 'view_archive', label: 'Recordings' },
+const ACTIONS: readonly { id: GrantAction; labelKey: MessageKey }[] = [
+  { id: 'view_live', labelKey: 'nav.live' },
+  { id: 'view_archive', labelKey: 'nav.recordings' },
 ];
 const STATUSES: readonly UserStatus[] = ['active', 'pending', 'disabled'];
 
 const loadPending = (signal: AbortSignal) => listUsers('pending', signal);
 
 export function UsersPage() {
+  const tr = useT();
   const [status, setStatus] = useState<UserStatus | ''>('');
   const [role, setRole] = useState<Role | ''>('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -51,11 +53,11 @@ export function UsersPage() {
       <PageTitle
         actions={
           <button type="button" className="btn btn-primary" onClick={() => setCreating((c) => !c)} aria-expanded={creating}>
-            Create user
+            {tr('users.createUser')}
           </button>
         }
       >
-        Users
+        {tr('nav.users')}
       </PageTitle>
       {creating && (
         <div className="mb-3">
@@ -69,18 +71,18 @@ export function UsersPage() {
       )}
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <label className="space-y-1">
-          <span className="block text-xs text-muted">Status</span>
+          <span className="block text-xs text-muted">{tr('users.status')}</span>
           <select className="field" value={status} onChange={(e) => setStatus(e.target.value as UserStatus | '')}>
-            <option value="">All</option>
+            <option value="">{tr('users.all')}</option>
             {STATUSES.map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
         </label>
         <label className="space-y-1">
-          <span className="block text-xs text-muted">Role</span>
+          <span className="block text-xs text-muted">{tr('users.role')}</span>
           <select className="field" value={role} onChange={(e) => setRole(e.target.value as Role | '')}>
-            <option value="">All</option>
+            <option value="">{tr('users.all')}</option>
             {ROLES.map((r) => (
               <option key={r} value={r}>{r}</option>
             ))}
@@ -88,18 +90,18 @@ export function UsersPage() {
         </label>
         {pendingCount > 0 && (
           <button type="button" className="btn" onClick={() => setStatus('pending')}>
-            Waiting for approval <span className="badge" aria-label={`${pendingCount} waiting`}>{pendingCount}</span>
+            {tr('users.waiting')} <span className="badge" aria-label={tr('users.waitingCount', { count: pendingCount })}>{pendingCount}</span>
           </button>
         )}
       </div>
-      <ResourceView resource={users} title="the user list" what="list accounts with their roles and last sign-in.">
+      <ResourceView resource={users} title={tr('users.listTitle')} what={tr('users.listWhat')}>
         {(list) => {
           const shown = role ? list.filter((u) => u.roles.includes(role)) : list;
           const current = list.find((u) => u.id === selected);
           return (
             <div className="space-y-3">
               {shown.length === 0 ? (
-                <p className="text-muted">No account matches.</p>
+                <p className="text-muted">{tr('users.noMatch')}</p>
               ) : (
                 <UserTable users={shown} selected={selected} onSelect={(id) => setSelected(id === selected ? null : id)} />
               )}
@@ -124,25 +126,26 @@ export function UsersPage() {
 }
 
 function statusText(u: User): string {
-  const parts: string[] = [u.status === 'pending' ? 'waiting for approval' : u.status];
-  if (u.totp_enabled) parts.push('one-time code');
-  if (u.must_change_password) parts.push('must change password');
+  const parts: string[] = [u.status === 'pending' ? t('users.status.waiting') : u.status];
+  if (u.totp_enabled) parts.push(t('users.status.totp'));
+  if (u.must_change_password) parts.push(t('users.status.mustChange'));
   return parts.join(', ');
 }
 
 function UserTable({ users, selected, onSelect }: { users: User[]; selected: string | null; onSelect: (id: string) => void }) {
+  const tr = useT();
   return (
     <div className="overflow-x-auto rounded-lg border border-line bg-panel">
       <table className="w-full text-left">
-        <caption className="sr-only">Users</caption>
+        <caption className="sr-only">{tr('nav.users')}</caption>
         <thead className="text-xs uppercase text-muted">
           <tr>
-            <th className="p-2">User</th>
-            <th className="p-2">E-mail</th>
-            <th className="p-2">Roles</th>
-            <th className="p-2">Status</th>
-            <th className="p-2">Last sign-in</th>
-            <th className="p-2"><span className="sr-only">Actions</span></th>
+            <th className="p-2">{tr('users.col.user')}</th>
+            <th className="p-2">{tr('field.email')}</th>
+            <th className="p-2">{tr('settings.roles')}</th>
+            <th className="p-2">{tr('users.col.status')}</th>
+            <th className="p-2">{tr('users.col.lastSignIn')}</th>
+            <th className="p-2"><span className="sr-only">{tr('users.col.actions')}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -161,10 +164,10 @@ function UserTable({ users, selected, onSelect }: { users: User[]; selected: str
                   type="button"
                   className="btn"
                   aria-expanded={u.id === selected}
-                  aria-label={`${u.status === 'pending' ? 'Review' : 'Manage'} ${u.user_name}`}
+                  aria-label={u.status === 'pending' ? tr('users.reviewAria', { name: u.user_name }) : tr('users.manageAria', { name: u.user_name })}
                   onClick={() => onSelect(u.id)}
                 >
-                  {u.status === 'pending' ? 'Review' : 'Manage'}
+                  {u.status === 'pending' ? tr('users.review') : tr('users.manage')}
                 </button>
               </td>
             </tr>
@@ -175,10 +178,11 @@ function UserTable({ users, selected, onSelect }: { users: User[]; selected: str
   );
 }
 
-function RoleSelect({ value, onChange, label = 'Role' }: { value: Role; onChange: (r: Role) => void; label?: string }) {
+function RoleSelect({ value, onChange, label }: { value: Role; onChange: (r: Role) => void; label?: string }) {
+  const tr = useT();
   return (
     <label className="space-y-1">
-      <span className="block text-muted">{label}</span>
+      <span className="block text-muted">{label ?? tr('users.role')}</span>
       <select className="field" value={value} onChange={(e) => onChange(e.target.value as Role)}>
         {ROLES.map((r) => (
           <option key={r} value={r}>{r}</option>
@@ -189,6 +193,7 @@ function RoleSelect({ value, onChange, label = 'Role' }: { value: Role; onChange
 }
 
 function CreateUser({ onDone }: { onDone: () => void }) {
+  const tr = useT();
   const { busy, error, run } = useSubmit();
   const [userName, setUserName] = useState('');
   const [email, setEmail] = useState('');
@@ -211,19 +216,19 @@ function CreateUser({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <Card title="New user">
-      <form onSubmit={submit} aria-label="Create user" className="grid gap-3 sm:grid-cols-2">
-        <Field label="User name" name="user_name" value={userName} onChange={setUserName} autoComplete="off" pattern={NEW_USER_NAME_PATTERN} />
-        <Field label="E-mail" name="email" type="email" value={email} onChange={setEmail} autoComplete="off" />
-        <Field label="Display name" name="display_name" value={displayName} onChange={setDisplayName} autoComplete="off" required={false} maxLength={100} />
+    <Card title={tr('users.newUser')}>
+      <form onSubmit={submit} aria-label={tr('users.createUser')} className="grid gap-3 sm:grid-cols-2">
+        <Field label={tr('field.userName')} name="user_name" value={userName} onChange={setUserName} autoComplete="off" pattern={NEW_USER_NAME_PATTERN} />
+        <Field label={tr('field.email')} name="email" type="email" value={email} onChange={setEmail} autoComplete="off" />
+        <Field label={tr('field.displayName')} name="display_name" value={displayName} onChange={setDisplayName} autoComplete="off" required={false} maxLength={100} />
         <RoleSelect value={role} onChange={setRole} />
-        <Field label="Temporary password" name="initial_password" type="password" value={password} onChange={setPassword} autoComplete="new-password" minLength={MIN_NEW_PASSWORD} maxLength={256} hint="The user must choose a new password at first sign-in." />
+        <Field label={tr('users.tempPassword')} name="initial_password" type="password" value={password} onChange={setPassword} autoComplete="new-password" minLength={MIN_NEW_PASSWORD} maxLength={256} hint={tr('users.tempHint')} />
         <div className="flex items-end gap-2 sm:col-span-2">
-          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Please wait' : 'Create'}</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? tr('common.pleaseWait') : tr('users.create')}</button>
           {error && <p role="alert" className="text-danger">{error}</p>}
         </div>
       </form>
-      <p className="mt-2 text-xs text-muted">A viewer sees no camera until you give grants under Manage.</p>
+      <p className="mt-2 text-xs text-muted">{tr('users.viewerNote')}</p>
     </Card>
   );
 }
@@ -237,18 +242,19 @@ const toList = (m: GrantMap): Grant[] =>
     .map(([camera_id, actions]) => ({ camera_id, actions }));
 
 function GrantEditor({ cameras, value, onChange }: { cameras: Camera[]; value: GrantMap; onChange: (m: GrantMap) => void }) {
-  if (cameras.length === 0) return <p className="text-muted">No camera is set up yet.</p>;
+  const tr = useT();
+  if (cameras.length === 0) return <p className="text-muted">{tr('users.noCameras')}</p>;
   function toggle(cameraId: string, action: GrantAction, on: boolean) {
     const cur = value[cameraId] ?? [];
     onChange({ ...value, [cameraId]: on ? [...cur, action] : cur.filter((a) => a !== action) });
   }
   return (
     <table className="text-left">
-      <caption className="sr-only">Camera access</caption>
+      <caption className="sr-only">{tr('users.cameraAccess')}</caption>
       <thead className="text-xs uppercase text-muted">
         <tr>
-          <th className="py-1 pr-4">Camera</th>
-          {ACTIONS.map((a) => <th key={a.id} className="py-1 pr-4">{a.label}</th>)}
+          <th className="py-1 pr-4">{tr('users.col.camera')}</th>
+          {ACTIONS.map((a) => <th key={a.id} className="py-1 pr-4">{tr(a.labelKey)}</th>)}
         </tr>
       </thead>
       <tbody>
@@ -259,7 +265,7 @@ function GrantEditor({ cameras, value, onChange }: { cameras: Camera[]; value: G
               <td key={a.id} className="py-1 pr-4">
                 <input
                   type="checkbox"
-                  aria-label={`${a.label} for ${c.name}`}
+                  aria-label={tr('users.checkAria', { action: tr(a.labelKey), camera: c.name })}
                   checked={(value[c.id] ?? []).includes(a.id)}
                   onChange={(e) => toggle(c.id, a.id, e.target.checked)}
                 />
@@ -284,21 +290,22 @@ function UserPanel(props: PanelProps) {
 }
 
 function ApprovalPanel({ user, cameras, onGone }: PanelProps) {
+  const tr = useT();
   const { busy, error, run } = useSubmit();
   const [role, setRole] = useState<Role>('viewer');
   const [grants, setGrantMap] = useState<GrantMap>({});
   const [rejecting, setRejecting] = useState(false);
 
   return (
-    <Card title={`Review ${user.user_name}`}>
+    <Card title={tr('users.reviewTitle', { name: user.user_name })}>
       <div className="space-y-3">
         <p>
           {user.display_name ? `${user.display_name}, ` : ''}
-          {user.email ?? 'no e-mail'}. Asked {formatDateTime(user.created_utc)}. The e-mail address is not verified.
+          {user.email ?? tr('users.noEmail')}. {tr('users.asked', { when: formatDateTime(user.created_utc) })}
         </p>
         <RoleSelect value={role} onChange={setRole} />
         {role === 'admin' ? (
-          <p className="text-muted">An admin sees every camera.</p>
+          <p className="text-muted">{tr('users.adminSeesAll')}</p>
         ) : (
           <GrantEditor cameras={cameras} value={grants} onChange={setGrantMap} />
         )}
@@ -313,7 +320,7 @@ function ApprovalPanel({ user, cameras, onGone }: PanelProps) {
               onGone();
             })}
           >
-            Approve
+            {tr('users.approve')}
           </button>
           {rejecting ? (
             <button
@@ -325,19 +332,20 @@ function ApprovalPanel({ user, cameras, onGone }: PanelProps) {
                 onGone();
               })}
             >
-              Confirm reject
+              {tr('users.confirmReject')}
             </button>
           ) : (
-            <button type="button" className="btn" onClick={() => setRejecting(true)}>Reject</button>
+            <button type="button" className="btn" onClick={() => setRejecting(true)}>{tr('users.reject')}</button>
           )}
         </div>
-        {rejecting && <p className="text-xs text-muted">Rejecting deletes the request. The name can be asked for again.</p>}
+        {rejecting && <p className="text-xs text-muted">{tr('users.rejectNote')}</p>}
       </div>
     </Card>
   );
 }
 
 function ManagePanel({ user, cameras, onChanged, onGone }: PanelProps) {
+  const tr = useT();
   const { state } = useAuth();
   const self = state.status === 'ready' && state.me.id === user.id;
   const { busy, error, run } = useSubmit();
@@ -367,57 +375,57 @@ function ManagePanel({ user, cameras, onChanged, onGone }: PanelProps) {
   };
 
   return (
-    <Card title={`Manage ${user.user_name}`}>
+    <Card title={tr('users.manageTitle', { name: user.user_name })}>
       <div className="space-y-4">
         <p className="text-muted">
-          {user.email ?? 'No e-mail'}{user.email && !user.email_verified ? ' (not verified)' : ''}. Created {formatDateTime(user.created_utc)}.
-          {self ? ' This is your account.' : ''}
+          {user.email ?? tr('users.noEmailCap')}{user.email && !user.email_verified ? tr('users.notVerified') : ''}. {tr('users.created', { when: formatDateTime(user.created_utc) })}
+          {self ? tr('users.self') : ''}
         </p>
 
         <div className="flex flex-wrap items-end gap-2">
           <RoleSelect value={role} onChange={setRole} />
-          <button type="button" className="btn" disabled={busy || user.roles.includes(role) && user.roles.length === 1} onClick={() => act('Role changed.', () => patchUser(user.id, { roles: [role] }))}>
-            Change role
+          <button type="button" className="btn" disabled={busy || user.roles.includes(role) && user.roles.length === 1} onClick={() => act(tr('users.noticeRole'), () => patchUser(user.id, { roles: [role] }))}>
+            {tr('users.changeRole')}
           </button>
           {user.status === 'active' ? (
-            <button type="button" className="btn" disabled={busy} onClick={() => act('Account disabled. Its sessions have ended.', () => patchUser(user.id, { status: 'disabled' }))}>
-              Disable
+            <button type="button" className="btn" disabled={busy} onClick={() => act(tr('users.noticeDisabled'), () => patchUser(user.id, { status: 'disabled' }))}>
+              {tr('users.disable')}
             </button>
           ) : (
-            <button type="button" className="btn" disabled={busy} onClick={() => act('Account enabled.', () => patchUser(user.id, { status: 'active' }))}>
-              Enable
+            <button type="button" className="btn" disabled={busy} onClick={() => act(tr('users.noticeEnabled'), () => patchUser(user.id, { status: 'active' }))}>
+              {tr('users.enable')}
             </button>
           )}
-          <button type="button" className="btn" disabled={busy} onClick={() => act('All sessions of this account have ended.', () => endSessions(user.id))}>
-            End sessions
+          <button type="button" className="btn" disabled={busy} onClick={() => act(tr('users.noticeSessions'), () => endSessions(user.id))}>
+            {tr('users.endSessions')}
           </button>
         </div>
 
         <form
           className="flex flex-wrap items-end gap-2"
-          aria-label="Reset password"
+          aria-label={tr('users.resetPassword')}
           onSubmit={(e) => {
             e.preventDefault();
-            act('Password reset. The user must choose a new one at next sign-in.', async () => {
+            act(tr('users.noticeReset'), async () => {
               await resetPassword(user.id, password);
               setPassword('');
             });
           }}
         >
-          <Field label="New temporary password" name="new_password" type="password" value={password} onChange={setPassword} autoComplete="new-password" minLength={MIN_NEW_PASSWORD} maxLength={256} />
-          <button type="submit" className="btn" disabled={busy}>Reset password</button>
+          <Field label={tr('users.newTempPassword')} name="new_password" type="password" value={password} onChange={setPassword} autoComplete="new-password" minLength={MIN_NEW_PASSWORD} maxLength={256} />
+          <button type="submit" className="btn" disabled={busy}>{tr('users.resetPassword')}</button>
         </form>
 
         {!isAdmin && (
           <div className="space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Camera access</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{tr('users.cameraAccess')}</h3>
             {grants === null ? (
-              <p className="text-muted">Loading</p>
+              <p className="text-muted">{tr('common.loading')}</p>
             ) : (
               <>
                 <GrantEditor cameras={cameras} value={grants} onChange={setGrantMap} />
-                <button type="button" className="btn" disabled={busy} onClick={() => act('Camera access saved.', () => setGrants(user.id, { grants: toList(grants) }))}>
-                  Save camera access
+                <button type="button" className="btn" disabled={busy} onClick={() => act(tr('users.noticeAccess'), () => setGrants(user.id, { grants: toList(grants) }))}>
+                  {tr('users.saveAccess')}
                 </button>
               </>
             )}
@@ -427,14 +435,14 @@ function ManagePanel({ user, cameras, onChanged, onGone }: PanelProps) {
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
           {deleting ? (
             <>
-              <button type="button" className="btn text-danger" disabled={busy} onClick={() => act('Account deleted.', () => deleteUser(user.id), onGone)}>
-                Confirm delete
+              <button type="button" className="btn text-danger" disabled={busy} onClick={() => act(tr('users.noticeDeleted'), () => deleteUser(user.id), onGone)}>
+                {tr('users.confirmDelete')}
               </button>
-              <button type="button" className="btn" onClick={() => setDeleting(false)}>Keep</button>
-              <span className="text-xs text-muted">Its audit entries stay.</span>
+              <button type="button" className="btn" onClick={() => setDeleting(false)}>{tr('users.keep')}</button>
+              <span className="text-xs text-muted">{tr('users.auditStays')}</span>
             </>
           ) : (
-            <button type="button" className="btn text-danger" onClick={() => setDeleting(true)}>Delete account</button>
+            <button type="button" className="btn text-danger" onClick={() => setDeleting(true)}>{tr('users.deleteAccount')}</button>
           )}
         </div>
 

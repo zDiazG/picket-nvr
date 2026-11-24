@@ -2,6 +2,7 @@ import { useCallback, useEffect } from 'react';
 import { HubError, exportDownloadUrl, listCameraClips, listEvents, listExports, mediaUrl } from '../api/client.ts';
 import type { ExportJob, HubEvent, NodeClip } from '../api/types.ts';
 import { formatDuration, zonedParts } from './time.ts';
+import { t } from '../i18n/index.ts';
 import { formatUtc, parseUtc } from './time.ts';
 import { useResource, type Resource } from './resource.ts';
 
@@ -288,20 +289,31 @@ export function clipHeading(c: ClipItem, cameraName: string, timeZone: string): 
 /** Who made it, in words: a person's name, Vision, the system. */
 export function recorderText(r: RecordedBy | null): string {
   switch (r?.kind) {
-    case 'user': return r.name ?? 'a removed user';
+    case 'user': return r.name ?? t('clip.removedUser');
     case 'vision': return 'Vision';
-    case 'system': return 'system';
-    default: return 'unknown';
+    case 'system': return t('clip.system');
+    default: return t('clip.unknown');
   }
+}
+
+/**
+ * The kind word of a clip. Detector labels such as "person" or "car" are data from the node and stay as they are.
+ */
+function kindText(c: ClipItem): string {
+  if (c.kind === 'manual') return t('clip.kind.manual');
+  if (c.kind === 'scheduled') return t('clip.kind.scheduled');
+  const word = c.label.toLowerCase();
+  if (word === 'motion') return t('clip.kind.motion');
+  if (word === 'object') return t('clip.kind.object');
+  return word;
 }
 
 /** "1min 3s · manual · by Diaz": the length, the kind, who made it, and the state of an export or expired footage. */
 export function clipDetail(c: ClipItem): string {
   const seconds = c.endMs === null ? null : Math.max(1, Math.round((c.endMs - c.startMs) / 1000));
-  const kind = c.kind === 'motion' ? c.label.toLowerCase() : c.kind;
-  const parts = [seconds === null ? null : formatDuration(seconds), kind];
-  if (c.recordedBy) parts.push(`by ${recorderText(c.recordedBy)}`);
+  const parts = [seconds === null ? null : formatDuration(seconds), kindText(c)];
+  if (c.recordedBy) parts.push(t('clip.by', { who: recorderText(c.recordedBy) }));
   if (c.fileState && c.fileState !== 'ready') parts.push(c.fileState);
-  if (!c.footageAvailable) parts.push('footage expired');
+  if (!c.footageAvailable) parts.push(t('clip.footageExpired'));
   return parts.filter(Boolean).join(' · ');
 }

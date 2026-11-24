@@ -4,6 +4,7 @@
  */
 import type { CaptureSession } from '../api/types.ts';
 import { HubError } from '../api/client.ts';
+import { t, type MessageKey } from '../i18n/index.ts';
 
 export const MIN_SECONDS = 5;
 export const MAX_SECONDS = 28_800;
@@ -74,16 +75,16 @@ export function remainingText(session: CaptureSession, nowMs: number): string {
   return hours > 0 ? `-${hours}:${pad(minutes)}:${pad(seconds)}` : `-${minutes}:${pad(seconds)}`;
 }
 
-const MESSAGES: Record<string, string> = {
-  capture_grant_required: 'Your account may not record this camera.',
-  capture_duration_out_of_range: 'Choose a length from 5 seconds to 8 hours.',
-  capture_source_unavailable: 'The main stream of this camera is not available. Nothing was started.',
-  capture_not_active: 'No recording is active for this camera.',
-  node_unreachable: 'The storage node cannot be reached. Nothing was started.',
+const MESSAGES: Record<string, MessageKey> = {
+  capture_grant_required: 'capture.err.grant',
+  capture_duration_out_of_range: 'capture.err.range',
+  capture_source_unavailable: 'capture.err.source',
+  capture_not_active: 'capture.err.notActive',
+  node_unreachable: 'capture.err.node',
 };
 
 /** The sentence shown for a failed capture request. */
 export function captureError(error: unknown): string {
-  if (error instanceof HubError) return MESSAGES[error.code] ?? 'The recording request failed.';
-  return 'The recording request failed.';
+  if (error instanceof HubError) return t(MESSAGES[error.code] ?? 'capture.err.failed');
+  return t('capture.err.failed');
 }

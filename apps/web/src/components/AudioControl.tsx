@@ -1,3 +1,4 @@
+import { useT } from '../i18n/index.ts';
 interface Props {
   /** Sound is audible on this player. The slider shows only then. */
   on: boolean;
@@ -21,14 +22,15 @@ const CROSS = 'M16.5 9.5l5 5 M21.5 9.5l-5 5';
  * volume slider, with its percentage, exists only while sound is on.
  */
 export function AudioControl({ on, blocked = false, awake, volume, onToggle, onVolume }: Props) {
-  const title = blocked ? 'The browser blocked sound. Select to enable it.' : on ? 'Sound on' : 'Sound off';
+  const tr = useT();
+  const title = blocked ? tr('audio.blocked') : on ? tr('audio.on') : tr('audio.off');
   const shown = awake || blocked;
   const opacity = shown ? 'opacity-100' : on ? 'opacity-0' : 'opacity-60';
   return (
     <div className={`flex items-center gap-1.5 text-white transition-opacity duration-300 hover:opacity-100 focus-within:opacity-100 ${opacity}`}>
       <button
         type="button"
-        aria-label="Sound"
+        aria-label={tr('audio.sound')}
         aria-pressed={on}
         title={title}
         onClick={onToggle}
@@ -57,7 +59,7 @@ export function AudioControl({ on, blocked = false, awake, volume, onToggle, onV
             max={1}
             step={0.05}
             value={volume}
-            aria-label="Volume"
+            aria-label={tr('audio.volume')}
             onChange={(e) => onVolume(Number(e.target.value))}
             className="h-1 w-20 cursor-pointer accent-white drop-shadow-[0_0_2px_rgba(0,0,0,0.8)]"
           />

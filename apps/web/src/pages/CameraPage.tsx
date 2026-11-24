@@ -15,16 +15,17 @@ import { RecentClips } from '../components/RecentClips.tsx';
 import { Transport, togglePlayback, toggleFullscreen } from '../components/Transport.tsx';
 import { archiveWindow, browserTimeZone, dayBounds, formatClock, formatUtc, nowMs, parseClock, playlistUrl, ymdOf, type Window } from '../lib/time.ts';
 import { CaptureBadge } from './LivePage.tsx';
+import { t, useT } from '../i18n/index.ts';
 
 /** What the J and L keys move, whatever step the menu holds. */
 const QUICK_SECONDS = 10;
 const DEFAULT_STEP_SECONDS = 60;
 
 export function failureText(f: PlayerFailure): string {
-  if (f.httpStatus === 410) return 'This footage has expired and was removed by retention.';
-  if (f.httpStatus === 404) return 'No recording was found for this time.';
-  if (f.httpStatus === 403 || f.httpStatus === 401) return 'You may not play this recording.';
-  return 'The recording could not be played.';
+  if (f.httpStatus === 410) return t('playback.expired');
+  if (f.httpStatus === 404) return t('playback.notFound');
+  if (f.httpStatus === 403 || f.httpStatus === 401) return t('playback.forbidden');
+  return t('playback.failed');
 }
 
 function useNow(intervalMs: number): number {
@@ -48,6 +49,7 @@ export function CameraRoute() {
 }
 
 function CameraPage({ id }: { id: string }) {
+  const tr = useT();
   const timeZone = useMemo(() => browserTimeZone(), []);
   const now = useNow(30_000);
   const today = ymdOf(now, timeZone);
@@ -95,7 +97,7 @@ function CameraPage({ id }: { id: string }) {
     getCamera(id, ctl.signal)
       .then(setCamera)
       .catch((e: unknown) => {
-        if (!ctl.signal.aborted) setCameraError(e instanceof Error ? e.message : 'Camera not found.');
+        if (!ctl.signal.aborted) setCameraError(e instanceof Error ? e.message : t('camera.notFound'));
       });
     return () => ctl.abort();
   }, [id]);
@@ -115,14 +117,14 @@ function CameraPage({ id }: { id: string }) {
           setCoverageError(null);
         })
         .catch((e: unknown) => {
-          if (!ctl.signal.aborted) setCoverageError(e instanceof Error ? e.message : 'Coverage could not be loaded.');
+          if (!ctl.signal.aborted) setCoverageError(e instanceof Error ? e.message : t('camera.coverageError'));
         });
     };
     load();
-    const t = following ? setInterval(load, 60_000) : undefined;
+    const timer = following ? setInterval(load, 60_000) : undefined;
     return () => {
       ctl.abort();
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, [id, bounds, following]);
 
@@ -199,8 +201,8 @@ function CameraPage({ id }: { id: string }) {
 
   const goTo = (text: string): string | null => {
     const ms = parseClock(text, ymdOf(end - 1, timeZone), timeZone);
-    if (ms === null) return 'Enter a time like 14:05 or 14:05:30.';
-    if (ms >= nowMs() - 1000) return 'That time has not happened yet.';
+    if (ms === null) return t('playback.timeHint');
+    if (ms >= nowMs() - 1000) return t('playback.futureTime');
     play(ms);
     return null;
   };
@@ -224,7 +226,7 @@ function CameraPage({ id }: { id: string }) {
     return (
       <div className="space-y-2">
         <p role="alert" className="text-danger">{cameraError}</p>
-        <Link to="/" className="text-accent hover:underline">Back to cameras</Link>
+        <Link to="/" className="text-accent hover:underline">{tr('camera.backToCameras')}</Link>
       </div>
     );
   }
@@ -232,7 +234,7 @@ function CameraPage({ id }: { id: string }) {
   return (
     <div className="mx-auto max-w-5xl space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to="/" className="text-accent hover:underline">Cameras</Link>
+        <Link to="/" className="text-accent hover:underline">{tr('nav.cameras')}</Link>
         <span className="text-muted" aria-hidden="true">/</span>
         <h1 className="text-base font-semibold">{camera?.name ?? id}</h1>
         {camera && <CaptureBadge camera={camera} />}
@@ -249,7 +251,7 @@ function CameraPage({ id }: { id: string }) {
             mediaRef={setVideo}
             className="aspect-video w-full"
             onTime={setPositionMs}
-            onFailure={() => setPlayError('This clip could not be played.')}
+            onFailure={() => setPlayError(t('playback.clipFailed'))}
           />
         ) : archive && src ? (
           <HlsPlayer
@@ -266,7 +268,7 @@ function CameraPage({ id }: { id: string }) {
         ) : (
           <LiveView key={id} cameraId={id} className="aspect-video w-full" mediaRef={setVideo} />
         )}
-        {recording && <span className="rec-dot pointer-events-none absolute right-3 top-3" role="img" aria-label="Recording" />}
+        {recording && <span className="rec-dot pointer-events-none absolute right-3 top-3" role="img" aria-label={tr('camera.recordingAria')} />}
         </div>
         <div className="border-t border-line">
           <Transport
@@ -274,7 +276,7 @@ function CameraPage({ id }: { id: string }) {
             live={!archive}
             badge={
               <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${archive ? 'bg-panel2 text-muted' : 'bg-danger text-white'}`}>
-                {archive ? 'PLAYBACK' : 'LIVE'}
+                {archive ? tr('camera.playback') : tr('camera.live')}
               </span>
             }
             stepSeconds={stepSeconds}
@@ -299,9 +301,9 @@ function CameraPage({ id }: { id: string }) {
         </div>
       </div>
 
-      <section className="space-y-2 rounded-lg border border-line bg-panel p-2" aria-label="Recordings">
+      <section className="space-y-2 rounded-lg border border-line bg-panel p-2" aria-label={tr('camera.recordingsAria')}>
         <div className="flex flex-wrap items-center gap-1">
-          <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end - DAY_MS)} aria-label="Earlier by a day">
+          <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end - DAY_MS)} aria-label={tr('camera.earlierDay')}>
             &lsaquo;
           </button>
           <input
@@ -309,14 +311,14 @@ function CameraPage({ id }: { id: string }) {
             className="field !w-auto !min-h-7 !px-1.5 text-sm"
             value={ymdOf(archive && positionMs !== null ? positionMs : end - 1, timeZone)}
             max={today}
-            aria-label="Day"
+            aria-label={tr('camera.dayAria')}
             onChange={(e) => e.target.value && setEnd(edgeForDay(e.target.value, nowMs(), timeZone))}
           />
-          <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end + DAY_MS)} disabled={following} aria-label="Later by a day">
+          <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end + DAY_MS)} disabled={following} aria-label={tr('camera.laterDay')}>
             &rsaquo;
           </button>
           <button type="button" className="btn !min-h-7 !px-2 text-sm" onClick={() => setPinnedEnd(null)} disabled={following}>
-            Today
+            {tr('camera.today')}
           </button>
         </div>
         <CoverageBar
@@ -331,7 +333,7 @@ function CameraPage({ id }: { id: string }) {
           items={markers}
         />
         {coverageError && <p role="alert" className="text-danger">{coverageError}</p>}
-        <p className="text-xs text-muted">Click the bar to play from that time. The ? lists the keys.</p>
+        <p className="text-xs text-muted">{tr('camera.barHint')}</p>
       </section>
 
       {camera && canMove(camera) && <PtzControl camera={camera} />}

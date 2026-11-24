@@ -1,4 +1,5 @@
 import { HubError } from '../api/client.ts';
+import { t, type MessageKey } from '../i18n/index.ts';
 import type { StorageProfile } from '../api/types.ts';
 
 /** Same pattern as CameraConnection.address in the hub contract. */
@@ -34,46 +35,47 @@ export function suggestId(name: string): string {
 }
 
 /** Plain words for the storage node's refusal codes that the wizard can act on. */
-const NODE_CODE_TEXT: Record<string, string> = {
-  port_required: 'The address needs a port. Add the port the camera listens on, or use Find ports to look for it.',
-  onvif_port_not_found: 'No ONVIF port answered on this address. Check the address and the camera, then try again.',
+const NODE_CODE_TEXT: Record<string, MessageKey> = {
+  port_required: 'camera.node.portRequired',
+  onvif_port_not_found: 'camera.node.onvifPortNotFound',
 };
 
 /** Plain words for a node's refusal code, or undefined when the code has no wording of its own. */
 export function describeNodeCode(code: string | undefined): string | undefined {
-  return code !== undefined ? NODE_CODE_TEXT[code] : undefined;
+  const key = code !== undefined ? NODE_CODE_TEXT[code] : undefined;
+  return key === undefined ? undefined : t(key);
 }
 
 /** Plain words for the hub's camera-management refusals; the node's own message is appended when it adds detail. */
 export function describeCameraError(err: unknown): string {
-  if (!(err instanceof HubError)) return 'The hub cannot be reached.';
+  if (!(err instanceof HubError)) return t('camera.err.hubUnreachable');
   const plain = describeNodeCode(err.code);
   if (plain !== undefined) return plain;
   switch (err.code) {
     case 'camera_exists':
-      return 'A camera with this ID already exists. Choose another ID.';
+      return t('camera.err.exists');
     case 'unknown_node':
-      return 'The hub does not know that storage node.';
+      return t('camera.err.unknownNode');
     case 'node_unreachable':
-      return 'The storage node cannot be reached right now. Nothing was changed.';
+      return t('camera.err.nodeUnreachable');
     case 'probe_in_progress':
-      return 'This camera is already being tested. Wait a moment and try again.';
+      return t('camera.err.probeInProgress');
     case 'recent_sign_in_required':
-      return 'Confirm your password to do this.';
+      return t('auth.err.recentSignInRequired');
     case 'too_many_requests':
-      return err.retryAfter ? `Too many attempts. Try again in ${err.retryAfter} s.` : 'Too many attempts. Try again later.';
+      return err.retryAfter ? t('auth.err.rateLimitedFor', { seconds: err.retryAfter }) : t('auth.err.rateLimited');
     case 'forbidden':
-      return 'Only an admin may manage cameras.';
+      return t('camera.err.forbidden');
     case 'camera_configured':
     case 'defined_by_main_file':
     case 'defined_by_operator':
-      return 'A configuration file defines this camera, so the interface cannot remove it. Remove it from that file instead.';
+      return t('camera.err.defined');
     case 'change_in_progress':
-      return 'Another camera change is being applied. Try again in a moment.';
+      return t('camera.err.changeInProgress');
     case 'footage_removal_unsupported':
-      return 'Removing footage together with a camera is not supported. The footage stays under retention.';
+      return t('camera.err.footageRemoval');
     case 'not_found':
-      return 'The camera no longer exists. Reload the list.';
+      return t('camera.err.notFound');
     default:
       return err.message;
   }

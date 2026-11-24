@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { HubError, reauth, setReauthHandler } from '../api/client.ts';
 import { describeAuthError } from '../pages/AuthForm.tsx';
+import { t, useT } from '../i18n/index.ts';
 
 /**
  * Admin changes need a recent sign-in. When the hub refuses one with
@@ -9,6 +10,7 @@ import { describeAuthError } from '../pages/AuthForm.tsx';
  * the refused request once.
  */
 export function ReauthDialog() {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,7 +51,7 @@ export function ReauthDialog() {
       finish(true);
     } catch (err) {
       setBusy(false);
-      setError(err instanceof HubError && err.status === 401 ? 'Password not accepted.' : describeAuthError(err));
+      setError(err instanceof HubError && err.status === 401 ? t('reauth.wrong') : describeAuthError(err));
     }
   }
 
@@ -64,10 +66,10 @@ export function ReauthDialog() {
         onKeyDown={(e) => e.key === 'Escape' && finish(false)}
         className="w-full max-w-sm space-y-3 rounded-lg border border-line bg-panel p-5"
       >
-        <h2 id="reauth-title" className="text-base font-semibold">Confirm your password</h2>
-        <p className="text-muted">This change needs a recent sign-in. Enter your password to continue.</p>
+        <h2 id="reauth-title" className="text-base font-semibold">{tr('reauth.title')}</h2>
+        <p className="text-muted">{tr('reauth.body')}</p>
         <label className="block space-y-1">
-          <span className="text-muted">Password</span>
+          <span className="text-muted">{tr('field.password')}</span>
           <input
             className="field"
             type="password"
@@ -82,8 +84,8 @@ export function ReauthDialog() {
         </label>
         {error && <p role="alert" className="text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn" onClick={() => finish(false)}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Please wait' : 'Confirm'}</button>
+          <button type="button" className="btn" onClick={() => finish(false)}>{tr('common.cancel')}</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? tr('common.pleaseWait') : tr('reauth.confirm')}</button>
         </div>
       </form>
     </div>

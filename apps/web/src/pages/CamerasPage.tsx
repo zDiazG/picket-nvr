@@ -8,8 +8,10 @@ import { CameraSettings } from '../components/CameraSettings.tsx';
 import { RemoveCamera } from '../components/RemoveCamera.tsx';
 import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
 import { CaptureBadge } from './LivePage.tsx';
+import { useT } from '../i18n/index.ts';
 
 export function CamerasPage() {
+  const t = useT();
   const cameras = useResource(listCameras);
   const isAdmin = useRoles().includes('admin');
   return (
@@ -18,28 +20,28 @@ export function CamerasPage() {
         actions={
           isAdmin ? (
             <>
-              <Link to="/cameras/import" className="btn">Import configuration</Link>
-              <Link to="/cameras/new" className="btn btn-primary">Add camera</Link>
+              <Link to="/cameras/import" className="btn">{t('cameras.import')}</Link>
+              <Link to="/cameras/new" className="btn btn-primary">{t('cameras.add')}</Link>
             </>
           ) : undefined
         }
       >
-        Cameras
+        {t('nav.cameras')}
       </PageTitle>
-      <ResourceView resource={cameras} title="cameras" what="list your cameras.">
+      <ResourceView resource={cameras} title={t('nav.cameras')} what={t('cameras.unavailableWhat')}>
         {(list) =>
           list.length === 0 ? (
-            <p className="text-muted">No cameras yet.{isAdmin && ' Use Add camera to connect the first one.'}</p>
+            <p className="text-muted">{t('cameras.empty')}{isAdmin && ` ${t('cameras.emptyAdmin')}`}</p>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-line bg-panel">
               <table className="w-full text-left">
-                <caption className="sr-only">Cameras</caption>
+                <caption className="sr-only">{t('nav.cameras')}</caption>
                 <thead className="text-xs uppercase text-muted">
                   <tr>
-                    <th className="p-2">Name</th>
-                    <th className="p-2">Capture</th>
-                    <th className="p-2">Recording</th>
-                    <th className="p-2">Detection</th>
+                    <th className="p-2">{t('cameras.col.name')}</th>
+                    <th className="p-2">{t('cameras.col.capture')}</th>
+                    <th className="p-2">{t('cameras.col.recording')}</th>
+                    <th className="p-2">{t('cameras.col.detection')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -71,6 +73,7 @@ export function CameraDetailRoute() {
 }
 
 function CameraDetail({ id }: { id: string }) {
+  const t = useT();
   const load = useCallback((signal: AbortSignal) => getCamera(id, signal), [id]);
   const camera = useResource(load);
   const isAdmin = useRoles().includes('admin');
@@ -79,45 +82,45 @@ function CameraDetail({ id }: { id: string }) {
   if (removed !== null) {
     return (
       <div className="space-y-2" role="status">
-        <h1 className="text-lg font-semibold">Camera removed</h1>
-        <p>{removed} is no longer on the hub or its storage node. Its footage stays under retention.</p>
-        <Link to="/cameras" className="btn">Back to cameras</Link>
+        <h1 className="text-lg font-semibold">{t('cameras.removed')}</h1>
+        <p>{t('cameras.removedBody', { name: removed })}</p>
+        <Link to="/cameras" className="btn">{t('camera.backToCameras')}</Link>
       </div>
     );
   }
   return (
-    <ResourceView resource={camera} title="camera details" what="show the camera's state and settings.">
+    <ResourceView resource={camera} title={t('cameras.detailsTitle')} what={t('cameras.detailsWhat')}>
       {(c) => (
         <>
           <PageTitle
             actions={
               <>
-                {c.actions.includes('view_live') && <Link to="/" className="btn">Live</Link>}
-                {c.actions.includes('view_archive') && <Link to={`/camera/${q}`} className="btn">Recordings</Link>}
+                {c.actions.includes('view_live') && <Link to="/" className="btn">{t('nav.live')}</Link>}
+                {c.actions.includes('view_archive') && <Link to={`/camera/${q}`} className="btn">{t('nav.recordings')}</Link>}
               </>
             }
           >
             {c.name}
           </PageTitle>
           <div className="grid gap-3 md:grid-cols-2">
-            <Card title="State">
+            <Card title={t('cameras.state')}>
               <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
-                <dt className="text-muted">Capture</dt><dd><CaptureBadge camera={c} /></dd>
-                <dt className="text-muted">Recording</dt><dd>{c.state.recording}</dd>
-                <dt className="text-muted">Detection</dt><dd>{c.state.detection}{c.state.detection_reason ? ` (${c.state.detection_reason.replaceAll('_', ' ')})` : ''}</dd>
-                <dt className="text-muted">Last segment</dt><dd>{formatDateTime(c.state.last_segment_utc)}</dd>
-                <dt className="text-muted">Offline since</dt><dd>{formatDateTime(c.state.offline_since_utc)}</dd>
+                <dt className="text-muted">{t('cameras.col.capture')}</dt><dd><CaptureBadge camera={c} /></dd>
+                <dt className="text-muted">{t('cameras.col.recording')}</dt><dd>{c.state.recording}</dd>
+                <dt className="text-muted">{t('cameras.col.detection')}</dt><dd>{c.state.detection}{c.state.detection_reason ? ` (${c.state.detection_reason.replaceAll('_', ' ')})` : ''}</dd>
+                <dt className="text-muted">{t('cameras.lastSegment')}</dt><dd>{formatDateTime(c.state.last_segment_utc)}</dd>
+                <dt className="text-muted">{t('cameras.offlineSince')}</dt><dd>{formatDateTime(c.state.offline_since_utc)}</dd>
               </dl>
             </Card>
-            <Card title="Capabilities and access">
+            <Card title={t('cameras.capabilities')}>
               <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
-                <dt className="text-muted">PTZ</dt><dd>{c.capabilities.ptz ? 'yes' : 'no'}</dd>
-                <dt className="text-muted">Presets</dt><dd>{c.capabilities.presets ? 'yes' : 'no'}</dd>
-                <dt className="text-muted">Your actions</dt><dd>{c.actions.join(', ') || 'none'}</dd>
+                <dt className="text-muted">PTZ</dt><dd>{c.capabilities.ptz ? t('common.yes') : t('common.no')}</dd>
+                <dt className="text-muted">{t('ptz.presetsAria')}</dt><dd>{c.capabilities.presets ? t('common.yes') : t('common.no')}</dd>
+                <dt className="text-muted">{t('cameras.yourActions')}</dt><dd>{c.actions.join(', ') || t('common.none')}</dd>
                 {c.nodes && (
                   <>
-                    <dt className="text-muted">Vision node</dt><dd>{c.nodes.vision_node_id ?? '-'}</dd>
-                    <dt className="text-muted">Storage node</dt><dd>{c.nodes.storage_node_id ?? '-'}</dd>
+                    <dt className="text-muted">{t('cameras.visionNode')}</dt><dd>{c.nodes.vision_node_id ?? '-'}</dd>
+                    <dt className="text-muted">{t('cameras.storageNode')}</dt><dd>{c.nodes.storage_node_id ?? '-'}</dd>
                   </>
                 )}
               </dl>

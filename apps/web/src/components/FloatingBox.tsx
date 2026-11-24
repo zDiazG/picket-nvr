@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { t } from '../i18n/index.ts';
 import { anchors, clampBox, defaultBox, edgeOf, nearestAnchor, resizeSide, snapBox, type Area, type Box, type Edge } from '../lib/float.ts';
 
 interface Props {
@@ -157,8 +158,8 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
               edge === 'left' || edge === 'right' ? 'flex-col' : ''
             }`}
             onClick={onOpen}
-            aria-label={`Show ${label.toLowerCase()}`}
-            title={`Show ${label.toLowerCase()}`}
+            aria-label={t('floating.show', { label: label.toLowerCase() })}
+            title={t('floating.show', { label: label.toLowerCase() })}
           >
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d={CHEVRON[edge]} />

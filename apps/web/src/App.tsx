@@ -20,6 +20,7 @@ import { SignInPage } from './pages/SignInPage.tsx';
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx';
 import { ReauthDialog } from './components/ReauthDialog.tsx';
 import { MotionProvider } from './motion.tsx';
+import { useT } from './i18n/index.ts';
 
 const STAFF = ['admin', 'operator'] as const;
 const ADMIN = ['admin'] as const;
@@ -37,17 +38,18 @@ export function App() {
 }
 
 function Screens() {
+  const t = useT();
   const { state, signOut, refresh } = useAuth();
 
   switch (state.status) {
     case 'loading':
-      return <Centered>Loading</Centered>;
+      return <Centered>{t('common.loading')}</Centered>;
     case 'error':
       return (
         <Centered>
           <div className="space-y-3">
             <p role="alert" className="text-danger">{state.message}</p>
-            <button type="button" className="btn" onClick={() => void refresh()}>Try again</button>
+            <button type="button" className="btn" onClick={() => void refresh()}>{t('common.tryAgain')}</button>
           </div>
         </Centered>
       );
@@ -60,8 +62,8 @@ function Screens() {
       return (
         <Centered>
           <div className="space-y-3">
-            <p>This account needs a one-time code. The web interface does not support that step yet.</p>
-            <button type="button" className="btn" onClick={() => void signOut()}>Sign out</button>
+            <p>{t('app.oneTimeCode')}</p>
+            <button type="button" className="btn" onClick={() => void signOut()}>{t('common.signOut')}</button>
           </div>
         </Centered>
       );

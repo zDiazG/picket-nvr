@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clipDetail, clipHeading, useClips, type ClipItem, type ClipKind } from '../lib/clips.ts';
+import { useT } from '../i18n/index.ts';
 import { MiniSelect } from './MiniSelect.tsx';
 import { Thumb } from './Thumb.tsx';
 import { Unavailable } from './ResourceView.tsx';
@@ -10,6 +11,7 @@ const SHOWN = 6;
 function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
   clip: ClipItem; cameraName: string; timeZone: string; onPlay: (ms: number) => void; open: boolean; onToggle: () => void;
 }) {
+  const t = useT();
   const heading = clipHeading(clip, cameraName, timeZone);
   return (
     <li className="border-t border-line first:border-t-0">
@@ -23,7 +25,7 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
             )}
           </Thumb>
         ) : (
-          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded bg-[#070a0c] text-[11px] text-white/60">Expired</div>
+          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded bg-[#070a0c] text-[11px] text-white/60">{t('recentClips.expired')}</div>
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium" title={heading}>{heading}</p>
@@ -31,17 +33,17 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {clip.footageAvailable && (clip.playUrl ? (
-            <button type="button" className="btn !min-h-8" onClick={onToggle} aria-expanded={open} aria-label={`${open ? 'Close' : 'Play'} ${heading}`}>
-              {open ? 'Close' : 'Play'}
+            <button type="button" className="btn !min-h-8" onClick={onToggle} aria-expanded={open} aria-label={t(open ? 'recentClips.closeAria' : 'clip.playAria', { heading })}>
+              {open ? t('recentClips.close') : t('recentClips.play')}
             </button>
           ) : (
-            <button type="button" className="btn !min-h-8" onClick={() => onPlay(clip.startMs)} aria-label={`Play ${heading}`}>
-              Play
+            <button type="button" className="btn !min-h-8" onClick={() => onPlay(clip.startMs)} aria-label={t('clip.playAria', { heading })}>
+              {t('recentClips.play')}
             </button>
           ))}
           {clip.downloadUrl && (
-            <a className="btn !min-h-8" href={clip.downloadUrl} download aria-label={`Download ${heading}`}>
-              Download
+            <a className="btn !min-h-8" href={clip.downloadUrl} download aria-label={t('clip.downloadAria', { heading })}>
+              {t('clip.download')}
             </a>
           )}
         </div>
@@ -59,6 +61,7 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
  * place. The Media page lists them across cameras with filters.
  */
 export function RecentClips({ cameraId, cameraName, timeZone, onPlay }: { cameraId: string; cameraName: string; timeZone: string; onPlay: (ms: number) => void }) {
+  const t = useT();
   const clips = useClips(cameraId, null, 60_000);
   const [kind, setKind] = useState<'all' | ClipKind>('all');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -66,13 +69,13 @@ export function RecentClips({ cameraId, cameraName, timeZone, onPlay }: { camera
   let body;
   switch (clips.status) {
     case 'loading':
-      body = <p className="text-muted">Loading</p>;
+      body = <p className="text-muted">{t('common.loading')}</p>;
       break;
     case 'unavailable':
-      body = <Unavailable title="clips and events" what="list the latest manual, scheduled and motion clips of this camera." />;
+      body = <Unavailable title={t('recentClips.unavailableTitle')} what={t('recentClips.unavailableWhat')} />;
       break;
     case 'forbidden':
-      body = <p className="text-muted">Your account may not see the clips of this camera.</p>;
+      body = <p className="text-muted">{t('recentClips.forbidden')}</p>;
       break;
     case 'error':
       body = <p role="alert" className="text-danger">{clips.message}</p>;
@@ -82,16 +85,16 @@ export function RecentClips({ cameraId, cameraName, timeZone, onPlay }: { camera
       const list = all.filter((c) => kind === 'all' || c.kind === kind);
       body =
         all.length === 0 ? (
-          <p className="text-muted">No clips or events yet.</p>
+          <p className="text-muted">{t('recentClips.empty')}</p>
         ) : (
           <>
-            <ul className="overflow-hidden rounded-lg border border-line" aria-label="Clips">
+            <ul className="overflow-hidden rounded-lg border border-line" aria-label={t('recentClips.listAria')}>
               {list.slice(0, SHOWN).map((c) => (
                 <ClipRow key={c.id} clip={c} cameraName={cameraName} timeZone={timeZone} onPlay={onPlay} open={openId === c.id} onToggle={() => setOpenId(openId === c.id ? null : c.id)} />
               ))}
             </ul>
-            {list.length === 0 && <p className="mt-2 text-muted">None of this kind.</p>}
-            {list.length > SHOWN && <p className="mt-2 text-xs text-muted">Showing the newest {SHOWN} of {list.length}.</p>}
+            {list.length === 0 && <p className="mt-2 text-muted">{t('recentClips.noneOfKind')}</p>}
+            {list.length > SHOWN && <p className="mt-2 text-xs text-muted">{t('recentClips.showing', { shown: SHOWN, total: list.length })}</p>}
           </>
         );
       break;
@@ -99,18 +102,18 @@ export function RecentClips({ cameraId, cameraName, timeZone, onPlay }: { camera
   }
 
   return (
-    <section className="space-y-2 rounded-lg border border-line bg-panel p-3" aria-label="Recent clips">
+    <section className="space-y-2 rounded-lg border border-line bg-panel p-3" aria-label={t('recentClips.sectionAria')}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-xs font-semibold uppercase tracking-wide text-muted">Recent clips</h2>
-        <Link to={`/media?camera=${encodeURIComponent(cameraId)}`} className="text-accent hover:underline">All media</Link>
+        <h2 className="mr-auto text-xs font-semibold uppercase tracking-wide text-muted">{t('recentClips.title')}</h2>
+        <Link to={`/media?camera=${encodeURIComponent(cameraId)}`} className="text-accent hover:underline">{t('recentClips.allMedia')}</Link>
         {clips.status === 'ready' && clips.data.length > 0 && (
           <label className="flex items-center gap-1 text-muted">
-            Show
+            {t('recentClips.show')}
             <MiniSelect value={kind} onChange={(e) => setKind(e.target.value as 'all' | ClipKind)}>
-              <option value="all">All</option>
-              <option value="manual">Manual</option>
-              <option value="motion">Motion</option>
-              <option value="scheduled">Scheduled</option>
+              <option value="all">{t('recentClips.kind.all')}</option>
+              <option value="manual">{t('recentClips.kind.manual')}</option>
+              <option value="motion">{t('recentClips.kind.motion')}</option>
+              <option value="scheduled">{t('recentClips.kind.scheduled')}</option>
             </MiniSelect>
           </label>
         )}

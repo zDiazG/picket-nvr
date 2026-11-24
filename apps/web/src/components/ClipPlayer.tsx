@@ -1,3 +1,4 @@
+import { useT } from '../i18n/index.ts';
 interface Props {
   /** The clip file, the main stream (full HD). */
   src: string;
@@ -17,6 +18,7 @@ interface Props {
  * full-HD clip with its sound is never replaced by the sub-stream archive of the same minute.
  */
 export function ClipPlayer({ src, start, at, mediaRef, onTime, onFailure, className }: Props) {
+  const tr = useT();
   return (
     <video
       ref={mediaRef}
@@ -26,7 +28,7 @@ export function ClipPlayer({ src, start, at, mediaRef, onTime, onFailure, classN
       autoPlay
       playsInline
       preload="auto"
-      aria-label="Clip"
+      aria-label={tr('clip.label')}
       onLoadedMetadata={(e) => {
         e.currentTarget.currentTime = Math.max(0, (at - start) / 1000);
       }}
