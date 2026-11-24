@@ -83,6 +83,27 @@ Inside one node, recorders, the live relay and manual capture read the loopback 
 which holds the camera session. `cameras test --direct` opens a camera session of its own
 and counts it against the camera's budget in `<state-dir>/camera-sessions.json`.
 
+## Sound in the continuous archive
+
+The continuous archive of a camera recorded with its sub profile takes the picture from the
+sub stream and the sound from the main stream, as a second input. Many cameras send no sound
+on the sub stream. At each start of a recording run, the node asks the main stream whether it
+has an audio track; a main stream that nobody reads takes about 8 seconds to open, so the
+check allows 20. A run without sound asks again every 300 seconds and restarts to add the
+sound once the main stream has it.
+
+To check a camera, run `ffprobe` on a recent segment under `continuous/<camera>/`: an audio
+stream should be listed. The recorder's command line (`pgrep -af ffmpeg` on the node) has two
+`-i` inputs when the run records sound. A run with one input records picture only.
+
+## The state directory
+
+The node keeps the restreamer's control socket at `<state-dir>/restreamer-api/api.sock`. A
+Unix socket path may hold at most 100 bytes here. With a longer path the node prints
+`restreamer control socket disabled` at start, live relay answers `503 live_disabled`, and every
+camera change restarts the restreamer. Use a state directory short enough for the path to fit.
+The default `/var/lib/picket/storage` does.
+
 ## Upgrade and rollback between storage releases
 
 Set `release_version` (and `release_source`) in the descriptor to the new release, then run
