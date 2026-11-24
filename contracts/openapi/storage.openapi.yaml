@@ -1112,6 +1112,77 @@ paths:
           $ref: "#/components/responses/PtzRefused"
         "503":
           $ref: "#/components/responses/PtzUnavailable"
+    post:
+      operationId: createPtzPreset
+      summary: Save the camera's current position as a preset (hub role only).
+      description: >
+        Only a client certificate with the role hub may call this route. The camera stores
+        its current position under the name given. Without preset_id the camera picks the
+        token; with it, the preset of that token is overwritten. A new preset is refused with
+        409 presets_full once the camera holds 256 presets. A camera that is moving is refused
+        with 409 ptz_busy until it stops. The name is 1 to 100 characters after trimming, with
+        no control characters; anything else is 400 and the camera is not contacted.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PtzPresetCreate"
+      responses:
+        "201":
+          description: Preset saved. The id is the token the camera uses for it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtzPreset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PtzRefused"
+        "503":
+          $ref: "#/components/responses/PtzUnavailable"
+  /v1/ptz/{camera}/presets/{preset}:
+    delete:
+      operationId: deletePtzPreset
+      summary: Remove one preset from the camera (hub role only).
+      description: >
+        Only a client certificate with the role hub may call this route. A preset the camera
+        does not report is 404 preset_not_found and nothing is sent to the camera.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+        - name: preset
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+      responses:
+        "200":
+          description: Preset removed. The body names it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: "^[A-Za-z0-9_-]{1,64}$"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PtzRefused"
+        "503":
+          $ref: "#/components/responses/PtzUnavailable"
 components:
   securitySchemes:
     nodeCertificate:
@@ -1173,8 +1244,9 @@ components:
       description: >
         The camera cannot do this or is busy: ptz_unsupported (the probe found no PTZ),
         zoom_unsupported (zoom is not 0 and the camera has no zoom), presets_unsupported
-        (the camera has no presets), ptz_busy (another command for the camera is
-        still running), ptz_control_expired (the node has no active lease for this
+        (the camera has no presets), presets_full (a new preset would exceed 256 presets),
+        ptz_busy (another command for the camera is still running, or a preset is being saved
+        while the camera moves), ptz_control_expired (the node has no active lease for this
         command), ptz_control_superseded (another lease took control) or
         stale_ptz_command (the sequence is not newer than the last accepted command).
       content:
@@ -2104,6 +2176,20 @@ components:
                 const: recall_preset
           then:
             required: [preset_id]
+    PtzPresetCreate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The name the preset is listed with. Surrounding spaces are removed.
+        preset_id:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          description: The token of an existing preset to overwrite. Omit to let the camera choose.
     PtzPreset:
       type: object
       required: [id, name]

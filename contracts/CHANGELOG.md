@@ -15,6 +15,11 @@ whole; each schema also carries its major version in its `$id`.
   `recall_preset` with a `preset_id`; `GET /v1/ptz/{camera}/capabilities` reports what the
   node's ONVIF probe found (`probed`, `ptz`, `zoom`, `presets`, `max_duration_ms`);
   `GET /v1/ptz/{camera}/presets` lists the camera's presets. Any other role gets 403.
+- Preset writes: hub `POST /cameras/{camera_id}/presets` (201) and
+  `DELETE /cameras/{camera_id}/presets/{preset_id}` (204) save the camera's current position
+  and remove a preset, for users with the ptz grant; the node routes behind them are
+  `POST /v1/ptz/{camera}/presets` and `DELETE /v1/ptz/{camera}/presets/{preset}` (hub role only).
+  A save that would exceed 256 presets is 409 `presets_full`; a save while the camera moves is 409 `ptz_busy`.
 - Storage error codes for PTZ: 409 `ptz_unsupported`, `zoom_unsupported`,
   `presets_unsupported` and `ptz_busy`; 404 `preset_not_found`; 503 `ptz_unavailable`.
   A move ends at its duration, on a stop, on a newer command and at shutdown.

@@ -2597,6 +2597,97 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/NodeUnreachable"
+    post:
+      operationId: createPtzPreset
+      tags: [cameras]
+      summary: Save the camera's current position as a preset.
+      description: >
+        The camera stores its current position under the name given. Without preset_id the
+        camera picks the token; with it, the preset of that token is overwritten. A new preset
+        is refused with 409 presets_full once the camera holds 256 presets, and a camera that
+        is moving is refused with 409 ptz_busy until it stops. The name is 1 to 100 characters
+        after trimming. A camera the caller cannot see is 404; a visible camera without the ptz
+        grant is 403 forbidden. Audited as ptz.preset_create. Saves share the move rate limit:
+        at most 10 per second and 100 per minute per user and camera, 429 beyond that.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      x-access:
+        auth: session
+        grants: [ptz]
+      x-node-call:
+        - vision POST /v1/ptz/{camera}/presets (planned)
+        - storage POST /v1/ptz/{camera}/presets
+      parameters:
+        - $ref: "#/components/parameters/CameraId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PtzPresetCreate"
+      responses:
+        "201":
+          description: Preset saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtzPreset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/NodeUnreachable"
+  /cameras/{camera_id}/presets/{preset_id}:
+    delete:
+      operationId: deletePtzPreset
+      tags: [cameras]
+      summary: Remove one preset from the camera.
+      description: >
+        Same access as saving a preset: a camera the caller cannot see is 404, a visible one
+        without the ptz grant is 403. A preset the camera does not report is 404
+        preset_not_found. Audited as ptz.preset_delete. Shares the move rate limit.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      x-access:
+        auth: session
+        grants: [ptz]
+      x-node-call:
+        - vision DELETE /v1/ptz/{camera}/presets/{preset} (planned)
+        - storage DELETE /v1/ptz/{camera}/presets/{preset}
+      parameters:
+        - $ref: "#/components/parameters/CameraId"
+        - name: preset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+      responses:
+        "204":
+          description: Preset removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/NodeUnreachable"
   /cameras/{camera_id}/coverage:
     get:
       operationId: getCoverage
@@ -6118,6 +6209,20 @@ components:
           pattern: "^https://[^\\s]+$"
           maxLength: 255
           description: Where the corresponding source of the running version is offered.
+    PtzPresetCreate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The name the preset is listed with. Surrounding spaces are removed.
+        preset_id:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          description: The token of an existing preset to overwrite. Omit to let the camera choose.
     PtzPreset:
       type: object
       required: [id, name]
