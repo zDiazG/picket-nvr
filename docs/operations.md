@@ -210,3 +210,40 @@ Unit tests for the loop, the argument parsing and the log format:
 A soak of the integration check shows that the storage and hub path keeps passing across
 repeated starts. It does not replace a long run on the real host with a real camera, and it does
 not replace the coverage and restore drills above.
+
+## Release bundles
+
+`python3 tools/release/build.py --out DIR [--ref REF] [--allow-dirty] [--with-web-build]`
+builds one archive per component listed in `manifest/release.toml`. `--ref` defaults to
+`origin/dev`. The tool reads the manifest at that ref and builds every component from it. The
+`ref` fields in the manifest are not used by this tool.
+
+DIR receives:
+
+- `<component>-<version>.tar.gz`: the tracked files of the component path at the ref. Ignored
+  and untracked files are not included.
+- `SHA256SUMS`: the SHA-256 of each archive.
+- `bundle.json`: the full commit SHA, each component's path, archive name, size and SHA-256,
+  and the build time in UTC.
+- `web-dist-<version>.tar.gz`: only with `--with-web-build`, which runs `npm ci` and
+  `npm run build` on a copy of `apps/web` at the ref. It needs network access and is slow.
+
+`<version>` is the first 12 hex digits of the commit. A top-level `version` key in the
+manifest, if set, comes first, as `<version>-<sha>`.
+
+The same ref gives byte-identical archives: entries are sorted, and the tar and gzip headers
+carry fixed owner, mode and time values. The build refuses:
+
+- a source tree with uncommitted changes, unless `--allow-dirty` is given. The archives hold
+  the committed content either way, and `bundle.json` records `source_tree_dirty`;
+- a ref that does not name a commit;
+- a component path that is not a directory at the ref.
+
+Check a bundle:
+
+- `cd DIR && sha256sum -c SHA256SUMS` reports every archive as OK.
+- The `commit` in `bundle.json` equals `git rev-parse REF^{commit}`, and `source_tree_dirty`
+  is `false`.
+- A second build of the same ref produces archives that `cmp` equal to the first.
+
+Tests: `python3 -m unittest discover -s tools/release/tests`.
