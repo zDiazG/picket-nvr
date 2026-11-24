@@ -4,13 +4,14 @@ storage node, which owns the session and writes the parts (contracts 0.9.0, unre
 Routes, for a user who holds the live grant on the camera (a camera the user cannot see is 404; one
 they see without the grant is 403 capture_grant_required):
 
-  POST   /cameras/{camera_id}/capture   start a session of duration_seconds, or return the active one
+  POST   /cameras/{camera_id}/capture   start a session of duration_seconds (the instance default when
+                                        omitted), or return the active one
   GET    /cameras/{camera_id}/capture   the active session, or 404 capture_not_active
   DELETE /cameras/{camera_id}/capture   stop the active session
   GET    /cameras/{camera_id}/clips     clips and manual parts of the camera, by category and time
 
-The Hub computes the deadline from the length it accepted (5 to 28800 seconds) and sends it with a
-default part length of 15 minutes. The storage node keeps the deadline as the limit. Node refusals
+The Hub computes the deadline from the length it accepted (5 to 28800 seconds) and sends it with the
+part length of the instance capture defaults (15 minutes unless an admin changed it). The storage node keeps the deadline as the limit. Node refusals
 pass through with their codes: 404 capture_not_active, 503 capture_source_unavailable (no session
 started). A node that does not answer is 503 node_unreachable.
 
@@ -35,14 +36,13 @@ from .storage_client import StorageStatus, StorageUnavailable
 UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 CODE = re.compile(r"^[a-z][a-z0-9_]*$")
 MIN_SECONDS, MAX_SECONDS = 5, 28800
-DEFAULT_PART_SECONDS = 900
 CATEGORIES = ("motion", "object", "manual", "segment")
 
 
 class CaptureRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: Annotated[str, StringConstraints(pattern=UUID)]
-    duration_seconds: StrictInt
+    duration_seconds: StrictInt | None = None   # omitted: the instance default
 
 
 def _format(moment: datetime) -> str:
@@ -107,7 +107,9 @@ def capture_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key)
     @api.post("/cameras/{camera_id}/capture")
     async def start_capture(camera_id: str, body: CaptureRequest, request: Request, session: SessionDep):
         await authorize(camera_id, session)
-        if not MIN_SECONDS <= body.duration_seconds <= MAX_SECONDS:
+        defaults = await run_in_threadpool(hub().preferences.capture_defaults)
+        duration = body.duration_seconds if body.duration_seconds is not None else defaults["default_duration_seconds"]
+        if not MIN_SECONDS <= duration <= MAX_SECONDS:
             raise ApiError(400, "capture_duration_out_of_range", "duration_seconds must be from 5 to 28800")
         try:
             active = await hub().storage.get_json(f"/v1/capture/{camera_id}")
@@ -119,9 +121,9 @@ def capture_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key)
             raise node_failure(exc, ApiError) from None
         if active is not None:
             return JSONResponse(active, status_code=200)   # the session already active; nothing changed
-        deadline = datetime.now(timezone.utc) + timedelta(seconds=body.duration_seconds)
+        deadline = datetime.now(timezone.utc) + timedelta(seconds=duration)
         payload = {"request_id": body.request_id, "deadline": _format(deadline),
-                   "part_seconds": DEFAULT_PART_SECONDS, "requested_profile": "main"}
+                   "part_seconds": defaults["default_part_seconds"], "requested_profile": "main"}
         try:
             status, created = await hub().storage.write_json_status(
                 "POST", f"/v1/capture/{camera_id}", payload, ok=(200, 201))

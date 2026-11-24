@@ -84,7 +84,8 @@ def test_the_built_in_themes_pass_their_own_rule():
 
 def test_the_default_appearance_is_graphite_unlocked_without_palettes(admin, viewer):
     expected = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False, "palettes": [],
-                "motion": preferences.DEFAULT_MOTION}
+                "motion": preferences.DEFAULT_MOTION, "time_zone": "UTC",
+                "capture": {"default_part_seconds": 900, "default_duration_seconds": 1800}}
     assert admin.get(f"{API}/settings/appearance").json() == expected
     assert viewer.get(f"{API}/settings/appearance").json() == expected          # any signed-in user reads it
     assert Browser(TestClient(admin.app, base_url=ORIGIN)).get(f"{API}/settings/appearance").status_code == 401
@@ -271,6 +272,7 @@ def test_a_document_stored_without_motion_reads_as_every_switch_on(admin):
                      "2026-11-24T00:00:00Z"))
     body = admin.get(f"{API}/settings/appearance").json()
     assert body["default_theme"] == "light" and body["motion"] == motion()
+    assert body["time_zone"] == "UTC" and body["capture"] == preferences.DEFAULT_CAPTURE
     mine = admin.get(f"{API}/me/settings").json()
     assert mine["scale"] == 95 and mine["motion"] is None
 
@@ -323,3 +325,66 @@ def test_a_user_stores_motion_overrides_as_given(admin, viewer):
 def test_malformed_motion_overrides_are_a_400(admin, bad):
     response = put_me(admin, motion=bad)
     assert response.status_code == 400 and response.json()["code"] == "invalid_request", bad
+
+
+# -- instance time zone and capture defaults -------------------------------------------------
+def test_an_admin_stores_the_time_zone_and_capture_defaults_and_an_omitted_value_keeps_them(admin, viewer):
+    capture = {"default_part_seconds": 600, "default_duration_seconds": 3600}
+    response = put(admin, appearance(time_zone="America/Sao_Paulo", capture=capture))
+    assert response.status_code == 200, response.text
+    assert response.json()["time_zone"] == "America/Sao_Paulo" and response.json()["capture"] == capture
+    seen = viewer.get(f"{API}/settings/appearance").json()                    # every signed-in user reads them
+    assert seen["time_zone"] == "America/Sao_Paulo" and seen["capture"] == capture
+    kept = put(admin, appearance(default_scale=110))                            # neither in the body
+    assert kept.status_code == 200 and kept.json()["time_zone"] == "America/Sao_Paulo"
+    assert kept.json()["capture"] == capture
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw:
+        value = json.loads(raw.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()[0])
+    assert value["time_zone"] == "America/Sao_Paulo" and value["capture"] == capture
+
+
+@pytest.mark.parametrize("zone", ["Mars/Olympus_Mons", "America/Nowhere", "Utc/Not"])
+def test_a_time_zone_the_database_does_not_know_is_a_422_and_nothing_changes(admin, zone):
+    response = put(admin, appearance(time_zone=zone))
+    assert response.status_code == 422
+    body = response.json()
+    assert body["code"] == "invalid_settings" and body["violations"][0]["path"] == "time_zone"
+    assert admin.get(f"{API}/settings/appearance").json()["time_zone"] == "UTC"
+
+
+@pytest.mark.parametrize("zone", [None, "", "../etc/passwd", "/usr/share/zoneinfo/UTC", "Europe/Paris ", 3, "a" * 65])
+def test_a_time_zone_that_is_not_a_zone_name_is_a_400(admin, zone):
+    response = put(admin, appearance(time_zone=zone))
+    assert response.status_code == 400 and response.json()["code"] == "invalid_request", zone
+    assert admin.get(f"{API}/settings/appearance").json()["time_zone"] == "UTC"
+
+
+@pytest.mark.parametrize("capture", [
+    {"default_part_seconds": 299, "default_duration_seconds": 1800},
+    {"default_part_seconds": 3601, "default_duration_seconds": 1800},
+    {"default_part_seconds": 900, "default_duration_seconds": 4},
+    {"default_part_seconds": 900, "default_duration_seconds": 28801},
+    {"default_part_seconds": "900", "default_duration_seconds": 1800},
+    {"default_part_seconds": 900},
+    {"default_part_seconds": 900, "default_duration_seconds": 1800, "default_profile": "main"},
+    None,
+])
+def test_capture_defaults_out_of_range_or_malformed_are_a_400(admin, capture):
+    response = put(admin, appearance(capture=capture))
+    assert response.status_code == 400 and response.json()["code"] == "invalid_request", capture
+    assert admin.get(f"{API}/settings/appearance").json()["capture"] == preferences.DEFAULT_CAPTURE
+
+
+def test_the_capture_bounds_themselves_are_accepted(admin):
+    for capture in ({"default_part_seconds": 300, "default_duration_seconds": 5},
+                    {"default_part_seconds": 3600, "default_duration_seconds": 28800}):
+        response = put(admin, appearance(capture=capture))
+        assert response.status_code == 200 and response.json()["capture"] == capture
+
+
+def test_a_viewer_may_not_change_the_time_zone_or_capture_defaults(admin, viewer):
+    response = put(viewer, appearance(time_zone="Europe/Berlin",
+                                      capture={"default_part_seconds": 600, "default_duration_seconds": 60}))
+    assert response.status_code == 403 and response.json()["code"] == "forbidden"
+    body = admin.get(f"{API}/settings/appearance").json()
+    assert body["time_zone"] == "UTC" and body["capture"] == preferences.DEFAULT_CAPTURE

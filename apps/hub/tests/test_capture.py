@@ -105,6 +105,27 @@ class TestStart:
         deadline = datetime.fromisoformat(sent["deadline"].replace("Z", "+00:00"))
         assert 595 <= (deadline - before).total_seconds() <= 605
 
+    def test_a_request_without_a_length_uses_the_instance_defaults(self, capture, storage):
+        stored = capture.request("PUT", f"{API}/settings/appearance", json={
+            "default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False, "palettes": [],
+            "capture": {"default_part_seconds": 600, "default_duration_seconds": 120}})
+        assert stored.status_code == 200, stored.text
+        before = datetime.now(timezone.utc)
+        response = capture.post(f"{API}/cameras/cam01/capture", json={"request_id": REQUEST})
+        assert response.status_code == 201, response.text
+        sent = capture_writes(storage)[-1]["body"]
+        assert sent["part_seconds"] == 600
+        deadline = datetime.fromisoformat(sent["deadline"].replace("Z", "+00:00"))
+        assert 115 <= (deadline - before).total_seconds() <= 125
+
+    def test_an_explicit_length_wins_over_the_instance_default(self, capture, storage):
+        response = capture.post(f"{API}/cameras/cam01/capture", json={"request_id": REQUEST, "duration_seconds": 60})
+        assert response.status_code == 201
+        sent = capture_writes(storage)[-1]["body"]
+        before = datetime.now(timezone.utc)
+        deadline = datetime.fromisoformat(sent["deadline"].replace("Z", "+00:00"))
+        assert (deadline - before).total_seconds() <= 61 and sent["part_seconds"] == 900
+
     def test_an_active_session_is_returned_with_200_and_nothing_is_sent(self, capture, storage):
         storage.get_answers["/v1/capture/cam01"] = (200, SESSION)
         response = capture.post(f"{API}/cameras/cam01/capture",

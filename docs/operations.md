@@ -79,6 +79,10 @@ Before the first apply, the hub also needs these, as described in
 The first admin is created in the browser with the one-time token the hub writes to
 `<data_dir>/setup-token`, or on the host with `python -m picket_hub.admin --config hub.toml create-user NAME --role admin`.
 
+The web shows times in the instance time zone, UTC until an admin picks another one under
+Settings, General, Instance time. The hub checks the name against the host's time zone database,
+so the host needs the system `tzdata` package.
+
 ## The media root
 
 The storage node writes under one directory, `media.root` in its configuration and
