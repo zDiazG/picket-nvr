@@ -167,3 +167,46 @@ the drill passes: the archive verifies, the restore finishes with media intact, 
 rebuilt index has the same row count and segment IDs as the media sidecars inside the
 archive. Exit code 1 prints the reason. The archive must hold at least one segment
 (`--clip` or `--segment-id` at backup time), because the manifest records no index snapshot.
+
+## Soak and drills
+
+`tools/drills/soak.py` runs the storage and hub integration check (`tests/integration/ci/check`)
+again and again, and writes a log of every cycle. The check starts a storage node and a hub
+with one synthetic camera, in temporary directories that the check removes. Nothing in it
+contacts a camera or a host.
+
+```sh
+python3 tools/drills/soak.py --minutes 60 --log-dir DIR   # default limit: 60 minutes
+python3 tools/drills/soak.py --cycles 20 --log-dir DIR    # exactly 20 cycles, unless one fails
+python3 tools/drills/soak.py --cycles 3 --log-dir DIR --dry-run   # print the plan, run nothing
+```
+
+- `--minutes` and `--cycles` are exclusive. A cycle that starts before the limit runs to its end.
+- `--log FILE` names the log file instead of `--log-dir`. The file must not exist yet.
+- `--tree PATH` picks the copy of the release to test. The default is the checkout that holds
+  the script.
+- `--cycle-timeout SECONDS` (default 1800) kills a cycle that runs too long. A killed cycle fails.
+
+**A soak runs on a copy of the release, never on the live node.** Export or check out the release
+into its own directory and run the soak there. The tool refuses a tree under `/opt/picket`,
+`/var/lib/picket` or `/etc/picket`, and it refuses a log file inside the tree.
+
+**Pass rule.** A cycle passes when the check exits 0 within the cycle timeout. The soak stops at
+the first failing cycle. Exit codes: 0 when every cycle passed, 1 when a cycle failed, 2 for a
+usage error, 130 when the run was interrupted.
+
+**Logs.** Each run creates one file, `soak-<UTC time>.jsonl`, in `--log-dir`. The file holds one
+JSON object per line:
+
+- `start`: the time, the limit, the tree and the command;
+- `cycle`: the cycle number, start and finish times, `duration_s`, `result` (`pass` or `fail`),
+  and `exit_code`. A failed cycle also has `output_tail`, the last 4000 characters of its output.
+  A passing cycle keeps no output;
+- `end`: `status` (`pass`, `fail` or `interrupted`), the cycle counts and the total duration.
+
+Unit tests for the loop, the argument parsing and the log format:
+`python3 -W error -m unittest discover -s tools/drills/tests -p "test_soak*"`.
+
+A soak of the integration check shows that the storage and hub path keeps passing across
+repeated starts. It does not replace a long run on the real host with a real camera, and it does
+not replace the coverage and restore drills above.
