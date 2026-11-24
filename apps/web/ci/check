@@ -7,3 +7,5 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+# The brand icons in public/brand are generated; fail if they drift from the generator.
+python3 -m unittest discover -s ../../tools/tests -p test_brand.py
