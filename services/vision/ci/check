@@ -1,0 +1,8 @@
+#!/bin/sh
+# Component check: the vision node and its test suite. The suite needs ffmpeg and openssl.
+set -eu
+cd "$(dirname "$0")/.."
+for tool in ffmpeg ffprobe openssl; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required by this check" >&2; exit 1; }
+done
+python3 -W error::ResourceWarning -m unittest discover -s tests -v
