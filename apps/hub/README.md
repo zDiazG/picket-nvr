@@ -165,6 +165,12 @@ file that cannot be read or parsed refuses the node and logs the reason.
   all true by default and for documents stored before the field existed. `/me/settings` carries the
   user's `motion` overrides, each nullable (null follows the instance), stored as given. A write that
   omits `motion` keeps the stored value. The hub only stores the switches; the browser applies them.
+- **Instance time and capture defaults.** The appearance also carries `time_zone`, the IANA zone the web
+  shows times in (default `UTC`), and `capture` with `default_duration_seconds` (5 to 28800, default 1800)
+  and `default_part_seconds` (300 to 3600, default 900). The hub looks the zone up in the system time zone
+  database (`zoneinfo`) on each write and refuses an unknown one with `422` `invalid_settings`. A malformed
+  name or an out-of-range default is `400`. A write that omits either keeps the stored value, and a
+  document stored before they existed reads as the defaults.
 - **Live.** `POST /cameras/{id}/live` creates a session (`201`; `200` when the session ID already
   exists) and answers with `connect_path` and `playlist_path`, both under `/api/v1/live-sessions/{id}`.
   A session is renewed while its viewer plays. It ends 30 s after the last renewal
@@ -252,8 +258,9 @@ file that cannot be read or parsed refuses the node and logs the reason.
   move rate limit.
 - **Manual capture** (contract 0.9.0, not yet released). `POST`, `GET` and `DELETE /cameras/{id}/capture`
   start, read and stop the camera's manual recording for a user with the live grant. The hub sets the
-  deadline from `duration_seconds` (5 to 28800) and relays the session to the storage node, which owns it
-  and writes the parts (15 minutes each, main profile). A start while a session is active returns that
+  deadline from `duration_seconds` (5 to 28800; the instance `default_duration_seconds` when the request
+  omits it) and relays the session to the storage node, which owns it and writes the parts (the instance
+  `default_part_seconds` each, 15 minutes unless an admin changed it, main profile). A start while a session is active returns that
   session with `200`. A start the node accepts returns `201`. The hub does not pass the node's status
   through, so a repeated `request_id` that the node answers with `200` still gets `201`.
   `GET /cameras/{id}/clips` lists the camera's clips and manual parts from the node. Each clip carries

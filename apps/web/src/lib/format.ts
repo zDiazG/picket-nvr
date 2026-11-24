@@ -1,8 +1,10 @@
-/** Local date and time of a UTC timestamp from the hub; a dash when there is none. */
-export function formatDateTime(utc: string | null | undefined): string {
+import { displayTimeZone } from './time.ts';
+
+/** Date and time of a UTC timestamp from the hub in the display zone; a dash when there is none. */
+export function formatDateTime(utc: string | null | undefined, timeZone: string = displayTimeZone()): string {
   if (!utc) return '-';
   const t = Date.parse(utc);
-  return Number.isNaN(t) ? utc : new Date(t).toLocaleString();
+  return Number.isNaN(t) ? utc : new Date(t).toLocaleString(undefined, { timeZone });
 }
 
 export function formatBytes(n: number): string {

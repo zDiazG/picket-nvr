@@ -2,6 +2,7 @@
  * Manual capture (ADR-0033): the length menu, the custom length check, the time left and the
  * message for each code the hub can answer. The hub and the storage node enforce the bounds too.
  */
+import { useSyncExternalStore } from 'react';
 import type { CaptureSession } from '../api/types.ts';
 import { HubError } from '../api/client.ts';
 import { t, type MessageKey } from '../i18n/index.ts';
@@ -59,6 +60,68 @@ export function customSeconds(value: string, unit: CustomUnit): number | null {
 export function lengthFor(choice: LengthChoice, custom: string, unit: CustomUnit): number | null {
   if (choice === 'custom') return customSeconds(custom, unit);
   return LENGTH_CHOICES.find((c) => c.id === choice)?.seconds ?? null;
+}
+
+/** Bounds of the instance part length; the storage node takes parts of 5 to 60 minutes. */
+export const MIN_PART_SECONDS = 300;
+export const MAX_PART_SECONDS = 3600;
+export const DEFAULT_PART_SECONDS = 900;
+
+/** A part length typed in whole minutes (5 to 60) as seconds, or null. */
+export function partSeconds(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null;
+  const seconds = Number(text.trim()) * 60;
+  return seconds >= MIN_PART_SECONDS && seconds <= MAX_PART_SECONDS ? seconds : null;
+}
+
+export interface LengthStart {
+  choice: LengthChoice;
+  custom: string;
+  unit: CustomUnit;
+}
+
+/**
+ * Where the length menu starts for a default length: the menu entry with that length, or a
+ * custom entry in minutes (whole minutes) or seconds. A length out of range starts on the
+ * project default.
+ */
+export function startFor(seconds: number): LengthStart {
+  if (!Number.isInteger(seconds) || seconds < MIN_SECONDS || seconds > MAX_SECONDS) {
+    return { choice: DEFAULT_CHOICE, custom: '30', unit: 'minutes' };
+  }
+  const entry = LENGTH_CHOICES.find((c) => c.seconds === seconds);
+  if (entry) return { choice: entry.id, custom: '30', unit: 'minutes' };
+  return seconds % 60 === 0
+    ? { choice: 'custom', custom: String(seconds / 60), unit: 'minutes' }
+    : { choice: 'custom', custom: String(seconds), unit: 'seconds' };
+}
+
+// The instance default length the hub serves (Appearance.capture). The project default applies
+// until it is loaded.
+let instanceDefault = DEFAULT_SECONDS;
+const defaultListeners = new Set<() => void>();
+
+export function setCaptureDefault(seconds: number | null | undefined): void {
+  const next = typeof seconds === 'number' && Number.isInteger(seconds) && seconds >= MIN_SECONDS && seconds <= MAX_SECONDS
+    ? seconds
+    : DEFAULT_SECONDS;
+  if (next === instanceDefault) return;
+  instanceDefault = next;
+  for (const l of defaultListeners) l();
+}
+
+export function captureDefault(): number {
+  return instanceDefault;
+}
+
+function subscribeDefault(l: () => void): () => void {
+  defaultListeners.add(l);
+  return () => defaultListeners.delete(l);
+}
+
+/** The default length in seconds, for a component that renders again when it changes. */
+export function useCaptureDefault(): number {
+  return useSyncExternalStore(subscribeDefault, captureDefault, captureDefault);
 }
 
 function pad(n: number): string {

@@ -7,11 +7,16 @@ the report with the document. A user's preferences are one row in `user_settings
 `motion` holds animation switches. The hub only stores them; the browser resolves and runs the
 animations. A document stored before the switches existed reads as every switch on (instance) or
 null (user, follow the instance).
+
+`time_zone` is the IANA zone the browser shows times in, checked against the system time zone
+database on write. `capture` holds the length and part length a manual capture uses when the request
+names none. A document stored before these existed reads as UTC and the defaults below.
 """
 
 import json
 import time
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints
@@ -40,14 +45,23 @@ BACKGROUNDS = ("bg", "surface", "raised")
 
 DEFAULT_MOTION = {"enabled": True, "categories": {"brand": True, "recording": True, "interface": True},
                   "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True}
+# Capture bounds. The length matches what a request may ask; the storage node takes parts of 5 to 60 minutes.
+MIN_DURATION_SECONDS, MAX_DURATION_SECONDS = 5, 28800
+MIN_PART_SECONDS, MAX_PART_SECONDS = 300, 3600
+DEFAULT_TIME_ZONE = "UTC"
+DEFAULT_CAPTURE = {"default_part_seconds": 900, "default_duration_seconds": 1800}
 DEFAULT_APPEARANCE = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False,
-                      "palettes": [], "motion": DEFAULT_MOTION}
+                      "palettes": [], "motion": DEFAULT_MOTION, "time_zone": DEFAULT_TIME_ZONE,
+                      "capture": DEFAULT_CAPTURE}
 DEFAULT_USER = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None}
 
 Identifier = Annotated[str, StringConstraints(pattern=IDENTIFIER)]
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$")]
 ThemeRef = Annotated[str, StringConstraints(pattern=r"^(graphite|amoled|light|palette:[a-z0-9][a-z0-9-]{0,31})$")]
 Scale = Annotated[StrictInt, Field(ge=85, le=130, multiple_of=5)]
+# The shape of an IANA name ("UTC", "America/Sao_Paulo", "Etc/GMT+3"); whether it exists is checked on write.
+TimeZoneName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$",
+                                                max_length=64)]
 
 
 class Strict(BaseModel):
@@ -116,6 +130,11 @@ class MotionOverrideIn(Strict):
     brand: BrandMotionOverride
 
 
+class CaptureDefaultsIn(Strict):
+    default_part_seconds: Annotated[StrictInt, Field(ge=MIN_PART_SECONDS, le=MAX_PART_SECONDS)]
+    default_duration_seconds: Annotated[StrictInt, Field(ge=MIN_DURATION_SECONDS, le=MAX_DURATION_SECONDS)]
+
+
 class AppearanceIn(Strict):
     default_theme: ThemeRef
     default_scale: Scale
@@ -124,6 +143,9 @@ class AppearanceIn(Strict):
     palettes: Annotated[list[PaletteIn], Field(max_length=8)]
     # Omitted keeps the stored switches. An explicit null is not a Motion and is refused.
     motion: MotionIn = None  # type: ignore[assignment]
+    # Omitted keeps the stored value, as for motion.
+    time_zone: TimeZoneName = None  # type: ignore[assignment]
+    capture: CaptureDefaultsIn = None  # type: ignore[assignment]
 
 
 class Layout(Strict):
@@ -137,6 +159,15 @@ class SettingsIn(Strict):
     camera_layout: Layout
     # Omitted keeps the stored overrides; null clears them (follow the instance).
     motion: MotionOverrideIn | None = None
+
+
+def known_time_zone(name: str) -> bool:
+    """True when the system time zone database has the zone."""
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return False
+    return True
 
 
 def luminance(color: str) -> float:
@@ -173,7 +204,12 @@ class Preferences:
             row = conn.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()
         document = json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_APPEARANCE))
         document.setdefault("motion", json.loads(json.dumps(DEFAULT_MOTION)))
+        document.setdefault("time_zone", DEFAULT_TIME_ZONE)
+        document.setdefault("capture", dict(DEFAULT_CAPTURE))
         return document
+
+    def capture_defaults(self) -> dict:
+        return self.appearance()["capture"]
 
     def check_appearance(self, document: dict) -> tuple[dict, list[dict], str | None]:
         """The document to store, the violations that refuse it and the code for them."""
@@ -182,6 +218,8 @@ class Preferences:
         for index, palette_id in enumerate(ids):
             if ids.count(palette_id) > 1 and ids.index(palette_id) != index:
                 violations.append({"path": f"palettes[{index}].id", "message": f"the palette ID {palette_id} is used twice"})
+        if not known_time_zone(document["time_zone"]):
+            violations.append({"path": "time_zone", "message": f"{document['time_zone']} is not a known time zone"})
         if violations:
             return document, violations, "invalid_settings"
         theme = document["default_theme"]
@@ -254,8 +292,10 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
     def put_appearance(body: AppearanceIn, request: Request, admin: Admin):
         hub = hub_ref()
         document = body.model_dump()
-        if "motion" not in body.model_fields_set:
-            document["motion"] = hub.preferences.appearance()["motion"]
+        current = hub.preferences.appearance()
+        for key in ("motion", "time_zone", "capture"):
+            if key not in body.model_fields_set:
+                document[key] = current[key]
         stored, violations, code = hub.preferences.check_appearance(document)
         if violations:
             hub.accounts.audit("settings.appearance", "denied", actor=admin.user, address=client_key(request),

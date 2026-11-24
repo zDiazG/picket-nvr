@@ -9,6 +9,11 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub `Appearance` carries `time_zone` (an IANA name, default UTC, refused with 422
+  `invalid_settings` when the hub's time zone database does not know it) and `capture` with
+  `default_part_seconds` (300 to 3600, default 900) and `default_duration_seconds` (5 to 28800,
+  default 1800). An omitted value in a write keeps the stored one. `CaptureRequest.duration_seconds`
+  is optional; without it the Hub uses the instance default, and it always sends the instance part length.
 - Storage OpenAPI 0.9.0 adds PTZ through the storage node, signed emergency identity
   snapshots from the Hub, and an optional source profile for uploaded clips.
 - Storage OpenAPI 0.9.0, hub role only: `POST /v1/ptz/{camera}` also takes

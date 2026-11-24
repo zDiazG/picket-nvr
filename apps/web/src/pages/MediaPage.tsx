@@ -7,7 +7,7 @@ import { MiniSelect } from '../components/MiniSelect.tsx';
 import { PageTitle, ResourceView } from '../components/ResourceView.tsx';
 import { loadNodeClips, type ClipItem, type ClipKind } from '../lib/clips.ts';
 import { useResource } from '../lib/resource.ts';
-import { addDays, browserTimeZone, nowMs, ymdOf } from '../lib/time.ts';
+import { addDays, nowMs, useTimeZone, ymdOf } from '../lib/time.ts';
 
 const PERIODS = [
   { id: '24h', label: 'Last 24 hours', days: 1 },
@@ -56,8 +56,8 @@ function Browser({ cameras }: { cameras: Camera[] }) {
   const [period, setPeriod] = useState<PeriodId>('7d');
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
-  const timeZone = useMemo(() => browserTimeZone(), []);
-  const [today] = useState(() => ymdOf(nowMs(), timeZone));
+  const timeZone = useTimeZone();
+  const today = useMemo(() => ymdOf(nowMs(), timeZone), [timeZone]);
 
   const selected = useMemo(() => cameras.filter((c) => !chosen || chosen.has(c.id)), [cameras, chosen]);
   const key = selected.map((c) => c.id).join(',');
