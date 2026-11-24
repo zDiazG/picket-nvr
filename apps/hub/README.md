@@ -228,13 +228,14 @@ file that cannot be read or parsed refuses the node and logs the reason.
   `keep_footage=false` is `422 footage_removal_unsupported`. A camera in the hub's own `[[cameras]]`
   is `409 camera_configured`; the node's `defined_by_main_file` and `defined_by_operator` pass through
   as 409. The contract's "removing" state is not built: a failed removal is repeated by the admin.
-- **PTZ**. `POST /cameras/{id}/ptz` (`move`, `stop`, `recall_preset`) and
-  `GET /cameras/{id}/presets` need the `ptz` grant (admins hold it): a camera the caller cannot see is
+- **PTZ**. `POST /cameras/{id}/ptz` (`move`, `stop`, `recall_preset`), `GET /cameras/{id}/presets`,
+  `POST /cameras/{id}/presets` (save the current position) and `DELETE /cameras/{id}/presets/{preset_id}`
+  need the `ptz` grant (admins hold it): a camera the caller cannot see is
   `404`, a visible one without the grant `403`. The hub holds no camera login and never contacts a
   camera; it forwards the command to the storage node over mutual TLS, which probes the camera over
   ONVIF and bounds every move. A vision node would come first, but the hub knows none yet. The node's
   refusals keep their code: `409` `ptz_unsupported`, `zoom_unsupported`, `presets_unsupported`,
-  `ptz_busy`; `404` `preset_not_found`; `503` `ptz_unavailable` (the node cannot reach the camera) or
+  `ptz_busy`, `presets_full` (a save would exceed 256 presets); `404` `preset_not_found`; `503` `ptz_unavailable` (the node cannot reach the camera) or
   `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
   camera list, cached for 10 seconds. After a failed refresh the last list is kept for 60 seconds, then
   the capabilities read false. Commands are limited to 10
@@ -246,7 +247,9 @@ file that cannot be read or parsed refuses the node and logs the reason.
   20 seconds is `503` `node_unreachable`, so it cannot keep the camera's command queue waiting.
   Commands carry a lease and increasing sequence; the hub and node reject commands from replaced leases
   and delayed lower sequences. `ptz.move` is audited once per movement start: a move that arrives before
-  the previous one would have ended continues it and writes no row; `ptz.stop` and `ptz.preset` are audited each time.
+  the previous one would have ended continues it and writes no row; `ptz.stop` and `ptz.preset` are audited each time,
+  and a save or removal of a preset as `ptz.preset_create` or `ptz.preset_delete`. Saves and removals share the
+  move rate limit.
 - **Manual capture** (contract 0.9.0, not yet released). `POST`, `GET` and `DELETE /cameras/{id}/capture`
   start, read and stop the camera's manual recording for a user with the live grant. The hub sets the
   deadline from `duration_seconds` (5 to 28800) and relays the session to the storage node, which owns it

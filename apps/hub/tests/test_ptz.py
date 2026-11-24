@@ -305,6 +305,94 @@ class TestPresets:
         assert len(audit(ptz, "ptz.preset")) == 2
 
 
+class TestPresetWrites:
+    CREATE = ("POST", "/v1/ptz/cam01/presets")
+    PRESETS = f"{API}/cameras/cam01/presets"
+
+    def node_writes(self, storage, method: str, path: str) -> list[dict]:
+        return [w for w in storage.writes if w["method"] == method and w["path"] == path]
+
+    def test_a_saved_preset_reaches_the_node_and_is_audited(self, ptz, storage):
+        storage.answers[self.CREATE] = (201, {"id": "4", "name": "Gate"})
+        response = ptz.post(self.PRESETS, json={"name": "  Gate  "})
+        assert response.status_code == 201 and response.json() == {"id": "4", "name": "Gate"}
+        assert self.node_writes(storage, *self.CREATE)[-1]["body"] == {"name": "Gate"}
+        rows = audit(ptz, "ptz.preset_create")
+        assert [r["outcome"] for r in rows] == ["success"]
+        assert rows[0]["target"] == {"type": "camera", "id": "cam01"}
+
+    def test_a_token_in_the_request_is_passed_on(self, ptz, storage):
+        storage.answers[self.CREATE] = (201, {"id": "2", "name": "Door"})
+        assert ptz.post(self.PRESETS, json={"name": "Door", "preset_id": "2"}).status_code == 201
+        assert self.node_writes(storage, *self.CREATE)[-1]["body"] == {"name": "Door", "preset_id": "2"}
+
+    @pytest.mark.parametrize("body", [
+        {"name": ""}, {"name": "   "}, {"name": "x" * 101}, {}, {"name": 5},
+        {"name": "ok", "preset_id": "bad.id"}, {"name": "ok", "extra": True},
+    ])
+    def test_a_malformed_save_is_400_and_never_forwarded(self, ptz, storage, body):
+        response = ptz.post(self.PRESETS, json=body)
+        assert response.status_code == 400 and response.json()["code"] == "invalid_request"
+        assert self.node_writes(storage, *self.CREATE) == []
+
+    def test_the_node_refusal_keeps_its_code_and_is_audited_as_a_failure(self, ptz, storage):
+        storage.answers[self.CREATE] = (409, {"code": "presets_full", "message": "the camera is full",
+                                              "request_id": "x"})
+        response = ptz.post(self.PRESETS, json={"name": "Gate"})
+        assert response.status_code == 409 and response.json()["code"] == "presets_full"
+        assert [r["outcome"] for r in audit(ptz, "ptz.preset_create")] == ["failure"]
+
+    def test_a_removed_preset_reaches_the_node_and_is_audited(self, ptz, storage):
+        storage.answers[("DELETE", "/v1/ptz/cam01/presets/2")] = (200, {"id": "2"})
+        response = ptz.delete(f"{self.PRESETS}/2")
+        assert response.status_code == 204
+        assert len(self.node_writes(storage, "DELETE", "/v1/ptz/cam01/presets/2")) == 1
+        assert [r["outcome"] for r in audit(ptz, "ptz.preset_delete")] == ["success"]
+
+    def test_a_removal_of_an_unknown_preset_keeps_the_node_code(self, ptz, storage):
+        storage.answers[("DELETE", "/v1/ptz/cam01/presets/9")] = (404, {"code": "preset_not_found",
+                                                                       "message": "no", "request_id": "x"})
+        response = ptz.delete(f"{self.PRESETS}/9")
+        assert response.status_code == 404 and response.json()["code"] == "preset_not_found"
+        assert [r["outcome"] for r in audit(ptz, "ptz.preset_delete")] == ["failure"]
+
+    def test_a_malformed_preset_id_is_404_and_nothing_is_sent(self, ptz, storage):
+        response = ptz.delete(f"{self.PRESETS}/bad.id")
+        assert response.status_code == 404 and response.json()["code"] == "preset_not_found"
+        assert self.node_writes(storage, "DELETE", "/v1/ptz/cam01/presets/bad.id") == []
+
+    def test_access_is_the_same_as_for_recall(self, ptz, storage):
+        stranger = user(ptz, "stranger2", ())
+        watcher = user(ptz, "watcher2", ("view_live", "view_archive"))
+        assert stranger.post(self.PRESETS, json={"name": "Gate"}).status_code == 404
+        assert stranger.delete(f"{self.PRESETS}/2").status_code == 404
+        assert watcher.post(self.PRESETS, json={"name": "Gate"}).status_code == 403
+        assert watcher.delete(f"{self.PRESETS}/2").status_code == 403
+        assert not any(r["path"].startswith("/v1/ptz/cam01/presets") for r in storage.requests)
+
+    def test_a_user_with_the_grant_may_save_and_remove(self, ptz, storage):
+        operator = user(ptz, "operator5", ("ptz",))
+        storage.answers[self.CREATE] = (201, {"id": "5", "name": "Pier"})
+        storage.answers[("DELETE", "/v1/ptz/cam01/presets/5")] = (200, {"id": "5"})
+        assert operator.post(self.PRESETS, json={"name": "Pier"}).status_code == 201
+        assert operator.delete(f"{self.PRESETS}/5").status_code == 204
+        assert [r["actor"]["user_name"] for r in audit(ptz, "ptz.preset_create")] == ["operator5"]
+
+    def test_a_node_that_is_down_is_503_and_audited(self, ptz, storage):
+        storage.stop()
+        response = ptz.post(self.PRESETS, json={"name": "Gate"})
+        assert response.status_code == 503 and response.json()["code"] == "node_unreachable"
+        assert "127.0.0.1" not in response.text
+        assert [r["outcome"] for r in audit(ptz, "ptz.preset_create")] == ["failure"]
+
+    def test_saves_are_rate_limited_like_recall(self, ptz, storage):
+        operator = user(ptz, "operator6", ("ptz",))
+        storage.answers[self.CREATE] = (201, {"id": "6", "name": "Gate"})
+        statuses = [operator.post(self.PRESETS, json={"name": "Gate"}).status_code for _ in range(12)]
+        assert statuses == [201] * 10 + [429, 429]
+        assert len(self.node_writes(storage, *self.CREATE)) == 10
+
+
 class TestAudit:
     def send(self, hub, storage, **fields):
         body = command(**fields)

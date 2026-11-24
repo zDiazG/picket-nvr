@@ -2,6 +2,8 @@
 
   POST /cameras/{camera_id}/ptz       move, stop or recall_preset; 202
   GET  /cameras/{camera_id}/presets   the presets the camera reports
+  POST /cameras/{camera_id}/presets   save the current position as a preset; 201
+  DELETE /cameras/{camera_id}/presets/{preset_id}   remove a preset; 204
 
 The hub never contacts a camera and holds no camera login. A command goes to the vision node
 assigned to the camera when one is enrolled, otherwise to the camera's storage node, which holds
@@ -17,7 +19,8 @@ preset recall are audited each time.
 
 The node decides what the camera can do. Its codes pass through: 409 ``ptz_unsupported``,
 ``zoom_unsupported``, ``presets_unsupported``, ``ptz_busy``, ``ptz_control_expired``,
-``ptz_control_superseded`` and ``stale_ptz_command``; taking control of a camera another user moved
+``ptz_control_superseded``, ``stale_ptz_command``, ``presets_full`` and ``presets_unsupported``, and
+``ptz_busy`` (a save while the camera moves); taking control of a camera another user moved
 less than 15 s ago is 409 ``ptz_control_held`` with Retry-After, unless the caller is an admin and
 that user is not; 404 ``preset_not_found``; 503
 ``ptz_unavailable`` when the node answers but cannot reach the camera, 503 ``node_unreachable``
@@ -102,6 +105,11 @@ class PtzCommand(Strict):
         elif self.action == "recall_preset":
             body["preset_id"] = self.preset_id
         return body
+
+
+class PresetCreate(Strict):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    preset_id: Annotated[str, StringConstraints(pattern=PRESET_ID)] | None = None
 
 
 class RateLimit:
@@ -282,11 +290,12 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
         if "ptz" not in actions:
             raise ApiError(403, "forbidden", "you do not hold the ptz grant on this camera")
 
-    async def to_node(camera_id: str, body: dict) -> dict:
+    async def to_node(camera_id: str, body: dict | None, path: str | None = None, method: str = "POST",
+                      ok: tuple[int, ...] = (202,)) -> dict:
         """One command to the node, bounded so a stuck node cannot hold the camera's command lock."""
         try:
             return await asyncio.wait_for(
-                hub().storage.write_json("POST", f"/v1/ptz/{camera_id}", body, ok=(202,)), NODE_SECONDS)
+                hub().storage.write_json(method, path or f"/v1/ptz/{camera_id}", body, ok=ok), NODE_SECONDS)
         except TimeoutError:
             raise StorageUnavailable("the storage node did not answer in time") from None
 
@@ -362,6 +371,42 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
 
     def audit_name(body: PtzCommand) -> str:
         return {"move": "move", "stop": "stop", "recall_preset": "preset"}[body.action]
+
+    @api.post("/cameras/{camera_id}/presets", status_code=201)
+    async def create_ptz_preset(camera_id: str, body: PresetCreate, request: Request, session: SessionDep):
+        """Save the camera's current position. The camera picks the token unless ``preset_id`` names one."""
+        await authorize(camera_id, session)
+        router: PtzRouter = hub().ptz
+        rate_key = f"{session.user.id}|{camera_id}"
+        limit(max(router.burst.check(rate_key), router.sustained.check(rate_key)))
+        async with router.command_lock(camera_id):
+            try:
+                answer = await to_node(camera_id, body.model_dump(exclude_none=True),
+                                       f"/v1/ptz/{camera_id}/presets", "POST", (201,))
+            except (StorageStatus, StorageUnavailable) as exc:
+                await run_in_threadpool(audit, request, session, "ptz.preset_create", camera_id, "failure")
+                raise node_failure(exc, ApiError) from None
+            if not isinstance(answer, dict) or not isinstance(answer.get("id"), str) \
+                    or not re.fullmatch(PRESET_ID, answer["id"]):
+                raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
+            await run_in_threadpool(audit, request, session, "ptz.preset_create", camera_id, "success")
+        return {"id": answer["id"], "name": str(answer.get("name") or answer["id"])[:100]}
+
+    @api.delete("/cameras/{camera_id}/presets/{preset_id}", status_code=204)
+    async def delete_ptz_preset(camera_id: str, preset_id: str, request: Request, session: SessionDep):
+        await authorize(camera_id, session)
+        if not re.fullmatch(PRESET_ID, preset_id):
+            raise ApiError(404, "preset_not_found", "the camera reports no such preset")
+        router: PtzRouter = hub().ptz
+        rate_key = f"{session.user.id}|{camera_id}"
+        limit(max(router.burst.check(rate_key), router.sustained.check(rate_key)))
+        async with router.command_lock(camera_id):
+            try:
+                await to_node(camera_id, None, f"/v1/ptz/{camera_id}/presets/{preset_id}", "DELETE", (200,))
+            except (StorageStatus, StorageUnavailable) as exc:
+                await run_in_threadpool(audit, request, session, "ptz.preset_delete", camera_id, "failure")
+                raise node_failure(exc, ApiError) from None
+            await run_in_threadpool(audit, request, session, "ptz.preset_delete", camera_id, "success")
 
     @api.get("/cameras/{camera_id}/presets")
     async def get_presets(camera_id: str, session: SessionDep):
