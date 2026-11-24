@@ -2292,12 +2292,13 @@ paths:
         retry safe: a repeated start returns the same session with 200, and a start while another session
         is active returns that session with 200 without changing its deadline. A new session returns 201.
         The Hub computes the deadline from duration_seconds (5 to 28800) and sends it to the storage node,
-        which keeps it as the limit. The caller needs the live grant; a visible camera without it is 403
+        which keeps it as the limit. An omitted duration_seconds takes the instance default
+        (Appearance.capture.default_duration_seconds), and the part length is always the instance
+        default_part_seconds. The caller needs the live grant; a visible camera without it is 403
         capture_grant_required. A duration outside 5 to 28800 is 400 capture_duration_out_of_range.
         A camera the caller cannot see is 404. Storage refusal passes through:
         503 capture_source_unavailable when neither source can serve the session, and 503 node_unreachable
-        when the node does not answer. The default length and part interval are node settings; this
-        contract fixes only the bounds.
+        when the node does not answer.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -3457,7 +3458,9 @@ paths:
         value when locked is true, otherwise the user's own theme and scale from
         /me/settings, then the instance default. The browser caches the last value.
         From 0.9.0 the hub always returns motion; a document stored before it reads as
-        every switch on.
+        every switch on. From 0.9.0 it also always returns time_zone and capture; a
+        document stored before them reads as UTC and parts of 900 seconds in sessions of
+        1800 seconds.
       x-access:
         auth: session
       responses:
@@ -3477,7 +3480,9 @@ paths:
         The hub computes the contrast of every palette token pair and of the accent
         against each built-in theme. Any pair below 4.5:1 refuses the whole request
         with 422 and code contrast_too_low, with one violation per failing pair. A
-        default theme that names a missing palette is refused. Audited.
+        default theme that names a missing palette is refused. A time_zone the hub's time
+        zone database does not know is 422 invalid_settings with the path time_zone.
+        Audited.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -3504,7 +3509,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "422":
-          description: A palette or the accent fails the contrast rule, or a reference is wrong.
+          description: A palette or the accent fails the contrast rule, a reference is wrong, or the time zone is unknown.
           content:
             application/json:
               schema:
@@ -3728,7 +3733,7 @@ components:
       pattern: "Z$"
     CaptureRequest:
       type: object
-      required: [request_id, duration_seconds]
+      required: [request_id]
       additionalProperties: false
       properties:
         request_id:
@@ -3737,7 +3742,9 @@ components:
           type: integer
           minimum: 5
           maximum: 28800
-          description: Length of the session. The Hub adds it to the time it receives the request.
+          description: >
+            Length of the session. The Hub adds it to the time it receives the request.
+            Omitted, the instance default_duration_seconds applies.
     CaptureStart:
       type: object
       required: [request_id, deadline, part_seconds]
@@ -6026,6 +6033,29 @@ components:
               type: [boolean, "null"]
             pupil:
               type: [boolean, "null"]
+    TimeZoneName:
+      type: string
+      maxLength: 64
+      pattern: "^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$"
+      description: >
+        An IANA time zone name such as UTC or America/Sao_Paulo. The hub refuses a name its
+        time zone database does not know.
+    CaptureDefaults:
+      type: object
+      required: [default_part_seconds, default_duration_seconds]
+      additionalProperties: false
+      description: >
+        What a manual capture uses when the request names no length. The part length
+        bounds are those of the storage node's CaptureStart.
+      properties:
+        default_part_seconds:
+          type: integer
+          minimum: 300
+          maximum: 3600
+        default_duration_seconds:
+          type: integer
+          minimum: 5
+          maximum: 28800
     Appearance:
       type: object
       required: [default_theme, default_scale, accent, locked, palettes]
@@ -6055,13 +6085,18 @@ components:
             $ref: "#/components/schemas/Palette"
         motion:
           $ref: "#/components/schemas/Motion"
+        time_zone:
+          $ref: "#/components/schemas/TimeZoneName"
+          description: The zone the web shows times in. Default UTC.
+        capture:
+          $ref: "#/components/schemas/CaptureDefaults"
     AppearanceWrite:
       type: object
       required: [default_theme, default_scale, accent, locked, palettes]
       additionalProperties: false
       description: >
         The same document without the contrast metadata, which the hub computes. An
-        omitted motion keeps the stored one.
+        omitted motion, time_zone or capture keeps the stored one.
       properties:
         default_theme:
           $ref: "#/components/schemas/ThemeRef"
@@ -6098,6 +6133,10 @@ components:
                 $ref: "#/components/schemas/PaletteTokens"
         motion:
           $ref: "#/components/schemas/Motion"
+        time_zone:
+          $ref: "#/components/schemas/TimeZoneName"
+        capture:
+          $ref: "#/components/schemas/CaptureDefaults"
     About:
       type: object
       required: [name, version, license, source_url]
