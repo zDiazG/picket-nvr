@@ -5061,14 +5061,14 @@ components:
               type: boolean
         suggested:
           type: object
-          required: [main, secondary]
+          required: [main, sub]
           additionalProperties: false
           properties:
             main:
               oneOf:
                 - $ref: "#/components/schemas/ProfileToken"
                 - type: "null"
-            secondary:
+            sub:
               oneOf:
                 - $ref: "#/components/schemas/ProfileToken"
                 - type: "null"

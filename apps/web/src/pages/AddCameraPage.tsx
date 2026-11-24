@@ -357,7 +357,7 @@ function CheckStep(p: CheckProps) {
     if (!probed) return {} as Partial<Record<Profile, string>>;
     const of = (token: string | null) => probed.profiles.find((x) => x.token === token);
     const line = (x: ReturnType<typeof of>) => (x ? `${x.width}x${x.height}, ${x.codec}${x.frame_rate ? `, ${Math.round(x.frame_rate)} fps` : ''}` : undefined);
-    return { main: line(of(probed.suggested.main)), sub: line(of(probed.suggested.secondary)) };
+    return { main: line(of(probed.suggested.main)), sub: line(of(probed.suggested.sub)) };
   }, [probed]);
 
   return (

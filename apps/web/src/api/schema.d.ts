@@ -2086,7 +2086,7 @@ export interface components {
             };
             suggested: {
                 main: components["schemas"]["ProfileToken"] | null;
-                secondary: components["schemas"]["ProfileToken"] | null;
+                sub: components["schemas"]["ProfileToken"] | null;
             };
             /** @description Set when the address had no port: the discovery of its ports, with the ONVIF port that was probed. Null for an address with a port and for a probe of a configured camera. */
             discovery?: components["schemas"]["CameraDiscovery"] | null;

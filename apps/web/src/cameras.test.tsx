@@ -50,7 +50,7 @@ const probeResult = {
     { token: 'p2', name: 'Sub', codec: 'h264', width: 640, height: 360, frame_rate: 10 },
   ],
   capabilities: { ptz: false, zoom: false, presets: false, audio: true },
-  suggested: { main: 'p1', secondary: 'p2' },
+  suggested: { main: 'p1', sub: 'p2' },
 };
 const testOk = { node_id: 'storage-1', ok: true, codec: 'h264', width: 640, height: 360, frame_rate: 10, duration_ms: 2100 };
 

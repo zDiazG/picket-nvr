@@ -3,6 +3,7 @@
 import sqlite3
 from contextlib import closing
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import ORIGIN, PASSWORD, Browser
@@ -136,7 +137,7 @@ def test_probe_and_test_go_through_the_node(hub, storage):
                                                                      "password": SECRET}})
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["suggested"] == {"main": "p0", "secondary": "p1"}
+    assert body["suggested"] == {"main": "p0", "sub": "p1"}
     assert body["capabilities"] == {"ptz": True, "zoom": False, "presets": False, "audio": True}
     assert SECRET not in response.text
     storage.answers[("POST", "/v1/cameras/test")] = (200, {"ok": True, "mode": "restreamer", "codec": "h264",
@@ -305,3 +306,34 @@ def test_a_bare_host_is_forwarded_unchanged_on_create_and_patch(hub, storage):
     patched = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.23"})
     assert patched.status_code == 400 and patched.json()["code"] == "port_required"
     assert storage.writes[-1] == {"method": "PATCH", "path": "/v1/cameras/cam01", "body": {"address": "192.0.2.23"}}
+
+
+def test_probe_suggestions_use_the_canonical_profile_names(hub, storage):
+    storage.answers[("POST", "/v1/cameras/probe")] = (200, {"profiles": [], "ptz": False,
+                                                            "suggested": {"main": "p0", "sub": "p1"}})
+    body = hub.post(f"{API}/cameras/probe", json={"camera_id": "cam01"}).json()
+    assert set(body["suggested"]) == {"main", "sub"}
+
+
+@pytest.mark.parametrize("given,stored", [("primary", "main"), ("secondary", "sub"), ("main", "main"), ("sub", "sub")])
+def test_profile_aliases_are_accepted_and_stored_canonically(hub, storage, given, stored):
+    storage.answers[("PATCH", "/v1/cameras/cam01")] = (200, {"camera": node_camera("cam01", stored),
+                                                             "applied": APPLIED})
+    response = hub.request("PATCH", f"{API}/cameras/cam01", json={"storage_profile": given})
+    assert response.status_code == 200, response.text
+    assert storage.writes[-1]["body"] == {"profile": stored}
+    assert response.json()["storage_profile"] == stored
+    storage.answers[("POST", "/v1/cameras")] = (201, {"camera": node_camera(profile=stored), "applied": APPLIED})
+    created = hub.post(f"{API}/cameras", json=create_body(storage={"node_id": "storage-test", "profile": given}))
+    assert created.status_code == 201, created.text
+    assert storage.writes[-1]["body"]["profile"] == stored
+    assert created.json()["camera"]["storage_profile"] == stored
+
+
+def test_an_unknown_profile_name_is_refused(hub, storage):
+    writes = len(storage.writes)
+    refused = hub.request("PATCH", f"{API}/cameras/cam01", json={"storage_profile": "tertiary"})
+    assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
+    created = hub.post(f"{API}/cameras", json=create_body(storage={"node_id": "storage-test", "profile": "high"}))
+    assert created.status_code == 400 and created.json()["code"] == "invalid_request"
+    assert len(storage.writes) == writes
