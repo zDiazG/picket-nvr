@@ -490,18 +490,33 @@ def get_clips(request: Request) -> Response:
             raise ApiError(400, "invalid_cursor", "the cursor is not one this listing returned")
         after = (parts[0], parts[1])
     service = context.service
-    rows = service.index.clips_window(
-        camera.id, format_utc(start) if start else None, format_utc(end) if end else None, after, limit)
-    items = []
-    for segment_id, relative, _start, _end in rows:
-        sidecar_path = (service.root / relative).with_suffix(".json")
-        try:
-            sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue   # an index row without a readable sidecar is not listed
-        if category is None or sidecar.get("category") == category:
+    start_text, end_text = (format_utc(start) if start else None), (format_utc(end) if end else None)
+    # The category lives in the sidecar, not the index, and an unreadable sidecar is skipped, so
+    # one index batch can hold fewer listable clips than the page needs. Read batches until the
+    # page is full and one more listable clip shows that a next page exists, or the index ends.
+    items: list[dict] = []
+    last_listed: tuple[str, str] | None = None
+    more = False
+    scan_after = after
+    while not more:
+        rows = service.index.clips_window(camera.id, start_text, end_text, scan_after, limit)
+        for segment_id, relative, row_start, _end in rows:
+            scan_after = (row_start, segment_id)
+            sidecar_path = (service.root / relative).with_suffix(".json")
+            try:
+                sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue   # an index row without a readable sidecar is not listed
+            if category is not None and sidecar.get("category") != category:
+                continue
+            if len(items) == limit:
+                more = True
+                break
             items.append(_clip_item(sidecar))
-    next_cursor = f"{rows[-1][2]}|{rows[-1][0]}" if len(rows) == limit else None
+            last_listed = (row_start, segment_id)
+        if len(rows) < limit:
+            break
+    next_cursor = f"{last_listed[0]}|{last_listed[1]}" if more and last_listed else None
     return Response(200, {"clips": items, "next_cursor": next_cursor})
 
 

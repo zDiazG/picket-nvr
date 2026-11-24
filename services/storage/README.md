@@ -263,7 +263,8 @@ the restreamer, so they open no camera session.
 `GET /v1/clips` lists published clips of one camera. The query takes `camera`, and
 optionally `category` (`motion`, `object`, `manual` or `segment`), `from`, `to`,
 `limit` (1 to 500, default 100) and `cursor`. A clip whose sidecar cannot be read is
-not listed.
+not listed. A page holds `limit` listed clips whenever that many match, including under
+a `category` filter, and `next_cursor` is null when no listed clip follows the page.
 
 ## Camera commands
 
