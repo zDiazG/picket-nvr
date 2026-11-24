@@ -1,0 +1,208 @@
+# Operator guide
+
+This guide is for the administrator of a Picket NVR instance. It describes the roles, what each
+one needs, where its files are, how to back it up, and how to upgrade and roll it back.
+
+Installation steps are in [operations.md](operations.md). Daily use of the web interface is in the
+[user guide](user-guide.md).
+
+## Roles
+
+An instance has up to three roles. Each role runs on its own host, or several roles share a host.
+
+| Role | What it does |
+| --- | --- |
+| Storage node | Records each camera around the clock to a media disk. Keeps the media index, applies retention, relays live video and PTZ commands, runs manual capture and serves the emergency viewer. |
+| Hub | Serves the web interface and the API under `/api/v1`. Owns accounts, sessions and camera administration. Passes live and recorded media from the storage node to the browser. |
+| Vision node | Reads each camera's main stream once through a loopback restreamer and uploads the segments to the storage node. It keeps a spool when the storage node is unreachable. Motion and object detection are not built. |
+
+The deploy tool is not a role. It runs on a host, reads a host descriptor, and installs, upgrades,
+backs up and rolls back the storage, vision and hub roles.
+
+Limits of the current release:
+
+- The hub talks to one storage node.
+- Several storage nodes or vision nodes with camera assignment are not supported yet.
+- Run one recorder for each camera. Do not record the same camera with a second storage node or
+  another recorder. The storage node does not detect a second recorder.
+- These are not built: one-time codes (TOTP), motion and object detection, notifications, event
+  review, starting new exports, node enrolment through the hub API, logs and metrics. The hub answers
+  `501` for these routes.
+
+## What each role needs
+
+### Storage node
+
+- Python 3.11 or newer, FFmpeg with `ffprobe`, and go2rtc as the restreamer. The deploy tool pins
+  go2rtc for `linux/amd64` only.
+- `findmnt` from util-linux.
+- systemd 252 or newer. Debian 12 and 13, Ubuntu 24.04 and Arch are the validated distributions.
+- A media disk or a bind mount of a directory on a disk. The media root must be empty at the first
+  apply, apart from `lost+found`. The descriptor refuses system directories such as `/etc`, `/var`
+  and `/opt`.
+- A certificate from the instance certificate authority, and the shared credential
+  `hub-identity-hmac`. The hub needs the same key.
+- Camera logins in `/etc/picket/credentials/`. Each camera credential file holds one line,
+  `user:password`.
+
+### Hub
+
+- Python 3.11 or newer, FFmpeg with `ffprobe`.
+- The Python packages in `apps/hub/requirements.lock`. The deploy tool does not install them. The
+  systemd unit runs `/usr/bin/python3`, which must already import them.
+- A certificate with the role `hub` from the same certificate authority.
+- The shared credential `hub-identity-hmac` in `/etc/picket/credentials/`.
+- A TLS-terminating proxy in front of the hub's plain HTTP listener. Set `public_origin` to the exact
+  origin the browser uses.
+- The web build. Run `npm run build` in `apps/web/` with Node.js 22.22.2 or newer, and point the
+  hub's web directory setting at the `dist/` folder.
+
+### Vision node
+
+- Python 3.11 or newer, with `ffmpeg` and `ffprobe` on `PATH`.
+- The loopback restreamer, go2rtc by default.
+- A certificate for mutual TLS. The storage node's certificate must carry the name
+  `urn:picket:node:storage:<node_id>`.
+- The credential `vision-tls-key`, which the operator provides.
+- The storage node's URL and instance ID in the `[vision]` table of the descriptor.
+- Disk space for the spool and the cache. The two directories must not nest.
+
+## Where files live
+
+Paths are the defaults. The host descriptor and the hub configuration decide the rest.
+
+| Role | Configuration | State | Other |
+| --- | --- | --- | --- |
+| Storage node | `/etc/picket/storage.toml`, drop-ins in `/etc/picket/storage.toml.d/` | `/var/lib/picket/storage`: the media index, the accounts database, the restreamer configuration and its control socket, and `credentials/` | The media root, set by `host.media_root` in the descriptor, holds `continuous/`, `clips/`, `.staging/`, `.quarantine/` and the marker file `.picket-media.toml`. |
+| Hub | `/etc/picket/hub.toml` | The `data_dir` set in that file: the SQLite database with accounts, sessions, settings and the audit log. While no user exists, it also holds the setup token file. | The web build directory named by `web_dist`. Logins are in `/etc/picket/credentials/`. |
+| Vision node | `/etc/picket/vision.toml` | `/var/lib/picket/vision`: the spool, the cache, and `status.json` | The TLS key is a credential. |
+| Deploy tool | The host descriptor, `/etc/picket/host.toml` by default | The deploy state directory and its history | Keep the real descriptor outside the repository. The example is `deploy/examples/storage-host.toml`. |
+
+The hub's example configuration uses a per-user `data_dir`. Set the path you want in your own
+`hub.toml`.
+
+The storage node's media root must not sit inside a system directory. Keep the state directory short
+enough for its control socket path to fit within 100 bytes. The default `/var/lib/picket/storage` fits.
+
+## First admin of a hub
+
+The first admin is created in the browser. The hub writes a one-time token to `<data_dir>/setup-token`
+(mode 0600). The hub logs the path when it starts. Paste the token into the setup page.
+
+You can also create an admin on the host:
+
+```sh
+python -m picket_hub.admin --config hub.toml create-user NAME --role admin
+```
+
+## Backups
+
+### Storage node
+
+`picket-deploy backup` runs the storage component's backup through the root helper. It refuses
+while the unit runs unless you add `--online`.
+
+The archive holds:
+
+- online copies of the state databases, without the media index;
+- the configuration file and its drop-ins;
+- the clips and segments you named at backup time.
+
+The archive does not hold:
+
+- the media. Back up the media disk with your own tools.
+- the credentials. Put the camera logins and the TLS key back by hand after a restore.
+
+To restore an archive, run:
+
+```sh
+picket-deploy restore --archive PATH [--replace]
+```
+
+The archive must lie inside `/var/lib/picket`. `--replace` moves the existing state aside with a
+timestamp. Check a backup with a restore drill:
+
+```sh
+python3 tools/drills/restore.py ARCHIVE
+```
+
+Exit code 0 means the archive verifies, the restore finishes with the media intact, and the rebuilt
+index matches the media sidecars. Exit code 1 prints the reason. The archive must hold at least one
+segment, so back up with `--clip` or `--segment-id`.
+
+To check that a camera's recordings cover a window:
+
+```sh
+python3 tools/drills/coverage.py --index PATH --camera ID [--end ISO8601Z] [--hours 72] [--gap-seconds 5] [--min-share 0.99] [--json FILE]
+```
+
+Exit code 0 means the window passes.
+
+### Hub and vision node
+
+The deploy tool has no backup command for these roles. Their upgrade and rollback commands refuse
+once the state directory exists. Until the roles have a backup command, stop the service and copy
+the configuration, the data directory and the credential files with your own tools. Test the copy
+before you rely on it.
+
+## Upgrade and rollback
+
+Upgrades and rollbacks are implemented for the storage role. The vision and hub roles refuse them
+for now.
+
+### Storage node
+
+1. Set `release_version` (and `release_source`) in the host descriptor to the new release.
+2. Run the upgrade:
+
+   ```sh
+   picket-deploy upgrade
+   ```
+
+   The steps are: checks, stop the unit, back up and verify, install the new release directory, run
+   the component's migration, switch `current`, start, and wait for a healthy unit. The wait is
+   `--health-timeout`, 30 seconds by default. A failure after the backup restores the backup when
+   the migration had started, switches `current` back and restarts the previous release. The new
+   release directory stays installed.
+
+3. To roll back to the release before the last upgrade, run:
+
+   ```sh
+   picket-deploy rollback --yes
+   ```
+
+   The rollback restores the backup taken before the last upgrade and switches back to the previous
+   release. State written since the upgrade is discarded. The command refuses without `--yes`, when no
+   pre-upgrade backup is recorded, when the backup belongs to another upgrade, or when the previous
+   release directory is gone.
+
+Both commands take the deploy lock and append to the deploy history in the deploy state directory.
+
+### Vision and hub roles
+
+These commands exist, and they refuse for now:
+
+```sh
+picket-deploy --role vision upgrade
+picket-deploy --role vision rollback
+picket-deploy --role hub upgrade
+picket-deploy --role hub rollback
+```
+
+The upgrade refuses once `/var/lib/picket/vision` or `/var/lib/picket/hub` exists. While that directory
+is absent, the upgrade switches the release. The rollback refuses because no pre-upgrade backup is
+recorded for the role.
+
+## Checking a host
+
+```sh
+picket-deploy status
+```
+
+The command shows the installed version, the unit state, a summary of `status.json`, and certificates
+that expire within 30 days.
+
+## Status of the roles
+
+The validation status is set out in the [root README](../README.md#status). The deploy tool's
+vision and hub roles are tested on a fake host only.

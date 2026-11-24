@@ -67,6 +67,8 @@ docs/               Architecture, operation and security
 
 ## Documentation
 
+- [User guide](docs/user-guide.md): step-by-step use of the web interface, from sign-in to clips and PTZ.
+- [Operator guide](docs/operator-guide.md): roles, requirements, file locations, backups, upgrades and rollback for the instance administrator.
 - [Architecture](docs/architecture.md): components, boundaries and node identity.
 - [Operations](docs/operations.md): installing a storage node and a hub, upgrade and rollback.
 - [Security](docs/security.md): trust boundaries and what each one protects.
