@@ -4,6 +4,7 @@ of recording, uses the service status for health and takes no key from the comma
 from __future__ import annotations
 
 import json
+import socket
 import sys
 import tempfile
 import time
@@ -51,8 +52,9 @@ class ServiceApi(unittest.TestCase):
         path.write_text(text)
         return config.load(path)
 
-    def service(self, certificate: Path | None = None, credentials: Path | None = None, **extra) -> Service:
-        service = Service(self.configuration(certificate), self.state, uuid_of=lambda _p: FS_UUID, api_port=0,
+    def service(self, certificate: Path | None = None, credentials: Path | None = None, api_port: int = 0,
+                **extra) -> Service:
+        service = Service(self.configuration(certificate), self.state, uuid_of=lambda _p: FS_UUID, api_port=api_port,
                           credentials_dir=self.credentials if credentials is None else credentials,
                           segment_seconds=3, **extra)
         self.addCleanup(lambda: service.index and service.shutdown())
@@ -82,6 +84,25 @@ class ServiceApi(unittest.TestCase):
         service.shutdown()
         self.assertIsNone(service.api)
         self.assertIsNone(api.httpd)
+
+    def test_the_api_starts_on_a_later_attempt_when_its_port_was_taken(self) -> None:
+        # A boot where the listen address is not yet configured or the port is held by
+        # another process must not leave the node without its API for the rest of its run.
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(blocker.close)
+        blocker.bind(("127.0.0.1", 0))
+        blocker.listen(1)
+        service = self.service(api_port=blocker.getsockname()[1])
+        service.prepare()
+        self.assertFalse(service.start_api())
+        self.assertFalse(service.retry_api_if_due(10.0, 60.0))
+        self.assertIsNone(service.api)
+        self.assertEqual(service.api_retry_at, 70.0)
+        self.assertFalse(service.retry_api_if_due(30.0, 60.0))   # not due yet: no attempt
+        blocker.close()
+        self.assertTrue(service.retry_api_if_due(70.0, 60.0))
+        self.assertIsNotNone(service.api)
+        self.assertFalse(service.retry_api_if_due(500.0, 60.0))  # already up: nothing to do
 
     def test_health_follows_the_service_status(self) -> None:
         service = self.service()

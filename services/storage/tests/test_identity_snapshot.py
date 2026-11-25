@@ -37,7 +37,7 @@ def signed(generation=1, issued=1_800_000_000, expires=1_800_086_400, grants=Non
            user_id="5e11ef6c-2e5a-4ad0-a9f2-3dedb30e23fe", role="viewer"):
     payload = {"schema": 1, "generation": generation, "issued_at": issued,
                "expires_at": expires, "accounts": [{"user_id": user_id,
-               "user_name": "diaz", "verifier": verifier(),
+               "user_name": "ana", "verifier": verifier(),
                "role": role, "grants": grants if grants is not None else [
                    {"camera_id": "front-door", "actions": ["view_live"]}]}]}
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
@@ -83,26 +83,26 @@ class IdentitySnapshot(unittest.TestCase):
 
     def test_snapshot_installs_password_and_exact_camera_actions(self):
         self.store.replace_federated_snapshot(signed())
-        result = self.store.authenticate("diaz", PASSWORD, "192.0.2.1")
+        result = self.store.authenticate("ana", PASSWORD, "192.0.2.1")
         self.assertTrue(result.ok)
         self.assertEqual(result.account.role, "viewer")
         self.assertTrue(result.account.may_view("front-door", "view_live"))
         self.assertFalse(result.account.may_view("front-door", "view_archive"))
-        session = self.store.create_session("diaz", "192.0.2.1")
+        session = self.store.create_session("ana", "192.0.2.1")
         found = self.store.lookup_session(session.token, "192.0.2.1")
         self.assertIsNotNone(found)
         self.assertFalse(found.may_ptz("front-door"))
 
     def test_snapshot_expiry_invalidates_login_and_existing_sessions(self):
         self.store.replace_federated_snapshot(signed(expires=self.clock.now + 10))
-        session = self.store.create_session("diaz", "192.0.2.1")
+        session = self.store.create_session("ana", "192.0.2.1")
         self.clock.now += 10
-        self.assertFalse(self.store.authenticate("diaz", PASSWORD, "192.0.2.1").ok)
+        self.assertFalse(self.store.authenticate("ana", PASSWORD, "192.0.2.1").ok)
         self.assertIsNone(self.store.lookup_session(session.token, "192.0.2.1"))
 
     def test_unchanged_refresh_preserves_sessions_but_changed_grants_revoke_them(self):
         self.store.replace_federated_snapshot(signed())
-        session = self.store.create_session("diaz", "192.0.2.1")
+        session = self.store.create_session("ana", "192.0.2.1")
         self.store.replace_federated_snapshot(signed(generation=2))
         self.assertIsNotNone(self.store.lookup_session(session.token, "192.0.2.1"))
         changed = signed(generation=3, grants=[{"camera_id": "front-door", "actions": ["view_archive"]}])
@@ -111,7 +111,7 @@ class IdentitySnapshot(unittest.TestCase):
 
     def test_recreated_hub_user_invalidates_the_previous_session(self):
         self.store.replace_federated_snapshot(signed())
-        session = self.store.create_session("diaz", "192.0.2.1")
+        session = self.store.create_session("ana", "192.0.2.1")
         self.store.replace_federated_snapshot(signed(generation=2,
             user_id="27a2cfa8-82a0-4588-9e4e-424e47c3bc50"))
         self.assertIsNone(self.store.lookup_session(session.token, "192.0.2.1"))
@@ -119,7 +119,7 @@ class IdentitySnapshot(unittest.TestCase):
     def test_hub_admin_maps_to_storage_operator_capability(self):
         self.store.replace_federated_snapshot(signed(role="admin", grants=[
             {"camera_id": "front-door", "actions": ["view_live", "view_archive", "ptz"]}]))
-        account = self.store.authenticate("diaz", PASSWORD, "192.0.2.1").account
+        account = self.store.authenticate("ana", PASSWORD, "192.0.2.1").account
         self.assertEqual(account.role, "operator")
         self.assertTrue(account.may_ptz("front-door"))
 
@@ -142,7 +142,7 @@ class IdentitySnapshot(unittest.TestCase):
         bad = signed(generation=2, grants=[{"camera_id": "bad/id", "actions": ["view_live"]}])
         with self.assertRaises(AccountError):
             self.store.replace_federated_snapshot(bad)
-        self.assertTrue(self.store.authenticate("diaz", PASSWORD, "192.0.2.1").ok)
+        self.assertTrue(self.store.authenticate("ana", PASSWORD, "192.0.2.1").ok)
 
 
 if __name__ == "__main__":

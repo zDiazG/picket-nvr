@@ -142,7 +142,10 @@ file that cannot be read or parsed refuses the node and logs the reason.
   is `not_ready`; a certificate from another CA or one that names another node is `refused`. A failed
   poll never erases the snapshot: `GET /nodes/{id}/health` keeps returning it with its
   `observed_utc` and `stale: true` once it is older than one minute, and an answer that lacks the
-  contract's fields or types is treated as a failed poll. `GET /health/overview` (admin) lists the
+  contract's fields or types is treated as a failed poll. After a connection to the node fails, the
+  hub holds other calls to it for 30 seconds and fails them at once, without waiting for the connect
+  timeout. The poll still probes the node during the hold, and its first successful answer ends the
+  hold. A short outage can therefore fail requests for up to 30 seconds after the node is back. `GET /health/overview` (admin) lists the
   node with its free bytes against the reserve and its open alert count, and each camera with the
   state taken from the same snapshot. In an outage those camera states are the last known ones, with
   `node_reachable: false`, `stale: true`, `as_of_utc` of the last good poll and `offline_since_utc`.

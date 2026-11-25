@@ -308,7 +308,7 @@ function kindText(c: ClipItem): string {
   return word;
 }
 
-/** "1min 3s · manual · by Diaz": the length, the kind, who made it, and the state of an export or expired footage. */
+/** "1min 3s · manual · by Ana": the length, the kind, who made it, and the state of an export or expired footage. */
 export function clipDetail(c: ClipItem): string {
   const seconds = c.endMs === null ? null : Math.max(1, Math.round((c.endMs - c.startMs) / 1000));
   const parts = [seconds === null ? null : formatDuration(seconds), kindText(c)];

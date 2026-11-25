@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import ssl
+import time
 from typing import Any
 
 import httpx
@@ -25,6 +26,9 @@ from .revocation import RevocationList
 
 URI_PREFIX = "urn:picket:node:"
 LOG = logging.getLogger("picket_hub.storage_client")
+# After the node fails to answer, requests fail at once for this long instead of each waiting
+# for the connect timeout. The health poll still goes out (probe) and ends the hold on success.
+DOWN_HOLD_SECONDS = 30.0
 
 
 class StorageUnavailable(Exception):
@@ -82,8 +86,10 @@ def check_peer(certificate: dict | None, expected: str, revoked: RevocationList)
 
 
 class StorageClient:
-    def __init__(self, node: StorageNode) -> None:
+    def __init__(self, node: StorageNode, clock=time.monotonic) -> None:
         self.node = node
+        self._clock = clock
+        self._down_until = 0.0
         self._revoked = RevocationList.beside(node.ca)
         self._context = make_context(node, self._revoked)
         self._client = self._new_client()
@@ -98,7 +104,9 @@ class StorageClient:
         await self._client.aclose()
 
     async def _send(self, path: str, params: dict | None = None, headers: dict | None = None,
-                    method: str = "GET", json_body: Any = None) -> httpx.Response:
+                    method: str = "GET", json_body: Any = None, probe: bool = False) -> httpx.Response:
+        if not probe and self._clock() < self._down_until:
+            raise StorageUnavailable("storage node unreachable: it did not answer a moment ago")
         request = self._client.build_request(method, path, params=params, headers=headers, json=json_body)
         try:
             response = await self._client.send(request, stream=True)
@@ -112,7 +120,9 @@ class StorageClient:
                         raise StorageRefused("the storage node certificate is revoked") from exc
                     raise StorageRefused("the storage node certificate was not accepted") from exc
                 cause = cause.__cause__ or cause.__context__
+            self._down_until = self._clock() + DOWN_HOLD_SECONDS
             raise StorageUnavailable(f"storage node unreachable: {type(exc).__name__}") from exc
+        self._down_until = 0.0
         try:
             stream = response.extensions.get("network_stream")
             ssl_object = stream.get_extra_info("ssl_object") if stream is not None else None
@@ -178,7 +188,7 @@ class StorageClient:
 
     async def health_with_fingerprint(self) -> tuple[dict, str | None]:
         """Health and the SHA-256 of the certificate the node presented (DER, lowercase hex)."""
-        response = await self._send("/v1/health")
+        response = await self._send("/v1/health", probe=True)
         fingerprint = None
         stream = response.extensions.get("network_stream")
         ssl_object = stream.get_extra_info("ssl_object") if stream is not None else None

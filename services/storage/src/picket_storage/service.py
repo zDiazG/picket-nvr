@@ -48,6 +48,8 @@ from .state import StateDb
 from .timeutil import format_utc, parse_utc
 
 TICK_SECONDS = 60.0
+# While the API is down (its address not yet configured at boot, a port held by
+# another process, missing TLS files), the service retries it at most once per tick.
 UMASK = 0o027   # media, sidecars and state: owner and group read, nothing for others
 
 
@@ -79,6 +81,7 @@ class Service:
         self.index: Index | None = None
         self.state: StateDb | None = None
         self.api: ApiServer | None = None
+        self.api_retry_at = 0.0
         self.emergency: EmergencyApp | None = None
         self.ptz_node: ptz_node_module.PtzNode | None = None
         self.capture: capture_module.CaptureManager | None = None
@@ -220,6 +223,14 @@ class Service:
             source_for=self._capture_source, on_publish=self.index.add_sidecar, ffmpeg=self.ffmpeg)
         print(f"api listening on {self.config.listen_address}:{bound}", flush=True)
         return True
+
+    def retry_api_if_due(self, now: float, interval: float) -> bool:
+        """Start the API again when it is down and the retry time has come. Recording never
+        waits for it. Returns True when the API started on this call."""
+        if self.api is not None or now < self.api_retry_at:
+            return False
+        self.api_retry_at = now + interval
+        return self.start_api()
 
     def build_emergency_app(self) -> EmergencyApp | None:
         """The break-glass pages (emergency/), served under /emergency on the node listener.
@@ -428,9 +439,11 @@ class Service:
         self.start_recorders()
         self.start_scrub()
         self.start_api()
+        self.api_retry_at = time.monotonic() + tick_seconds
         try:
             while not self.stop.wait(tick_seconds):
                 self.maintenance()
+                self.retry_api_if_due(time.monotonic(), tick_seconds)
         finally:
             self.shutdown()
         return 0
