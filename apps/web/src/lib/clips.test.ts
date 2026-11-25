@@ -196,7 +196,7 @@ describe('clip titles, quality and who recorded', () => {
   const at = (iso: string, over: Partial<ClipItem> = {}): ClipItem => ({
     id: iso, kind: 'manual', cameraId: 'cam01', label: 'Manual', startMs: Date.parse(iso),
     endMs: Date.parse(iso) + 60_000, footageAvailable: true, downloadUrl: null, fileState: 'ready',
-    playUrl: '/api/v1/media/x', quality: 'FHD', recordedBy: { kind: 'user', name: 'Diaz' }, ...over,
+    playUrl: '/api/v1/media/x', quality: 'FHD', recordedBy: { kind: 'user', name: 'Ana' }, ...over,
   });
 
   it('maps the main stream to FHD and the sub stream to SD, and keeps who recorded the clip', () => {
@@ -221,7 +221,7 @@ describe('clip titles, quality and who recorded', () => {
   });
 
   it('says who made it and what kind it is, in the detail line', () => {
-    expect(clipDetail(at('2026-11-22T05:01:49Z'))).toBe('1min · manual · by Diaz');
+    expect(clipDetail(at('2026-11-22T05:01:49Z'))).toBe('1min · manual · by Ana');
     expect(clipDetail(at('2026-11-22T05:01:49Z', { recordedBy: { kind: 'vision', name: null } }))).toBe('1min · manual · by Vision');
     expect(clipDetail(at('2026-11-22T05:01:49Z', { recordedBy: { kind: 'user', name: null } }))).toBe('1min · manual · by a removed user');
     expect(clipDetail(at('2026-11-22T05:01:49Z', { recordedBy: { kind: 'unknown', name: null } }))).toBe('1min · manual · by unknown');

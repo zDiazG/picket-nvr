@@ -740,7 +740,7 @@ class ManualCaptureContractTests(unittest.TestCase):
                 "sha256": "a" * 64, "capture_session_id": self.SESSION["session_id"], "part_index": 0}
         self.assertEqual(self.errors("storage", "ClipPage", {"clips": [item], "next_cursor": None}), [])
         self.assertTrue(self.errors("storage", "ClipPage", {"clips": [dict(item, state="writing")], "next_cursor": None}))
-        hub_item = dict(item, recorded_by={"kind": "user", "name": "diaz"})
+        hub_item = dict(item, recorded_by={"kind": "user", "name": "ana"})
         self.assertEqual(self.errors("hub", "ClipPage", {"clips": [hub_item], "next_cursor": None}), [])
         self.assertTrue(self.errors("hub", "ClipPage", {"clips": [item], "next_cursor": None}), "the hub names who recorded it")
         self.assertTrue(self.errors("hub", "ClipPage", {"clips": [dict(hub_item, category="scheduled")], "next_cursor": None}))
