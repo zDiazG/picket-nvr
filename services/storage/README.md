@@ -85,7 +85,10 @@ The service stops on SIGTERM or SIGINT, after it has published the open segments
 A refused start exits with status 78.
 
 The HTTPS API starts only when the certificate, the client CA and the key credential
-exist. Otherwise recording continues and the reason is printed.
+exist. Otherwise recording continues and the reason is printed. If the listener cannot
+bind `listen.address` and `listen.port` at start, for example because a tailnet address is
+not assigned yet, the node prints `api disabled` with the error and retries the bind on
+every tick (60 seconds by default). Recording continues in the meantime.
 
 ## Setting up a node
 

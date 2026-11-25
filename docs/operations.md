@@ -130,6 +130,14 @@ Unix socket path may hold at most 100 bytes here. With a longer path the node pr
 camera change restarts the restreamer. Use a state directory short enough for the path to fit.
 The default `/var/lib/picket/storage` does.
 
+## The API after a reboot
+
+The node may start before `listen.address` is assigned on its interface, for example a tailnet
+address that appears after the VPN daemon connects. The journal then shows `api disabled` with the
+error name, and the node records without the API. The node retries the bind on every tick, so the
+API starts by itself within a minute of the address appearing and no restart is needed. To confirm,
+look for the listener on `listen.port` with `ss -ltn` on the storage node.
+
 ## Upgrade and rollback between storage releases
 
 Set `release_version` (and `release_source`) in the descriptor to the new release, then run
