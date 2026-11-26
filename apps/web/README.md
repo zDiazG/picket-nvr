@@ -222,10 +222,17 @@ detection, `system`, or `unknown` for recordings made before the hub kept the na
 
 - Clip files of every camera the account may see, newest first, grouped as Today, Yesterday
   and then by date.
-- Filters: cameras (also `?camera=ID` from a camera page), type (All, Manual, Motion) and period
+- Filters: cameras (also `?camera=ID` from a camera page), type (All, Manual, Motion, 24/7) and period
   (last 24 hours, last 7 days (the default), last 30 days). The page shows 24 cards and a Show
   more button.
 - A card plays in place. Only one card plays at a time.
+- 24/7 recording (`src/lib/continuous.ts`): one coverage request per camera with `view_archive`,
+  cut into hours of the instance time zone. An hour card plays the hub's HLS playlist for that
+  hour and takes its picture from the hour's first segment. It is marked `24/7 · SD` and the type
+  filter has a `24/7 recording` entry.
+- Layout: under each day's clips, in a folding row, with a `Show 24/7` toggle kept in
+  `localStorage` (`picket.media.show247`). Setting `localStorage['picket.dev.continuousLayout']`
+  to `tab` moves the hours to a tab of their own instead, for comparison during development.
 - Access follows the grants. `view_archive` shows all of a camera's clips. `view_live` shows the
   last 24 hours and the page marks such cameras "24 h". An admin holds both. A camera with
   neither is not listed. The hub enforces the limit.

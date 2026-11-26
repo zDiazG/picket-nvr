@@ -11,12 +11,13 @@ import { useResource, type Resource } from './resource.ts';
  * exports operations and from the clip files of the storage node. The hub answers events and
  * exports with 501 today; callers treat that as "nothing to show", never as an error.
  */
-export type ClipKind = 'manual' | 'scheduled' | 'motion';
+export type ClipKind = 'manual' | 'scheduled' | 'motion' | 'continuous';
 
 export const CLIP_KIND_LABEL: Record<ClipKind, string> = {
   manual: 'Manual clip',
   scheduled: 'Scheduled clip',
   motion: 'Motion',
+  continuous: '24/7 recording',
 };
 
 export interface ClipItem {
@@ -38,6 +39,13 @@ export interface ClipItem {
   quality: 'FHD' | 'SD' | null;
   /** Who made the clip file (a person, Vision, the system); null for events and exports. */
   recordedBy: RecordedBy | null;
+  /** How `playUrl` plays: a single file (the default) or an HLS playlist (24/7 hours). */
+  playsAs?: 'file' | 'hls';
+  /** The still picture's source when it differs from `playUrl`. */
+  thumbUrl?: string;
+  /** 24/7 hours: recorded time inside the hour and the holes in it. */
+  coveredMs?: number;
+  gaps?: number;
 }
 
 export type RecordedBy = NonNullable<NodeClip['recorded_by']>;
@@ -283,6 +291,11 @@ export function shortCameraName(name: string): string {
 export function clipHeading(c: ClipItem, cameraName: string, timeZone: string): string {
   const when = stampOf(c.startMs, timeZone);
   const camera = shortCameraName(cameraName);
+  if (c.kind === 'continuous' && c.endMs !== null) {
+    const a = zonedParts(c.startMs, timeZone);
+    const z = zonedParts(c.endMs, timeZone);
+    return `${camera} · ${pad2(a.day)}/${pad2(a.month)}/${a.year} ${pad2(a.hour)}:00–${pad2(z.hour)}:00 · SD · 24/7`;
+  }
   return c.quality ? `${camera} · ${when} · ${c.quality}` : `${camera} · ${when}`;
 }
 
@@ -302,6 +315,7 @@ export function recorderText(r: RecordedBy | null): string {
 function kindText(c: ClipItem): string {
   if (c.kind === 'manual') return t('clip.kind.manual');
   if (c.kind === 'scheduled') return t('clip.kind.scheduled');
+  if (c.kind === 'continuous') return t('clip.kind.continuous');
   const word = c.label.toLowerCase();
   if (word === 'motion') return t('clip.kind.motion');
   if (word === 'object') return t('clip.kind.object');
@@ -310,6 +324,12 @@ function kindText(c: ClipItem): string {
 
 /** "1min 3s · manual · by Ana": the length, the kind, who made it, and the state of an export or expired footage. */
 export function clipDetail(c: ClipItem): string {
+  if (c.kind === 'continuous') {
+    const minutes = Math.max(1, Math.round((c.coveredMs ?? 0) / 60_000));
+    const parts = [`${minutes} min`, kindText(c)];
+    if (c.gaps) parts.push(t(c.gaps === 1 ? 'clip.gap' : 'clip.gaps', { n: c.gaps }));
+    return parts.join(' · ');
+  }
   const seconds = c.endMs === null ? null : Math.max(1, Math.round((c.endMs - c.startMs) / 1000));
   const parts = [seconds === null ? null : formatDuration(seconds), kindText(c)];
   if (c.recordedBy) parts.push(t('clip.by', { who: recorderText(c.recordedBy) }));

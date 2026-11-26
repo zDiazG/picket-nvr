@@ -1,6 +1,6 @@
 import type { ClipKind } from '../lib/clips.ts';
 
-type Glyph = 'person' | 'vehicle' | 'animal' | 'package' | 'motion' | 'manual' | 'scheduled';
+type Glyph = 'person' | 'vehicle' | 'animal' | 'package' | 'motion' | 'manual' | 'scheduled' | 'continuous';
 
 const PATHS: Record<Glyph, string> = {
   person: 'M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M5 20c.5-4 3.500-6 7-6s6.500 2 7 6',
@@ -9,6 +9,7 @@ const PATHS: Record<Glyph, string> = {
   package: 'M4 8l8-4 8 4v8l-8 4-8-4z M4 8l8 4 8-4 M12 12v8',
   motion: 'M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0 M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0',
   manual: 'M6 3h12v18l-6-4-6 4z',
+  continuous: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   scheduled: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2',
 };
 
@@ -23,6 +24,7 @@ const BY_LABEL: [RegExp, Glyph][] = [
 export function glyphFor(kind: ClipKind, label: string): Glyph {
   if (kind === 'manual') return 'manual';
   if (kind === 'scheduled') return 'scheduled';
+  if (kind === 'continuous') return 'continuous';
   return BY_LABEL.find(([re]) => re.test(label.toLowerCase()))?.[1] ?? 'motion';
 }
 
