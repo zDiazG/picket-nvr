@@ -694,7 +694,9 @@ class Helper:
                     shutil.copyfileobj(handle, out, 1024 * 1024)
                 os.fchmod(out_fd, mode)
                 self._chown(Path(f"/proc/self/fd/{out_fd}"), owner, group)
-                os.link(f"/proc/self/fd/{out_fd}", dest, follow_symlinks=True)
+                # Link by path. Linking through /proc/self/fd fails with EXDEV on some hosts (seen on
+                # Debian 13, kernel 6.12) even when the file and the destination share a filesystem.
+                os.link(tmp, dest)
             finally:
                 os.close(out_fd)
                 os.unlink(tmp)
