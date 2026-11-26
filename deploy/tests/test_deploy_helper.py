@@ -165,6 +165,28 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(self.helper.media_roots(), [MEDIA])
 
     # symlink verb
+    def test_copy_out_links_the_result_by_path(self) -> None:
+        # Linking through /proc/self/fd fails with EXDEV on some hosts, so the copy must link the
+        # temporary file by its path. The fake refuses the /proc form the way the host does.
+        stage = self.root / "var/lib/picket/.picket-run-x"
+        (stage / "out").mkdir(parents=True)
+        (stage / "out" / "backup.tar").write_bytes(b"archive")
+        backups = self.root / "var/lib/picket/deploy/backups"
+        backups.mkdir(parents=True)
+        dest = backups / "pre-upgrade.tar"
+        real_link = os.link
+
+        def link(src, dst, **kwargs):
+            if str(src).startswith("/proc/self/fd/"):
+                raise OSError(18, "Invalid cross-device link", str(src))
+            return real_link(src, dst, **kwargs)
+
+        with mock.patch("os.link", side_effect=link):
+            self.helper._copy_out(stage, ("out", "backup.tar"), dest, "root", "root", 0o600)
+        self.assertEqual(dest.read_bytes(), b"archive")
+        self.assertEqual(dest.stat().st_mode & 0o777, 0o600)
+        self.assertEqual([p.name for p in backups.iterdir()], ["pre-upgrade.tar"])
+
     def test_set_symlink(self) -> None:
         (self.root / "opt/picket/storage/1.0").mkdir(parents=True)
         (self.root / "opt/picket/storage/2.0").mkdir()
