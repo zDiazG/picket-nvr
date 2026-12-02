@@ -322,6 +322,18 @@ class HelperTests(unittest.TestCase):
                 self.refused("write-tmpfiles", "picket-storage", self.staged(text))
         self.refused("write-tmpfiles", "evil", self.staged(line))
 
+    def test_an_account_file_replaces_a_planted_link_without_following_it(self) -> None:
+        folder = self.root / "etc/sysusers.d"
+        folder.mkdir(parents=True, exist_ok=True)
+        target = self.root / "outside.txt"
+        target.write_text("keep\n")
+        (folder / "picket-storage.conf").symlink_to(target)
+        self.helper.dispatch(["create-user", "picket-storage"])
+        conf = folder / "picket-storage.conf"
+        self.assertFalse(conf.is_symlink())
+        self.assertTrue(conf.read_text().startswith("u picket-storage "))
+        self.assertEqual(target.read_text(), "keep\n")
+
     def test_accounts(self) -> None:
         self.helper.dispatch(["create-user", "picket-storage"])
         self.assertEqual((self.root / "etc/sysusers.d/picket-storage.conf").read_text(),

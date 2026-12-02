@@ -452,7 +452,9 @@ class Helper:
         folder = self.real("/etc/sysusers.d")
         folder.mkdir(parents=True, exist_ok=True)
         conf = folder / f"{name}.conf"
-        conf.write_text(line, encoding="utf-8")
+        # Written through a temporary file and a rename, so a link planted at the name is replaced,
+        # never followed.
+        self._write_atomic(conf, line.encode("utf-8"), 0o644, "root", "root", False)
         self._run(["systemd-sysusers", str(conf)])
         return "done"
 
