@@ -17,8 +17,12 @@ not protect. Details and limits are in the component READMEs. The code-level che
   and per user name. The client address is the TCP peer, or the last `X-Forwarded-For` entry
   when the peer is loopback or `trust_forwarded_for` is set. Set that option only when
   nothing but the proxy can reach the hub's port.
-- Passwords are stored as Argon2id hashes. Account changes need a recent sign-in, and every
-  change is in the audit log.
+- Passwords are stored as Argon2id hashes. Admin changes to accounts, grants and sign-up
+  registration need a sign-in in the last 15 minutes. A user's own password change needs the current
+  password instead. Account and admin changes are in the audit log, and so are the admin's camera
+  probe, discover and stream test calls. A user's own display preferences are not audited.
+- An open live stream asks again every 30 seconds whether its viewer may still watch. A revoked
+  grant, a disabled account or a signed-out session ends the stream within that time.
 - Every response carries a content security policy with `script-src 'self'`.
 
 ## Node mTLS
@@ -49,8 +53,9 @@ and node. The node accepts a snapshot for at most 24 hours, then refuses federat
 until a fresh one arrives.
 
 The snapshot holds no plaintext passwords, e-mail addresses, display names or hub sessions.
-It does hold a salted scrypt verifier for each account. Anyone who reads the hub database or
-the node's state directory can therefore guess those passwords offline. The password rules
+It does hold a salted scrypt verifier for each account (n=2^15), which is cheaper to attack than
+the hub's Argon2id hash. Anyone who reads the hub database or the node's state directory can
+therefore guess those passwords offline. The password rules
 (at least 12 characters, a common-password list) limit the exposure. This is the price of
 emergency sign-in without the hub.
 
@@ -83,3 +88,8 @@ and reach go2rtc only through its configuration file, also mode 0600.
 Unattended runs need one sudoers rule: the deploying user may run the helper as root without
 a password, and nothing else (`picket-deploy bootstrap --print-sudoers`). The rule names the
 root-owned copy `/usr/lib/picket/root-helper`, never a file in the source tree or on `PATH`.
+
+The verb table is fixed, but it is not a sandbox. The verbs write arbitrary content under
+`/etc/picket` and `/opt/picket`, install units whose `ExecStart` points there, and start them.
+Treat the sudoers rule as root-equivalent for the deploying user, and give it only to an account
+you would trust with root.
