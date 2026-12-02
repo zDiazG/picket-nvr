@@ -225,7 +225,9 @@ file that cannot be read or parsed refuses the node and logs the reason.
   `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role (all but
   `PATCH` also a recent sign-in) and call the storage node's camera routes over mTLS.
   `POST /cameras/discover` takes `{"address"}`, a host or `host:port`, and returns the node's open ports
-  for that one host (the fixed list the node tries, no range scan; no login is sent). The hub passes a
+  for that one host (the fixed list the node tries, no range scan; no login is sent). Probe, discover
+  and test each write an audit row (`camera.probe`, `camera.discover`, `camera.test`) with the camera,
+  or the address when no camera is named, as the target. The hub passes a
   bare host (no port) to the node unchanged, so the node refuses it with `port_required` on create and
   PATCH; probe with a bare host finds the ONVIF port first and returns it in `discovery`. A login in the body is
   forwarded once and never stored, logged, audited or returned; `use_login_of` names another camera

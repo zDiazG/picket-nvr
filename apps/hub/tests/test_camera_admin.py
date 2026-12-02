@@ -150,6 +150,25 @@ def test_probe_and_test_go_through_the_node(hub, storage):
     assert storage.writes[-1]["body"] == {"camera_id": "cam01"}
 
 
+def test_probe_discover_and_test_are_audited_with_what_they_reached(hub, storage):
+    storage.answers[("POST", "/v1/cameras/probe")] = (200, {"profiles": [], "ptz": False, "suggested": {}})
+    storage.answers[("POST", "/v1/cameras/discover")] = (200, DISCOVERY)
+    storage.answers[("POST", "/v1/cameras/test")] = (200, {"ok": False, "failure": {"code": "stream_unreadable"}})
+    assert hub.post(f"{API}/cameras/probe", json={"connection": {"address": "192.0.2.23", "username": "admin",
+                                                                 "password": SECRET}}).status_code == 200
+    assert hub.post(f"{API}/cameras/discover", json={"address": "192.0.2.24"}).status_code == 200
+    assert hub.post(f"{API}/cameras/test", json={"node_id": "storage-test", "camera_id": "cam01"}).status_code == 200
+    entries = {e["action"]: e for e in hub.get(f"{API}/audit?limit=200").json()["entries"]
+               if e["action"] in ("camera.probe", "camera.discover", "camera.test")}
+    assert set(entries) == {"camera.probe", "camera.discover", "camera.test"}
+    assert entries["camera.probe"]["target"] == {"type": "address", "id": "192.0.2.23"}
+    assert entries["camera.discover"]["target"] == {"type": "address", "id": "192.0.2.24"}
+    assert entries["camera.test"]["target"] == {"type": "camera", "id": "cam01"}
+    assert entries["camera.test"]["outcome"] == "failure"   # the stream did not open
+    assert entries["camera.probe"]["outcome"] == "success"
+    assert SECRET not in hub.get(f"{API}/audit?limit=200").text
+
+
 def test_viewers_cannot_manage_cameras(hub, storage):
     created = hub.post(f"{API}/users", json={"user_name": "viewer1", "email": "v@example.org", "roles": ["viewer"],
                                              "initial_password": "initial password 1"})
