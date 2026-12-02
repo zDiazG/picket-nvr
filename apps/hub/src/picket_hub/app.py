@@ -237,17 +237,10 @@ def create_app(config: Config) -> FastAPI:
                   lifespan=lifespan)
 
     # -- cross-cutting -----------------------------------------------------------------------
-    @app.middleware("http")
-    async def common(request: Request, call_next):
-        request.state.request_id = uuid.uuid4().hex[:16]
-        length = request.headers.get("content-length")
-        if length is not None and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
-            response = error_response(request, 413, "payload_too_large", "the request body is too large")
-        elif length is None and "transfer-encoding" in request.headers:
-            response = error_response(request, 411, "length_required", "send a Content-Length")
-        else:
-            response = await call_next(request)
-        response.headers["X-Request-Id"] = request.state.request_id
+    def secure(request: Request, response):
+        """The headers every response carries. Called from the middleware and from the handler of
+        unhandled errors, which Starlette runs outside the middleware."""
+        response.headers["X-Request-Id"] = getattr(request.state, "request_id", "-")
         response.headers.setdefault("Content-Security-Policy", CSP)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -260,6 +253,18 @@ def create_app(config: Config) -> FastAPI:
         if request.url.path.startswith(API + "/"):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
+
+    @app.middleware("http")
+    async def common(request: Request, call_next):
+        request.state.request_id = uuid.uuid4().hex[:16]
+        length = request.headers.get("content-length")
+        if length is not None and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
+            response = error_response(request, 413, "payload_too_large", "the request body is too large")
+        elif length is None and "transfer-encoding" in request.headers:
+            response = error_response(request, 411, "length_required", "send a Content-Length")
+        else:
+            response = await call_next(request)
+        return secure(request, response)
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError):
@@ -280,7 +285,7 @@ def create_app(config: Config) -> FastAPI:
     @app.exception_handler(Exception)
     async def crashed(request: Request, exc: Exception):
         log.exception("unhandled error request=%s", getattr(request.state, "request_id", "-"))
-        return error_response(request, 500, "internal_error", "the hub failed to handle the request")
+        return secure(request, error_response(request, 500, "internal_error", "the hub failed to handle the request"))
 
     # -- auth helpers ------------------------------------------------------------------------
     def check_origin(request: Request) -> None:
