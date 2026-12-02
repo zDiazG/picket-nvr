@@ -174,6 +174,16 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
         hub().accounts.audit(action, outcome, actor=session.user, address=client_key(request),
                              target=("camera", camera_id) if camera_id else None, request_id=request.state.request_id)
 
+    def audit_reach(request: Request, session: Session, action: str, body, outcome: str):
+        """Probe, discover and test make the storage node connect to an address the admin names,
+        so each call is audited with the camera or the address it reached."""
+        camera_id = getattr(body, "camera_id", None)
+        connection = getattr(body, "connection", None)
+        address = getattr(body, "address", None) or (connection.address if connection is not None else None)
+        target = ("camera", camera_id) if camera_id else (("address", str(address)) if address else None)
+        hub().accounts.audit(action, outcome, actor=session.user, address=client_key(request), target=target,
+                             request_id=request.state.request_id)
+
     def require_admin(session: SessionDep) -> Session:
         if not session.user.is_admin:
             raise ApiError(403, "forbidden", "this needs the admin role")
@@ -353,7 +363,9 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
         try:
             raw = await hub().storage.write_json("POST", "/v1/cameras/probe", node_target(body), ok=(200,))
         except (StorageStatus, StorageUnavailable) as exc:
+            await run_in_threadpool(audit_reach, request, session, "camera.probe", body, "failure")
             raise_node(exc)
+        await run_in_threadpool(audit_reach, request, session, "camera.probe", body, "success")
         profiles = []
         listed = raw.get("profiles") if isinstance(raw.get("profiles"), list) else []
         for p in listed[:16]:
@@ -385,7 +397,9 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
             raw = await hub().storage.write_json("POST", "/v1/cameras/discover", {"address": body.address},
                                                  ok=(200,))
         except (StorageStatus, StorageUnavailable) as exc:
+            await run_in_threadpool(audit_reach, request, session, "camera.discover", body, "failure")
             raise_node(exc)
+        await run_in_threadpool(audit_reach, request, session, "camera.discover", body, "success")
         view = discovery_view(raw)
         if view is None:
             raise ApiError(503, "node_error", "the storage node sent an unreadable answer")
@@ -402,7 +416,10 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
         try:
             raw = await hub().storage.write_json("POST", "/v1/cameras/test", node_body, ok=(200,))
         except (StorageStatus, StorageUnavailable) as exc:
+            await run_in_threadpool(audit_reach, request, session, "camera.test", body, "failure")
             raise_node(exc)
+        await run_in_threadpool(audit_reach, request, session, "camera.test", body,
+                                "success" if raw.get("ok") else "failure")
         out = {"node_id": config.storage.node_id, "ok": bool(raw.get("ok")),
                "duration_ms": int(raw.get("duration_ms") or 0)}
         for key in ("codec", "width", "height", "frame_rate", "bit_rate_bps"):

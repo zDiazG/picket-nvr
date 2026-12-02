@@ -1,7 +1,7 @@
 # Security
 
 This page lists the trust boundaries in the code as it is, and what each one does and does
-not protect. Details and limits are in the component READMEs. The code-level check of these claims, with its findings, is in [security-review.md](reviews/security-review-2026-11.md).
+not protect. Details and limits are in the component READMEs. The code-level check of these claims, with its findings, is in [2026-11 security review](reviews/security-review-2026-11.md).
 
 ## Browser to hub: sessions and CSRF
 
@@ -13,10 +13,15 @@ not protect. Details and limits are in the component READMEs. The code-level che
   server.
 - Each session has its own CSRF token. A request that changes state needs that token in
   `X-CSRF-Token` and an `Origin` equal to `public_origin` or one of `extra_origins`.
-- Failed sign-ins are limited in 15-minute windows per user name and address, per address,
-  and per user name. The client address is the TCP peer, or the last `X-Forwarded-For` entry
-  when the peer is loopback or `trust_forwarded_for` is set. Set that option only when
-  nothing but the proxy can reach the hub's port.
+- Failed sign-ins are limited in 15-minute windows: 5 per user name and address, 5 per
+  address, and 50 per user name from all addresses. The per-name cap refuses only addresses
+  that already failed for that name, so guessing from other devices cannot lock the owner out
+  of a clean address; each new address gets one more try after the cap. While a limit applies,
+  the right password is refused too. The counters live in memory, so a hub restart clears
+  them.
+- The client address is the TCP peer, or the last `X-Forwarded-For` entry when the peer is
+  loopback or `trust_forwarded_for` is set. Set that option only when nothing but the proxy
+  can reach the hub's port.
 - Passwords are stored as Argon2id hashes. Admin changes to accounts, grants and sign-up
   registration need a sign-in in the last 15 minutes. A user's own password change needs the current
   password instead. Account and admin changes are in the audit log, and so are the admin's camera

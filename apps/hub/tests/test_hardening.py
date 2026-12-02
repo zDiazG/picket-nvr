@@ -148,7 +148,23 @@ def test_guessing_spread_over_addresses_hits_the_per_user_cap(tmp_path, pki):
         assert browser.setup(config).status_code == 201
         for n in range(50):
             assert _wrong(browser, "owner", f"192.0.2.{n + 1}").status_code == 401
+        # Every address that took part is refused, even with the right password.
         capped = browser.post(f"{API}/session", json={"user_name": "owner", "password": PASSWORD},
-                              headers={"X-Forwarded-For": "192.0.2.200"})
+                              headers={"X-Forwarded-For": "192.0.2.7"})
         assert capped.status_code == 429 and int(capped.headers["retry-after"]) > 0
+        # A new address gets one try; after its first failure it is refused as well.
+        assert _wrong(browser, "owner", "192.0.2.150").status_code == 401
+        assert _wrong(browser, "owner", "192.0.2.150").status_code == 429
         assert _wrong(browser, "someone-else", "192.0.2.201").status_code == 401   # other names are unaffected
+
+
+def test_the_per_user_cap_does_not_lock_the_owner_out_from_a_clean_address(tmp_path, pki):
+    config, client = _via_proxy(tmp_path, pki)
+    with client:
+        browser = Browser(client)
+        assert browser.setup(config).status_code == 201
+        for n in range(50):
+            assert _wrong(browser, "owner", f"192.0.2.{n + 1}").status_code == 401
+        owner = browser.post(f"{API}/session", json={"user_name": "owner", "password": PASSWORD},
+                             headers={"X-Forwarded-For": "203.0.113.9"})
+        assert owner.status_code == 200

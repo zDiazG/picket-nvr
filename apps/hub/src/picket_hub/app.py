@@ -116,7 +116,9 @@ class Hub:
         self.db = Database(config.data_dir / "hub.sqlite3")
         self.accounts = Accounts(self.db, config.session)
         self.throttle = Throttle()   # per (user name, address), per address, and the signed-in password checks
-        self.user_throttle = Throttle(limit=50, window=900)   # per user name from anywhere: distributed guessing
+        # Per user name from anywhere, against distributed guessing; applied only to addresses that
+        # failed for that name (see sign_in).
+        self.user_throttle = Throttle(limit=50, window=900)
         self.setup_throttle = Throttle(limit=5, window=900)
         self.signup_throttle = Throttle(limit=5, window=3600)
         self.setup_token_path = config.data_dir / "setup-token"
@@ -237,17 +239,10 @@ def create_app(config: Config) -> FastAPI:
                   lifespan=lifespan)
 
     # -- cross-cutting -----------------------------------------------------------------------
-    @app.middleware("http")
-    async def common(request: Request, call_next):
-        request.state.request_id = uuid.uuid4().hex[:16]
-        length = request.headers.get("content-length")
-        if length is not None and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
-            response = error_response(request, 413, "payload_too_large", "the request body is too large")
-        elif length is None and "transfer-encoding" in request.headers:
-            response = error_response(request, 411, "length_required", "send a Content-Length")
-        else:
-            response = await call_next(request)
-        response.headers["X-Request-Id"] = request.state.request_id
+    def secure(request: Request, response):
+        """The headers every response carries. Called from the middleware and from the handler of
+        unhandled errors, which Starlette runs outside the middleware."""
+        response.headers["X-Request-Id"] = getattr(request.state, "request_id", "-")
         response.headers.setdefault("Content-Security-Policy", CSP)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -260,6 +255,18 @@ def create_app(config: Config) -> FastAPI:
         if request.url.path.startswith(API + "/"):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
+
+    @app.middleware("http")
+    async def common(request: Request, call_next):
+        request.state.request_id = uuid.uuid4().hex[:16]
+        length = request.headers.get("content-length")
+        if length is not None and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
+            response = error_response(request, 413, "payload_too_large", "the request body is too large")
+        elif length is None and "transfer-encoding" in request.headers:
+            response = error_response(request, 411, "length_required", "send a Content-Length")
+        else:
+            response = await call_next(request)
+        return secure(request, response)
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError):
@@ -280,7 +287,7 @@ def create_app(config: Config) -> FastAPI:
     @app.exception_handler(Exception)
     async def crashed(request: Request, exc: Exception):
         log.exception("unhandled error request=%s", getattr(request.state, "request_id", "-"))
-        return error_response(request, 500, "internal_error", "the hub failed to handle the request")
+        return secure(request, error_response(request, 500, "internal_error", "the hub failed to handle the request"))
 
     # -- auth helpers ------------------------------------------------------------------------
     def check_origin(request: Request) -> None:
@@ -359,7 +366,11 @@ def create_app(config: Config) -> FastAPI:
         address = client_key(request)
         pair_key, address_key = f"pair:{body.user_name}|{address}", f"ip:{address}"
         user_key = f"user:{body.user_name}"
-        wait = max(hub.throttle.retry_after(pair_key, address_key), hub.user_throttle.retry_after(user_key))
+        wait = hub.throttle.retry_after(pair_key, address_key)
+        # The per-name cap stops guessing spread over many addresses. It refuses only addresses
+        # that already failed for this name, so it cannot lock the owner out from a clean address.
+        if hub.throttle.has_failures(pair_key):
+            wait = max(wait, hub.user_throttle.retry_after(user_key))
         if wait:
             raise ApiError(429, "too_many_requests", "too many failed sign-ins; try again later",
                            {"Retry-After": str(wait)})

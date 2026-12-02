@@ -331,8 +331,9 @@ minutes. `zoom` is true only when the camera advertises a continuous zoom veloci
 A move takes `pan`, `tilt` and `zoom`, each from -1 to 1, not all zero. It also takes
 `duration_ms`, from 1 to 5000. The duration is sent as the ONVIF timeout, so the camera
 ends the move itself. A node timer sends an explicit stop at the same time. A stop, a
-newer command or shutdown also ends the move. Vendor quirks can shorten a move. The
-quirk table keys on the camera's vendor string. The entry for vendor `yoosee` cuts a
+newer command or shutdown also ends the move. Vendor quirks can shorten a move; the
+node timer, the audit row and the emergency page's answer then use the shortened time.
+The quirk table keys on the camera's vendor string. The entry for vendor `yoosee` cuts a
 move to one second on the camera. Its calls are spaced at least 0.4 seconds apart. A
 move or preset recall that comes less than 0.9 seconds after a stop waits for the rest
 of that time, because the camera drops it otherwise.
