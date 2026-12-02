@@ -8,9 +8,10 @@ created on the host with the command line (see ``main``).
   PBKDF2-HMAC-SHA256 where this Python has no scrypt. The parameters are stored with each
   hash so they can be raised later, and a successful sign-in upgrades an older hash. A
   missing or disabled account costs the same work as a wrong password.
-* Throttling: five failures lock the account name and, separately, the source address. The
-  lock doubles with each further failure up to 15 minutes. While locked, even the right
-  password is refused, so a lock is not an oracle.
+* Throttling: five failures lock the (account name, source address) pair and, separately, the
+  source address. The lock doubles with each further failure up to 15 minutes. One global limit
+  (30 failures) pauses every sign-in for a minute. While locked, even the right password is
+  refused, so a lock is not an oracle. No source can lock an account out from another source.
 * Sessions: a 256-bit random token; only its SHA-256 is stored. A sign-in always issues a
   new token and ends the session that was presented, so a planted token is never adopted
   (session fixation). Idle and absolute timeouts apply. A password, role or enabled change

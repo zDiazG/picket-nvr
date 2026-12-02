@@ -127,8 +127,9 @@ file that cannot be read or parsed refuses the node and logs the reason.
   Failed sign-ins are counted in memory, in 15-minute windows, and give `429` with `Retry-After`:
   five per (user name, source address) pair, five per source address whatever the name, and 50 per
   user name from any address. A device that guesses wrong passwords for a known user locks out only
-  its own address; the 50-failure cap stops guessing spread over many addresses and also locks the
-  real user until the oldest failure ages out. The source address is the TCP peer. When the peer is
+  its own address. The 50-failure cap stops guessing spread over many addresses; it refuses only
+  addresses that already failed for that name, so the real user still signs in from a clean
+  address. A hub restart clears every counter. The source address is the TCP peer. When the peer is
   loopback, or `trust_forwarded_for` is true, it is the last entry of `X-Forwarded-For`, the one the
   proxy wrote. Set `trust_forwarded_for` when the proxy runs on another host, and only if nothing
   else can reach the hub's port, because a direct client could then name any address.
