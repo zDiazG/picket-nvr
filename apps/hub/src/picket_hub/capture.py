@@ -95,13 +95,13 @@ def capture_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key)
         hub().accounts.audit(action, outcome, actor=session.user, address=client_key(request),
                              target=("camera", camera_id), request_id=request.state.request_id)
 
-    async def authorize(camera_id: str, session: Session, need: str = "view_live") -> None:
-        """404 for a camera the caller cannot see; 403 capture_grant_required without the live grant."""
+    async def authorize(camera_id: str, session: Session, need: tuple[str, ...] = ("view_live",)) -> None:
+        """404 for a camera the caller cannot see; 403 capture_grant_required without any grant in `need`."""
         visible = await run_in_threadpool(hub().camera, camera_id) is not None
         actions = await run_in_threadpool(hub().accounts.actions_for, session.user, camera_id) if visible else []
         if not actions:
             raise ApiError(404, "not_found", "no such camera")
-        if need not in actions:
+        if not set(need) & set(actions):
             raise ApiError(403, "capture_grant_required", "you do not hold the live grant on this camera")
 
     @api.post("/cameras/{camera_id}/capture")
@@ -160,7 +160,8 @@ def capture_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key)
                          from_: Annotated[str | None, Query(alias="from")] = None,
                          to: str | None = None, cursor: Annotated[str | None, Query(max_length=512)] = None,
                          limit: Annotated[int, Query(ge=1, le=500)] = 100):
-        await authorize(camera_id, session)
+        # Either grant lists clips: the archive grant all of them, the live grant the last day.
+        await authorize(camera_id, session, ("view_live", "view_archive"))
         full = "view_archive" in await run_in_threadpool(hub().accounts.actions_for, session.user, camera_id)
         if not full:   # the live grant sees only the recent clips
             floor = datetime.now(timezone.utc) - timedelta(seconds=RECENT_CLIP_SECONDS)
