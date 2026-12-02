@@ -53,6 +53,9 @@ class PtzTarget:
     client_factory: Callable[[], object]
     profile_token: str
     capabilities: dict = field(default_factory=dict)   # the result of probe_capabilities
+    # The longest move the camera honours (its vendor quirk). The camera ends a longer ContinuousMove
+    # on its own, so the timer, the audit line and the answer must not claim more than this.
+    max_seconds: float | None = None
 
 
 class PtzController:
@@ -151,7 +154,8 @@ class PtzController:
             raise PtzError(400, "bad-duration") from None
         if not math.isfinite(duration):
             raise PtzError(400, "bad-duration")
-        duration = max(MIN_SECONDS, min(self.max_seconds, duration))
+        limit = self.max_seconds if target.max_seconds is None else min(self.max_seconds, target.max_seconds)
+        duration = max(MIN_SECONDS, min(limit, duration))
         detail = f"camera={camera_id} move pan={pan_v:g} tilt={tilt_v:g} zoom={zoom_v:g} seconds={duration:g}"
         with self._exclusive(camera_id, self.lock_wait):
             if self._closed:

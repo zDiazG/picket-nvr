@@ -554,6 +554,11 @@ class VendorQuirks(PtzCase):
         self.assertEqual(self.log("Stop"), [])
         self.assertEqual(self.log("ContinuousMove")[-1][2:5], (0.0, 0.0, 0.0))
 
+    def test_the_target_carries_the_vendor_move_limit(self) -> None:
+        self.build()
+        self.probe()
+        self.assertEqual(self.ptz.controller.targets["cam01"].max_seconds, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
