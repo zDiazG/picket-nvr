@@ -116,7 +116,9 @@ class Hub:
         self.db = Database(config.data_dir / "hub.sqlite3")
         self.accounts = Accounts(self.db, config.session)
         self.throttle = Throttle()   # per (user name, address), per address, and the signed-in password checks
-        self.user_throttle = Throttle(limit=50, window=900)   # per user name from anywhere: distributed guessing
+        # Per user name from anywhere, against distributed guessing; applied only to addresses that
+        # failed for that name (see sign_in).
+        self.user_throttle = Throttle(limit=50, window=900)
         self.setup_throttle = Throttle(limit=5, window=900)
         self.signup_throttle = Throttle(limit=5, window=3600)
         self.setup_token_path = config.data_dir / "setup-token"
@@ -364,7 +366,11 @@ def create_app(config: Config) -> FastAPI:
         address = client_key(request)
         pair_key, address_key = f"pair:{body.user_name}|{address}", f"ip:{address}"
         user_key = f"user:{body.user_name}"
-        wait = max(hub.throttle.retry_after(pair_key, address_key), hub.user_throttle.retry_after(user_key))
+        wait = hub.throttle.retry_after(pair_key, address_key)
+        # The per-name cap stops guessing spread over many addresses. It refuses only addresses
+        # that already failed for this name, so it cannot lock the owner out from a clean address.
+        if hub.throttle.has_failures(pair_key):
+            wait = max(wait, hub.user_throttle.retry_after(user_key))
         if wait:
             raise ApiError(429, "too_many_requests", "too many failed sign-ins; try again later",
                            {"Retry-After": str(wait)})

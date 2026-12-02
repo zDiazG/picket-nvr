@@ -643,6 +643,11 @@ class Throttle:
                 for key in list(self._failures):
                     self._trim(key)
 
+    def has_failures(self, key: str) -> bool:
+        """True when `key` has a failure inside the window."""
+        with self._lock:
+            return bool(self._trim(key))
+
     def success(self, key: str) -> None:
         with self._lock:
             self._failures.pop(key, None)
