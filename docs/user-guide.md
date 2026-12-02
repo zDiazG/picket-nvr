@@ -177,7 +177,9 @@ Clips appear in two places:
 - **Media** in the menu. It lists the clips of every camera you may see, grouped by day. Use these
   filters:
   - **Cameras**: choose which cameras to show. **All** and **None** are shortcuts.
-  - **Type**: **All types**, **Manual** or **Motion**.
+  - **Type**: **All types**, **Manual**, **Motion** or **24/7 recording**.
+  - **Show 24/7**: shows or hides the 24/7 recording of each day. Your choice is kept in this
+    browser.
   - **Period**: **Last 24 hours**, **Last 7 days** (the default) or **Last 30 days**.
 
   Select **Show more** to see the next 24 clips.
@@ -187,6 +189,12 @@ Viewers with only live access see the last 24 hours on the Media page. Those cam
 
 Each clip card shows a still picture, a title with the camera, the start time and the quality
 (**FHD** for the main stream, **SD** for the sub stream), and the clip type.
+
+Below the clips of each day, a folded **24/7 recording** row holds the continuous recording, one
+card per hour. These cards carry a **24/7 · SD** mark on the picture and a coloured edge, a title
+such as `cam01 · 26/11/2026 08:00–09:00 · SD · 24/7`, and the recorded minutes with any gaps. An
+hour plays as one piece across the recording's internal joins. Only viewers with archive access see
+24/7 recording.
 
 ### Play a clip
 

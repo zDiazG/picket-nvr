@@ -145,3 +145,69 @@ describe('Media page', () => {
     expect(screen.getAllByRole('article')).toHaveLength(30);
   });
 });
+
+describe('Media page, 24/7 recording', () => {
+  const hourAgoStart = () => {
+    const now = Date.now();
+    return new Date(now - (now % 3_600_000) - 3_600_000);
+  };
+  const coverage = () => {
+    const h = hourAgoStart();
+    return json(200, {
+      camera_id: 'cam01',
+      intervals: [{ start_utc: h.toISOString(), end_utc: new Date(h.getTime() + 47 * 60_000).toISOString(), state: 'recorded', media_ids: ['00000000-0000-4000-8000-0000000000aa'] }],
+      next_cursor: null,
+    });
+  };
+  const routes = {
+    'GET /cameras/cam01/clips': () => json(200, { clips: [clipAt(1, 'cam01', 0.2)], next_cursor: null }),
+    'GET /cameras/cam01/coverage': coverage,
+  };
+
+  it('shows 24/7 hours below the day clips by default, marked as 24/7 and SD, and plays an hour as a playlist', async () => {
+    open([withActions('cam01', 'Front door', FULL)], routes);
+    const user = userEvent.setup();
+    const strip = await screen.findByText(/24\/7 recording · 1 h/);
+    const cards = await screen.findAllByRole('article');
+    expect(cards.map((c) => c.getAttribute('data-kind'))).toEqual(['manual', 'continuous']);
+    const hour = cards[1] as HTMLElement;
+    expect(within(hour).getByTestId('badge-247')).toHaveTextContent('24/7 · SD');
+    expect(within(hour).getByText(/· SD · 24\/7$/)).toBeInTheDocument();
+    expect(within(hour).getByText('47 min · 24/7 recording')).toBeInTheDocument();
+    await user.click(strip);
+    await user.click(within(hour).getByRole('button', { name: /^Play/ }));
+    expect(hour.querySelector('video')).not.toBeNull();
+    expect(within(hour).queryByRole('link', { name: /^Download/ })).toBeNull();
+  });
+
+  it('hides the hours with the toggle, remembers it, and shows only them with the type filter', async () => {
+    open([withActions('cam01', 'Front door', FULL)], routes);
+    const user = userEvent.setup();
+    await screen.findByText(/24\/7 recording · 1 h/);
+    await user.click(screen.getByRole('checkbox', { name: 'Show 24/7' }));
+    expect(screen.queryByText(/24\/7 recording · 1 h/)).toBeNull();
+    expect(localStorage.getItem('picket.media.show247')).toBe('off');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Type' }), 'continuous');
+    const cards = await screen.findAllByRole('article');
+    expect(cards.map((c) => c.getAttribute('data-kind'))).toEqual(['continuous']);
+  });
+
+  it('asks no coverage for a camera with only the live grant', async () => {
+    const hub = open([withActions('cam01', 'Front door', ['view_live'])], routes);
+    await screen.findAllByRole('article');
+    expect(hub.find('GET', '/cameras/cam01/coverage')).toHaveLength(0);
+    expect(screen.queryByText(/24\/7 recording · /)).toBeNull();
+  });
+
+  it('puts the hours in a tab of their own in the tab layout', async () => {
+    localStorage.setItem('picket.dev.continuousLayout', 'tab');
+    open([withActions('cam01', 'Front door', FULL)], routes);
+    const user = userEvent.setup();
+    let cards = await screen.findAllByRole('article');
+    expect(cards.map((c) => c.getAttribute('data-kind'))).toEqual(['manual']);
+    expect(screen.queryByRole('checkbox', { name: 'Show 24/7' })).toBeNull();
+    await user.click(screen.getByRole('tab', { name: '24/7' }));
+    cards = await screen.findAllByRole('article');
+    expect(cards.map((c) => c.getAttribute('data-kind'))).toEqual(['continuous']);
+  });
+});
