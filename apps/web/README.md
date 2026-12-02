@@ -129,8 +129,9 @@ do too. Markers of expired footage are dimmed.
 - The server holds the deadline. The page asks for the state every 10 s and shows the time
   left as a countdown, such as `-1:30:00`.
 - While recording, the button reads Recording and a click stops it. The menu gives way to the
-  countdown. The fill and the REC dot breathe slowly, and a sheen crosses the label every six
-  seconds. Reduced motion turns the animation off.
+  countdown. The fill and the REC dot pulse together every 1.6 s, a ring grows from the dot on
+  each pulse, and a sheen crosses the label about every 3 s. The recording animation switch and
+  reduced motion stop the animation; the indicator stays.
 - Stopping keeps the parts already saved, and the note says so. Notes appear in a popup under
   the control for 12 s. A click keeps the note, and a click elsewhere or Escape closes it.
 - Two arrangements exist. `button-first` (the project default) keeps the button on the left

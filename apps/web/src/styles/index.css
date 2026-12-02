@@ -155,8 +155,8 @@ body {
 }
 
 /* Manual recording. RECORD and RECORDING share one red: the outline, the label and the fill
-   of RECORDING. The fill and the dot breathe slowly and then rest; the sheen crosses the label
-   once in a while. Only opacity and transform animate. With recording motion off the indicator
+   of RECORDING. The fill and the dot pulse together, the dot's ring grows and fades on each
+   pulse, and the sheen crosses the label every few seconds. Only opacity and transform animate. With recording motion off the indicator
    stays, static. */
 .record-button,
 .rec-button {
@@ -192,8 +192,8 @@ body {
   inset: 0;
   z-index: -1;
   background: var(--danger);
-  /* The fill comes in once, then breathes. */
-  animation: rec-fill 0.35s ease-out, rec-breathe 2.8s ease-in-out 0.35s infinite;
+  /* The fill comes in once, then pulses. */
+  animation: rec-fill 0.35s ease-out, rec-pulse 1.6s ease-in-out 0.35s infinite;
 }
 .rec-sheen {
   position: absolute;
@@ -201,15 +201,25 @@ body {
   width: 40%;
   background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.3), transparent);
   transform: translateX(-120%) skewX(-20deg);
-  animation: rec-sheen 6s ease-in-out infinite;
+  animation: rec-sheen 3.2s ease-in-out infinite;
 }
 .rec-dot {
-  width: 0.7rem;
-  height: 0.7rem;
+  width: 0.8rem;
+  height: 0.8rem;
   border-radius: 9999px;
   background: var(--danger);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 30%, transparent);
-  animation: rec-breathe 2.8s ease-in-out infinite;
+  animation: rec-pulse 1.6s ease-in-out infinite;
+}
+/* The ring starts at the dot's edge on each pulse, grows and fades. */
+.rec-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--danger);
+  opacity: 0;
+  animation: rec-ring 1.6s ease-out infinite;
 }
 /* The length menu leaves downwards, the countdown arrives from above. */
 .slot-in {
@@ -235,25 +245,33 @@ body {
     opacity: 0;
   }
 }
-/* Same keyframes and length for the dot and the fill, so they breathe together: lit, dimmed, then rest. */
-@keyframes rec-breathe {
+/* Same keyframes and length for the dot, its ring and the fill, so they pulse together. */
+@keyframes rec-pulse {
   0%,
   100% {
     opacity: 1;
   }
-  20% {
-    opacity: 0.35;
-  }
-  40% {
-    opacity: 1;
+  50% {
+    opacity: 0.4;
   }
 }
-/* One sweep at the start of each six-second cycle; the rest of the cycle the sheen is off the label. */
+@keyframes rec-ring {
+  0% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+/* One sweep at the start of each cycle; the rest of the cycle the sheen is off the label. */
 @keyframes rec-sheen {
   0% {
     transform: translateX(-120%) skewX(-20deg);
   }
-  18%,
+  30%,
   100% {
     transform: translateX(320%) skewX(-20deg);
   }
@@ -262,6 +280,7 @@ body {
   :root:not([data-motion-recording]) .rec-button::before,
   :root:not([data-motion-recording]) .rec-sheen,
   :root:not([data-motion-recording]) .rec-dot,
+  :root:not([data-motion-recording]) .rec-dot::after,
   :root:not([data-motion-interface]) .slot-in,
   :root:not([data-motion-interface]) .slot-out {
     animation: none;
@@ -273,6 +292,7 @@ body {
 [data-motion-recording='off'] .rec-button::before,
 [data-motion-recording='off'] .rec-sheen,
 [data-motion-recording='off'] .rec-dot,
+[data-motion-recording='off'] .rec-dot::after,
 [data-motion-interface='off'] .slot-in,
 [data-motion-interface='off'] .slot-out {
   animation: none;
