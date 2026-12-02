@@ -105,7 +105,8 @@ def probe_camera(camera: config_module.Camera, credential_dirs, client_class=onv
         factory: Callable[[], object] = lambda: shared  # noqa: E731
     else:
         factory = lambda c=camera, u=user, w=password: client_class(c.onvif, u, w, vendor=c.vendor)  # noqa: E731
-    return READY, PtzTarget(camera.id, factory, chosen.token, found)
+    limit = min(onvif.MAX_MOVE_SECONDS, onvif.quirks_for(camera.vendor).max_move_seconds)
+    return READY, PtzTarget(camera.id, factory, chosen.token, found, max_seconds=limit)
 
 
 class CommandLog:

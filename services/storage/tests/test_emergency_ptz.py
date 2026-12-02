@@ -79,6 +79,16 @@ class Moves(PtzCase):
         self.assertAlmostEqual(float(move[2]), 1.0, places=2)
         self.assertEqual(json.loads(self.post("move", {"pan": 1, "seconds": 0}).read_all())["seconds"], 0.1)
 
+    def test_a_camera_limit_below_the_pad_limit_bounds_the_move(self) -> None:
+        # A camera that ends ContinuousMove after 1 s: the pad must not hold a 5 s timer or report 5 s.
+        target = self.controller.targets["cam01"]
+        self.controller.targets["cam01"] = PtzTarget(target.camera_id, target.client_factory, target.profile_token,
+                                                     target.capabilities, max_seconds=1.0)
+        body = json.loads(self.post("move", {"pan": 1, "seconds": 5}).read_all())
+        self.assertEqual(body["seconds"], 1.0)
+        self.assertTrue(any("seconds=1 " in d or d.endswith("seconds=1") for d in self.audit_details()), self.audit_details())
+        self.assertTrue(wait_for(lambda: self.ptz_calls("Stop"), timeout=2.5), "the timer must follow the camera limit")
+
     def test_bad_input_is_rejected_without_touching_the_camera(self) -> None:
         for body in ({"pan": "fast"}, {"pan": float("nan")}, {"pan": 1, "seconds": "long"}, {}, {"zoom": 0}):
             raw = json.dumps(body).replace("NaN", "NaN").encode()
