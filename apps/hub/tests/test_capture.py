@@ -226,6 +226,13 @@ class TestClipAccess:
         assert viewer.get(f"{API}/media/{clips['old']}").status_code == 200
         assert viewer.get(f"{API}/media/{clips['recent']}").status_code == 200
 
+    def test_the_archive_grant_alone_lists_and_plays_every_clip(self, capture, storage, clips):
+        viewer = user(capture, "archive-only", ("view_archive",))
+        assert viewer.get(f"{API}/cameras/cam01/clips").status_code == 200
+        query = [r for r in storage.requests if r["path"] == "/v1/clips"][-1]["query"]
+        assert "from" not in query
+        assert viewer.get(f"{API}/media/{clips['old']}").status_code == 200
+
     def test_the_live_grant_is_limited_to_the_last_day(self, capture, storage, clips):
         viewer = user(capture, "watcher", ("view_live",))
         assert viewer.get(f"{API}/cameras/cam01/clips").status_code == 200
