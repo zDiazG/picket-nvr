@@ -1,6 +1,6 @@
 # Security review
 
-This review checks the claims in [security.md](security.md) against the tracked code, and
+This review checks the claims in [security.md](../security.md) against the tracked code, and
 looks for issues the document does not cover. It records what was traced, what was not, and
 what should change. It does not change code.
 

@@ -204,5 +204,5 @@ that expire within 30 days.
 
 ## Status of the roles
 
-The validation status is set out in the [root README](../README.md#status). The deploy tool's
+The validation status of each component is in the [roadmap](roadmap.md#component-status). The deploy tool's
 vision and hub roles are tested on a fake host only.
