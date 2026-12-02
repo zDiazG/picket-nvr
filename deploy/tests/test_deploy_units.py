@@ -127,6 +127,14 @@ class StorageUnitTests(unittest.TestCase):
         self.assertIn("RequiresMountsFor=/srv/picket-media", text)
         self.assertNotIn("WorkingDirectory=", text)
 
+    def test_every_role_stops_its_children_through_the_service(self) -> None:
+        # FFmpeg writes its open segment only when the service stops it alone; a second signal
+        # from systemd makes it exit without the segment.
+        for text in (unit.render_unit(fakes.make_descriptor()), render(VISION), render(HUB)):
+            with self.subTest(text.splitlines()[1]):
+                self.assertEqual(directive_lines(text, "KillMode"), ["KillMode=mixed"])
+                self.assertEqual(directive_lines(text, "TimeoutStopSec"), ["TimeoutStopSec=120"])
+
 
 class HelperAcceptsUnitsTests(unittest.TestCase):
     """The root helper validates every unit it writes. Vision and hub units must pass that check."""

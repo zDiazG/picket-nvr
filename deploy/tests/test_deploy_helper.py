@@ -278,6 +278,10 @@ class HelperTests(unittest.TestCase):
                                             "LoadCredential=k:/etc/shadow"),
             "writable path": good.replace("ReadWritePaths=/srv/picket-media", "ReadWritePaths=/etc"),
             "stray line": good + "garbage\n",
+            "kill only the main process": good.replace("[Service]\n", "[Service]\nKillMode=process\n"),
+            "kill nothing": good.replace("[Service]\n", "[Service]\nKillMode=none\n"),
+            "endless stop": good.replace("[Service]\n", "[Service]\nTimeoutStopSec=infinity\n"),
+            "long stop": good.replace("[Service]\n", "[Service]\nTimeoutStopSec=601\n"),
         }
         for label, text in bad_units.items():
             with self.subTest(label):

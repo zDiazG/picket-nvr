@@ -103,7 +103,8 @@ UNIT_KEYS = {
                 "ProtectSystem", "ProtectHome", "PrivateTmp", "PrivateDevices", "ProtectKernelTunables",
                 "ProtectKernelModules", "ProtectControlGroups", "RestrictAddressFamilies", "RestrictRealtime",
                 "LockPersonality", "SystemCallArchitectures", "UMask", "MemoryMax", "Restart", "RestartSec",
-                "SupplementaryGroups", "RestrictNamespaces", "ProtectClock", "ProtectHostname"},
+                "SupplementaryGroups", "RestrictNamespaces", "ProtectClock", "ProtectHostname", "KillMode",
+                "TimeoutStopSec"},
     "Install": {"WantedBy"},
 }
 EXEC_KEYS = {"ExecCondition", "ExecStart"}
@@ -508,6 +509,11 @@ class Helper:
                 raise Refused("unit User and Group must be picket-* accounts")
             if key == "SupplementaryGroups" and not all(ACCOUNT.match(v) for v in value.split()):
                 raise Refused("unit SupplementaryGroups must be picket-* groups")
+            # Only modes that end every process of the unit on stop.
+            if key == "KillMode" and value not in ("mixed", "control-group"):
+                raise Refused("unit KillMode must be mixed or control-group")
+            if key == "TimeoutStopSec" and not (re.fullmatch(r"[1-9][0-9]{0,2}", value) and int(value) <= 600):
+                raise Refused("unit TimeoutStopSec must be whole seconds up to 600")
             if key in EXEC_KEYS and not (value.startswith("/usr/bin/") or value.startswith("/opt/picket/")):
                 raise Refused("unit commands must start with an absolute path in /usr/bin or /opt/picket, no prefix")
             if key == "Environment" and not all(re.match(r"^PYTHON[A-Z]*=[A-Za-z0-9_./-]+\Z", v) for v in value.split()):

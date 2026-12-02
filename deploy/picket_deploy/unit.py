@@ -55,6 +55,11 @@ LockPersonality=yes
 SystemCallArchitectures=native
 UMask=0027
 MemoryMax={desc.memory_max}
+# Stop signals the service alone; it stops its FFmpeg children in order, so they write their open
+# segment. With the default (control-group) systemd signals FFmpeg too, and a second signal makes
+# FFmpeg exit without writing the segment. Whatever is left when the service exits is killed.
+KillMode=mixed
+TimeoutStopSec=120
 Restart=on-failure
 RestartSec=5
 
@@ -111,6 +116,11 @@ LockPersonality=yes
 SystemCallArchitectures=native
 UMask=0027
 MemoryMax={desc.memory_max}
+# Stop signals the service alone; it stops its FFmpeg children in order, so they write their open
+# segment. With the default (control-group) systemd signals FFmpeg too, and a second signal makes
+# FFmpeg exit without writing the segment. Whatever is left when the service exits is killed.
+KillMode=mixed
+TimeoutStopSec=120
 Restart=on-failure
 RestartSec=5
 

@@ -147,6 +147,12 @@ a healthy unit (`--health-timeout`, 30 seconds by default). A failure after the 
 restores it when the migration had started, switches `current` back and restarts the
 previous release. The new release directory stays installed.
 
+Stopping the unit loses no recording. The unit uses `KillMode=mixed`: systemd signals the
+service only, and the service stops each FFmpeg recorder in turn so it writes its open segment,
+then stops the restreamer. Anything still running when the service exits, or after
+`TimeoutStopSec` (120 seconds), is killed. `upgrade` does not rewrite the unit; when a release
+changes it, run `picket-deploy apply` before the upgrade.
+
 `picket-deploy rollback --yes` restores the backup taken before the last upgrade and
 switches back to the previous release. It refuses without `--yes`, when no pre-upgrade
 backup is recorded, when the backup belongs to another upgrade, or when the previous release
