@@ -68,9 +68,26 @@ async function registration(): Promise<ServiceWorkerRegistration | null> {
 /** The hash route as a URL the worker can open in a new window. */
 const appUrl = (route: string) => `/#${route}`;
 
-async function showSystem(title: string, body: string, tag: string, route: string, onClick: (route: string) => void): Promise<boolean> {
+/** Counts system notifications in this module, so two made in the same millisecond still differ. */
+let sequence = 0;
+
+/**
+ * A browser tag no earlier notification has. A browser that gets a notification with a tag it
+ * already shows replaces that one without a new popup, so a reused tag can look like nothing was
+ * sent. The logical key stays in the tag so the entry is still recognisable in the system list.
+ */
+function browserTag(key: string): string {
+  sequence += 1;
+  return `picket:${key}:${Date.now().toString(36)}-${sequence.toString(36)}`;
+}
+
+/**
+ * Shows one system notification. `key` is the logical key of the notice (see `Notice.tag`);
+ * each call gets its own browser tag and no `renotify`, so every notification shows as new.
+ */
+export async function showSystem(title: string, body: string, key: string, route: string, onClick: (route: string) => void): Promise<boolean> {
   if (readPermission() !== 'granted') return false;
-  const options: NotificationOptions = { body, tag, icon: NOTIFY_ICON, data: { url: appUrl(route), route } };
+  const options: NotificationOptions = { body, tag: browserTag(key), icon: NOTIFY_ICON, data: { url: appUrl(route), route, key } };
   const reg = await registration();
   try {
     if (reg) {
