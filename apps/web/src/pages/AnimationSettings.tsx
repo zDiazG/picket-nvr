@@ -4,10 +4,10 @@ import { Card } from '../components/ResourceView.tsx';
 import { EYE_ACTIONS, type EyeAction } from '../lib/eye/actions.ts';
 import { playEye } from '../lib/eye/scheduler.ts';
 import { BRAND_ACTIONS, CATEGORIES, EMPTY_OVERRIDE, MIN_PAUSE_SCALE, followsSystem, type BrandAction, type MotionCategory } from '../lib/motion.ts';
-
-const FOLLOW_NONE: Record<MotionCategory, boolean> = { brand: false, recording: false, interface: false };
 import { useMotion } from '../motion.tsx';
 import { describeAuthError } from './AuthForm.tsx';
+
+const FOLLOW_NONE: Record<MotionCategory, boolean> = { brand: false, recording: false, interface: false };
 
 const CATEGORY_LABEL: Record<MotionCategory, string> = {
   brand: 'Logo eye',

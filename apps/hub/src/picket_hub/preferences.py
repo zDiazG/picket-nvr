@@ -47,8 +47,8 @@ FOREGROUNDS = ("text", "muted", "accent", "danger", "ok")
 BACKGROUNDS = ("bg", "surface", "raised")
 
 # follow_system: the categories that obey the browser's reduced-motion request when the user set
-# nothing. None by default: the switches decide, so a reduced-motion request does not hide the
-# recording indicator.
+# nothing. No category does by default: the switches decide, so a reduced-motion request does not
+# hide the recording indicator.
 DEFAULT_FOLLOW_SYSTEM = {"brand": False, "recording": False, "interface": False}
 DEFAULT_MOTION = {"enabled": True, "categories": {"brand": True, "recording": True, "interface": True},
                   "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True,
