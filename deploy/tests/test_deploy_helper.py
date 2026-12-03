@@ -443,6 +443,247 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(self.module.main(["create-user", "picket-x"]), 2)
 
 
+class MakeVenvTests(unittest.TestCase):
+    """make-venv and the venv paths of the helper. Every command is recorded, never run: the capture
+    fake creates the venv directory tree the real module would, and returns scripted exit codes."""
+
+    USER = "picket-hub"
+    RELEASE = "/opt/picket/hub/1.0"
+    PIP_ARGS = ["-m", "pip", "install", "--no-input", "--disable-pip-version-check", "--require-hashes",
+                "--only-binary", ":all:", "--no-deps", "-r", "/opt/picket/hub/1.0/requirements.lock"]
+    DROP = ["setpriv", "--reuid=picket-hub", "--regid=picket-hub", "--clear-groups", "--no-new-privs",
+            "--inh-caps=-all", "--bounding-set=-all", "--"]
+    HUB_VENV = fakes.HUB_TEXT + 'python = "venv"\n'
+    VISION_VENV = fakes.VISION_TEXT + 'python = "venv"\n'
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.root = base / "root"
+        self.outside = base / "outside-file"
+        self.outside.write_text("keep\n")
+        self.outside.chmod(0o600)
+        for path in ("etc/picket", "opt/picket/hub/1.0", "opt/picket/vision/1.0", "opt/picket/storage/1.0",
+                     "var/lib/picket/hub", "var/lib/picket/storage", "work"):
+            (self.root / path).mkdir(parents=True)
+        self.lock = (Path(__file__).resolve().parents[2] / "apps/hub/requirements.lock").read_text()
+        (self.root / "opt/picket/hub/1.0/requirements.lock").write_text(self.lock)
+        self.module = fakes.load_helper_module()
+        self.calls: list[list[str]] = []
+        self.chowns: list[tuple[str, str, str]] = []
+        self.owners_at_pip: list[tuple[str, str, str]] = []
+        self.results: dict[str, tuple[int, str, str]] = {}
+        self.venv_link_target: str | None = None
+        self.helper = self.module.Helper(
+            root=self.root, trusted_uids={os.getuid()}, chown=lambda p, o, g: self.chowns.append((str(p), o, g)),
+            run=lambda argv: None, ismount=lambda p: True, capture=self.capture)
+
+    def capture(self, argv):
+        self.calls.append(argv)
+        if argv[:3] == ["/usr/bin/python3", "-m", "venv"]:
+            venv = self.root / argv[3].lstrip("/")
+            (venv / "bin").mkdir(parents=True)
+            (venv / "lib/python3/site-packages").mkdir(parents=True)
+            (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
+            target = self.venv_link_target or "/usr/bin/python3"
+            (venv / "bin/python").symlink_to(target)
+            return self.results.get("venv", (0, "", ""))
+        if "pip" in argv:
+            self.owners_at_pip = list(self.chowns)
+            python = argv[argv.index("-m") - 1]  # <release>/venv/bin/python
+            site = self.root / python.lstrip("/").removesuffix("/bin/python") / "lib/python3/site-packages"
+            (site / "fastapi.py").write_text("")
+            return self.results.get("pip", (0, "", ""))
+        return self.results.get("import", (0, "", ""))
+
+    def venv(self, release: str = RELEASE) -> Path:
+        return self.root / release.lstrip("/") / "venv"
+
+    def make(self, release: str = RELEASE, user: str = USER):
+        return self.helper.dispatch(["make-venv", release, user])
+
+    def refused(self, *argv: str) -> None:
+        with self.assertRaises(self.module.Refused):
+            self.helper.dispatch(list(argv))
+
+    def assert_no_venv_left(self) -> None:
+        self.assertFalse(os.path.lexists(self.venv()))
+        self.assertEqual([p for p in (self.root / "var/lib/picket").iterdir() if p.name.startswith(".picket-run-")], [])
+
+    def test_builds_the_venv_with_exactly_these_commands(self) -> None:
+        self.assertEqual(self.make(), "created")
+        self.assertEqual(self.calls[0], ["/usr/bin/python3", "-m", "venv", "/opt/picket/hub/1.0/venv"])
+        pip = self.calls[1]
+        self.assertEqual(pip[:8], self.DROP)
+        self.assertEqual(pip[8], "env")
+        self.assertEqual(pip[-(len(self.PIP_ARGS) + 1):], ["/opt/picket/hub/1.0/venv/bin/python"] + self.PIP_ARGS)
+        env = pip[9:pip.index("/opt/picket/hub/1.0/venv/bin/python")]
+        self.assertEqual(env[:2], ["-i", "PATH=/usr/bin:/bin"])
+        self.assertIn("PIP_CONFIG_FILE=/dev/null", env)
+        self.assertIn("PIP_NO_CACHE_DIR=1", env)
+        self.assertIn("HOME=/nonexistent", env)
+        self.assertTrue(any(v.startswith("TMPDIR=") and "/.picket-run-" in v for v in env))
+        imports = self.calls[2]
+        self.assertEqual(imports[:8], self.DROP)
+        self.assertEqual(imports[-3:], ["/opt/picket/hub/1.0/venv/bin/python", "-c",
+                                       "import fastapi, uvicorn, argon2"])
+        self.assertEqual(len(self.calls), 3)
+
+    def test_the_venv_is_root_owned_and_read_only_after_the_build(self) -> None:
+        self.make()
+        venv = str(self.venv())
+        self.assertIn((venv, self.USER, self.USER), self.owners_at_pip)
+        self.assertIn((venv, "root", "root"), self.chowns)
+        self.assertEqual(self.chowns[-1][1:], ("root", "root"))
+        self.assertEqual(oct(os.stat(self.venv()).st_mode & 0o777), "0o755")
+        site = self.venv() / "lib/python3/site-packages/fastapi.py"
+        self.assertEqual(oct(os.stat(site).st_mode & 0o777), "0o644")
+
+    def test_a_link_inside_the_venv_is_not_followed_when_sealed(self) -> None:
+        self.venv_link_target = str(self.outside)
+        self.make()
+        self.assertEqual(oct(os.stat(self.outside).st_mode & 0o777), "0o600")
+        self.assertTrue((self.venv() / "bin/python").is_symlink())
+        self.assertIn((str(self.venv() / "bin/python"), "root", "root"), self.chowns)
+
+    def test_vision_builds_without_the_import_check(self) -> None:
+        (self.root / "opt/picket/vision/1.0/requirements.lock").write_text(self.lock)
+        self.make("/opt/picket/vision/1.0", "picket-vision")
+        self.assertEqual(len(self.calls), 2)
+        self.assertNotIn("-c", self.calls[1])
+
+    def test_storage_and_bad_paths_are_refused_before_any_command(self) -> None:
+        (self.root / "opt/picket/storage/1.0/requirements.lock").write_text(self.lock)
+        for argv in (
+            ["make-venv", "/opt/picket/storage/1.0", "picket-storage"],
+            ["make-venv", "/opt/picket/hub", "picket-hub"],
+            ["make-venv", "/opt/picket/hub/1.0/..", "picket-hub"],
+            ["make-venv", "/opt/picket/other/1.0", "picket-hub"],
+            ["make-venv", "/etc/picket/hub", "picket-hub"],
+            ["make-venv", "/opt/picket/hub/9.9", "picket-hub"],
+            ["make-venv", self.RELEASE, "root"],
+            ["make-venv", self.RELEASE, "mallory"],
+            ["make-venv", self.RELEASE, "picket-"],
+            ["make-venv", self.RELEASE, "picket-hub;rm"],
+        ):
+            with self.subTest(argv=argv):
+                self.refused(*argv)
+        self.refused("make-venv", self.RELEASE)
+        self.refused("make-venv", self.RELEASE, self.USER, "extra")
+        self.assertEqual(self.calls, [])
+
+    def test_missing_or_linked_lock_is_refused(self) -> None:
+        (self.root / "opt/picket/hub/1.0/requirements.lock").unlink()
+        self.refused("make-venv", self.RELEASE, self.USER)
+        (self.root / "work/real.lock").write_text(self.lock)
+        (self.root / "opt/picket/hub/1.0/requirements.lock").symlink_to(self.root / "work/real.lock")
+        self.refused("make-venv", self.RELEASE, self.USER)
+        self.assertEqual(self.calls, [])
+
+    def test_an_existing_venv_is_never_replaced(self) -> None:
+        (self.venv() / "bin").mkdir(parents=True)
+        self.refused("make-venv", self.RELEASE, self.USER)
+        self.assertEqual(self.calls, [])
+        self.assertTrue((self.venv() / "bin").is_dir())
+
+    def test_unpinned_or_unhashed_or_option_lines_are_refused(self) -> None:
+        good = self.lock
+        digest = "a" * 64
+        bad = {
+            "range": "fastapi>=0.100 --hash=sha256:" + digest + "\n",
+            "no hash": "fastapi==0.163.0\n",
+            "short hash": "fastapi==0.163.0 --hash=sha256:abc\n",
+            "index option": "--index-url https://example.invalid/simple\n" + good,
+            "direct url": "pkg @ https://example.invalid/pkg.whl --hash=sha256:" + digest + "\n",
+            "editable": "-e ./src\n",
+            "nothing pinned": "# only comments\n",
+            "nested file": "fastapi==0.163.0 --hash=sha256:" + digest + "\n-r other.txt\n",
+        }
+        for label, text in bad.items():
+            with self.subTest(label):
+                (self.root / "opt/picket/hub/1.0/requirements.lock").write_text(text)
+                self.refused("make-venv", self.RELEASE, self.USER)
+        self.assertEqual(self.calls, [])
+
+    def test_check_lock_accepts_the_repository_lock_and_comments(self) -> None:
+        self.module.check_lock(self.lock)
+        self.module.check_lock("fastapi==0.163.0 \\\n    --hash=sha256:" + "b" * 64 + "\n    # via picket-hub\n")
+        with self.assertRaises(self.module.Refused):
+            self.module.check_lock("   \n# nothing\n")
+
+    def test_a_failed_step_removes_the_partial_venv(self) -> None:
+        for label, key in (("venv", "venv"), ("pip", "pip"), ("import", "import")):
+            with self.subTest(label):
+                self.calls.clear()
+                self.results = {key: (1, "", "boom\nlast error line\n")}
+                with self.assertRaises(self.module.Failed) as ctx:
+                    self.make()
+                self.assertIn("last error line", str(ctx.exception))
+                self.assert_no_venv_left()
+                self.assertEqual(self.outside.read_text(), "keep\n")
+
+    def test_output_is_capped_and_only_the_last_line_is_reported(self) -> None:
+        self.results = {"pip": (1, "", "x" * 300_000 + "\nthe end\n")}
+        with self.assertRaises(self.module.Failed) as ctx:
+            self.make()
+        self.assertIn("the end", str(ctx.exception))
+        self.assertLess(len(str(ctx.exception)), 1024)
+
+    def test_install_packages_allows_the_debian_venv_package(self) -> None:
+        (self.root / "etc/os-release").write_text("ID=debian\nVERSION_ID=13\n")
+        self.assertEqual(self.helper.dispatch(["install-packages", "python3-venv"]), "installed")
+        self.refused("install-packages", "python3-venv-evil")
+
+    def test_install_tree_refuses_a_source_that_carries_a_venv(self) -> None:
+        (self.root / "work/src/picket_hub").mkdir(parents=True)
+        (self.root / "work/src/picket_hub/__init__.py").write_text("")
+        (self.root / "work/src/venv/bin").mkdir(parents=True)
+        self.refused("install-tree", "/work/src", "/opt/picket/hub/2.0")
+        self.assertFalse((self.root / "opt/picket/hub/2.0").exists())
+
+    def test_unit_exec_accepts_only_the_roles_own_venv_interpreter(self) -> None:
+        hub = unit.render_unit(fakes.make_descriptor(self.HUB_VENV))
+        self.helper.validate_unit(hub, "hub")
+        vision = unit.render_unit(fakes.make_descriptor(self.VISION_VENV))
+        self.helper.validate_unit(vision, "vision")
+        for role, text in (("storage", hub), ("vision", hub), (None, hub)):
+            with self.subTest(role=role):
+                with self.assertRaises(self.module.Refused):
+                    self.helper.validate_unit(text, role)
+        for path in ("/opt/picket/hub/2.0/venv/bin/python", "/opt/picket/hub/current/venv/bin/python3",
+                     "/opt/picket/hub/current/bin/restreamer",
+                     "/opt/picket/hub/current/venv/bin/../python", "/opt/picket/hub/current/venv/bin/python2"):
+            with self.subTest(path=path):
+                bad = hub.replace("/opt/picket/hub/current/venv/bin/python -m", path + " -m", 1)
+                with self.assertRaises(self.module.Refused):
+                    self.helper.validate_unit(bad, "hub")
+        system = hub.replace("/opt/picket/hub/current/venv/bin/python -m", "/usr/bin/python3 -m", 1)
+        self.helper.validate_unit(system, "hub")
+
+    def test_run_component_uses_the_venv_when_present_and_the_system_otherwise(self) -> None:
+        (self.root / "var/lib/picket/hub/b.tar").write_text("archive")
+        (self.root / "opt/picket/storage/1.0/venv/bin").mkdir(parents=True)
+        (self.root / "opt/picket/storage/1.0/venv/bin/python").symlink_to("/usr/bin/python3")
+        self.venv_link_target = None
+        self.make()
+        self.calls.clear()
+        self.helper.dispatch(["run-component", "verify", self.RELEASE, "/var/lib/picket/hub/b.tar", self.USER])
+        run = self.calls[-1]
+        self.assertIn("/opt/picket/hub/1.0/venv/bin/python", run)
+        self.assertNotIn("/usr/bin/python3", run)
+        (self.root / "opt/picket/hub/2.0").mkdir()
+        self.calls.clear()
+        self.helper.dispatch(["run-component", "verify", "/opt/picket/hub/2.0", "/var/lib/picket/hub/b.tar", self.USER])
+        self.assertIn("/usr/bin/python3", self.calls[-1])
+        self.assertNotIn("/opt/picket/hub/2.0/venv/bin/python", self.calls[-1])
+        (self.root / "var/lib/picket/storage/b.tar").write_text("archive")
+        self.calls.clear()
+        self.helper.dispatch(["run-component", "verify", "/opt/picket/storage/1.0", "/var/lib/picket/storage/b.tar", "picket-storage"])
+        self.assertIn("/usr/bin/python3", self.calls[-1])
+        self.assertNotIn("/opt/picket/storage/1.0/venv/bin/python", self.calls[-1])
+
+
 if __name__ == "__main__":
     unittest.main()
 

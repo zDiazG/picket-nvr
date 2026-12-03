@@ -25,8 +25,20 @@ read once from a staged file that root or the sudo caller owns.
   run-component restore RELEASE ARCHIVE STATE CONFIGDIR MEDIA CREDENTIALS USER [--replace]   (storage)
   run-component restore RELEASE ARCHIVE STATE CONFIGDIR CREDENTIALS USER [--replace]   (hub, vision)
   run-component migrate RELEASE CONFIG STATE USER
+  make-venv RELEASE USER         (hub, vision) build RELEASE/venv from RELEASE/requirements.lock
   ping
   systemctl ACTION [UNIT]
+
+make-venv builds the release's own virtual environment, for a hub or vision release only. Root
+creates it with the system interpreter's venv module (standard library, no packages), hands the
+directory to USER, a picket-* service account, and runs as USER only pip and the import check. Pip
+installs exactly the packages of RELEASE/requirements.lock: the lock must pin each one as
+name==version with --hash=sha256 values, pip runs with --require-hashes, --only-binary :all: and
+--no-deps, and no index, config file or cache is read or kept. Last, root makes the venv root-owned
+and not writable by others. The venv is not checked again at start: root ownership is the protection.
+It is not part of the release tree digest (.tree-sha256), which covers the source tree only. A venv that already exists is
+refused, and a failed build removes its partial venv. Network access to the package index (PyPI by
+default) is needed at this step only.
 
 Exit status: 0 done, 2 refused (bad verb or argument), 1 failed.
 """
@@ -70,7 +82,7 @@ STATE_FILE_MAX = 64 * 1024
 TREE_MAX_FILES = 5000
 TREE_MAX_BYTES = 50 * 1024 * 1024
 PACKAGES = {
-    "debian": {"python3", "ffmpeg", "openssl", "intel-media-va-driver", "intel-opencl-icd"},
+    "debian": {"python3", "python3-venv", "ffmpeg", "openssl", "intel-media-va-driver", "intel-opencl-icd"},
     "arch": {"python", "ffmpeg", "openssl", "intel-media-driver", "intel-compute-runtime"},
 }
 # Extra package files (ADR-0021): package name to the SHA-256 values the helper accepts.
@@ -82,6 +94,14 @@ RESTREAMER_SHA256: frozenset[str] = frozenset({
     "20b46c6910734cb05ecefb234066f36868ff19b42ba1418a7a32e13a3e035712",  # 1.9.15 linux/amd64
 })
 RESTREAMER_MAX = 128 * 1024 * 1024
+# Release virtual environments (make-venv): the roles that may have one, the modules the import check
+# imports after the install (the hub's third-party packages; vision has none yet), and the lock file.
+VENV_ROLES = ("hub", "vision")
+VENV_IMPORTS = {"hub": ("fastapi", "uvicorn", "argon2"), "vision": ()}
+LOCK_NAME = "requirements.lock"
+LOCK_MAX = 1024 * 1024
+LOCK_REQUIREMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9._+!-]+\Z")
+LOCK_HASH = re.compile(r"^--hash=sha256:[0-9a-f]{64}\Z")
 PACKAGE_FILE_SUFFIX = {"debian": ".deb", "arch": ".pkg.tar.zst"}
 PACKAGE_FILE_MAX = 512 * 1024 * 1024
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,63}\Z")
@@ -116,6 +136,26 @@ UNIT_KEYS = {
     "Install": {"WantedBy"},
 }
 EXEC_KEYS = {"ExecCondition", "ExecStart"}
+
+
+def check_lock(text: str) -> None:
+    """A pip-compile lock: each package pinned as name==version with at least one SHA-256 hash.
+
+    Option lines (index URLs, find-links, direct references, constraints) are refused, because pip
+    would act on them. Comments and line continuations are read the way pip reads them."""
+    count = 0
+    for raw in re.sub(r"\\\n", " ", text).splitlines():
+        line = re.sub(r"(^|\s)#.*\Z", "", raw).strip()
+        if not line:
+            continue
+        head, *hashes = line.split()
+        if not LOCK_REQUIREMENT.match(head) or not hashes or not all(LOCK_HASH.match(h) for h in hashes):
+            raise Refused("requirements.lock must pin each package as name==version with --hash=sha256 values")
+        count += 1
+    if not count:
+        raise Refused("requirements.lock pins no package")
+
+
 TMPFILES_LINE = re.compile(r"^d (/[A-Za-z0-9_./-]+) (0[0-7]{3,4}) (root|picket(-[a-z0-9]+)*) (root|picket(-[a-z0-9]+)*) -\Z")
 
 
@@ -376,6 +416,8 @@ class Helper:
         source = self.real(self.check_text_path(src))
         if not source.is_dir() or source.is_symlink() or os.lstat(source).st_uid not in self.trusted_uids:
             raise Refused("source must be a directory owned by root or the caller")
+        if os.path.lexists(source / "venv"):
+            raise Refused("the release source may not contain a venv; make-venv builds it")
         count = total = 0
         for current, dirs, files in os.walk(source):
             dirs[:] = sorted(d for d in dirs if d != "__pycache__")
@@ -498,7 +540,7 @@ class Helper:
         self._run(["systemd-tmpfiles", "--create", str(dest)])
         return "done"
 
-    def validate_unit(self, text: str) -> None:
+    def validate_unit(self, text: str, role: str | None = None) -> None:
         section = None
         for raw in text.splitlines():
             line = raw.strip()
@@ -522,8 +564,14 @@ class Helper:
                 raise Refused("unit KillMode must be mixed or control-group")
             if key == "TimeoutStopSec" and not (re.fullmatch(r"[1-9][0-9]{0,2}", value) and int(value) <= 600):
                 raise Refused("unit TimeoutStopSec must be whole seconds up to 600")
-            if key in EXEC_KEYS and not (value.startswith("/usr/bin/") or value.startswith("/opt/picket/")):
-                raise Refused("unit commands must start with an absolute path in /usr/bin or /opt/picket, no prefix")
+            if key in EXEC_KEYS:
+                program = value.split()[0] if value.split() else ""
+                if program.startswith("/opt/picket/"):
+                    # Only the role's own venv interpreter, through the current link, for hub and vision.
+                    if role not in VENV_ROLES or program != f"/opt/picket/{role}/current/venv/bin/python":
+                        raise Refused("unit commands under /opt/picket may only be the role's venv interpreter")
+                elif not program.startswith("/usr/bin/"):
+                    raise Refused("unit commands must start with an absolute path in /usr/bin or /opt/picket, no prefix")
             if key == "Environment" and not all(re.match(r"^PYTHON[A-Z]*=[A-Za-z0-9_./-]+\Z", v) for v in value.split()):
                 raise Refused("unit Environment may only set PYTHON* variables")
             if key == "LoadCredential":
@@ -538,7 +586,7 @@ class Helper:
         if not UNIT.match(name):
             raise Refused("unit name must be picket-<component>.service")
         text = self.read_staged(src).decode("utf-8", errors="strict")
-        self.validate_unit(text)
+        self.validate_unit(text, UNIT.match(name).group(1))
         folder = self.real("/etc/systemd/system")
         folder.mkdir(parents=True, exist_ok=True)
         self._write_atomic(folder / name, text.encode(), 0o644, "root", "root", False)
@@ -640,6 +688,81 @@ class Helper:
         if kind.endswith("directory") and not real.is_dir() or kind.endswith("file") and not real.is_file():
             raise Refused(f"{kind} does not exist")
         return path
+
+    def _walk_entries(self, base: Path):
+        """The directory itself and every entry under it. Links are listed, never followed."""
+        yield base
+        for current, dirs, files in os.walk(base):
+            for name in dirs + files:
+                yield Path(current) / name
+
+    def _own_tree(self, base: Path, owner: str) -> None:
+        for entry in self._walk_entries(base):
+            self._chown(entry, owner, owner)
+
+    def _seal_tree(self, base: Path) -> None:
+        """Root owns the venv and no one else can write it. Links keep their own owner and mode."""
+        for entry in self._walk_entries(base):
+            self._chown(entry, "root", "root")
+            if entry.is_symlink():
+                continue
+            executable = entry.is_file() and os.stat(entry).st_mode & 0o100
+            os.chmod(entry, 0o755 if entry.is_dir() or executable else 0o644)
+
+    def verb_make_venv(self, release: str, user: str) -> str:
+        """Build <release>/venv for a hub or vision release. See the header for the steps and why."""
+        role = self._release_role(release)
+        if role not in VENV_ROLES:
+            raise Refused("a venv is built for the hub and vision roles only")
+        release = self._existing(release, f"/opt/picket/{role}", "release directory")
+        user = self.owner_arg(user, "user")
+        if user == "root":
+            raise Refused("the venv is built for the service user, never for root")
+        lock_path = f"{release}/{LOCK_NAME}"
+        lock = self.resolve(lock_path, media_ok=False)[0]
+        if not lock.is_file():
+            raise Refused("the release has no requirements.lock file")
+        if lock.stat().st_size > LOCK_MAX:
+            raise Refused("requirements.lock is too large")
+        try:
+            check_lock(lock.read_text(encoding="utf-8"))
+        except UnicodeDecodeError:
+            raise Refused("requirements.lock is not UTF-8 text") from None
+        venv = f"{release}/venv"
+        if os.path.lexists(self.real(venv)):
+            raise Refused("the release already has a venv")
+        stage = self._make_stage(user)
+        python = f"{venv}/bin/python"
+        env = ["env", "-i", "PATH=/usr/bin:/bin", "LC_ALL=C.UTF-8", "HOME=/nonexistent", f"TMPDIR={stage}",
+               "PIP_CONFIG_FILE=/dev/null", "PIP_NO_CACHE_DIR=1", "PYTHONDONTWRITEBYTECODE=1"]
+        try:
+            code, _, err = self._capture(["/usr/bin/python3", "-m", "venv", venv])
+            if code != 0:
+                raise Failed(f"venv creation failed: {self._last_line(err)}")
+            self._own_tree(self.real(venv), user)
+            pip = ["-m", "pip", "install", "--no-input", "--disable-pip-version-check", "--require-hashes",
+                   "--only-binary", ":all:", "--no-deps", "-r", lock_path]
+            code, _, err = self._capture(self._unprivileged(user, env + [python] + pip))
+            if code != 0:
+                raise Failed(f"pip install failed: {self._last_line(err)}")
+            modules = VENV_IMPORTS[role]
+            if modules:
+                code, _, err = self._capture(self._unprivileged(user, env + [python, "-c", f"import {', '.join(modules)}"]))
+                if code != 0:
+                    raise Failed(f"import check failed: {self._last_line(err)}")
+            self._seal_tree(self.real(venv))
+        except BaseException:
+            shutil.rmtree(self.real(venv), ignore_errors=True)
+            raise
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+        return "created"
+
+    @staticmethod
+    def _last_line(text: str | None) -> str:
+        """The last line of a command's error output, read from its last COMPONENT_OUTPUT_MAX bytes."""
+        lines = (text or "")[-COMPONENT_OUTPUT_MAX:].strip().splitlines()
+        return lines[-1] if lines else "no message"
 
     # run-component: the component's code is the caller's code (install-tree copies any tree
     # the caller owns), so it never runs as root. It runs as the service user, with no
@@ -824,6 +947,12 @@ class Helper:
                 self._copy_out(stage, ("config", name), target, "root", user, 0o640)
         return replaced
 
+    def _interpreter(self, release: str, role: str) -> str:
+        """The interpreter of a component command: the release's own venv when it has one, else the system's."""
+        if role in VENV_ROLES and os.path.lexists(self.real(f"{release}/venv/bin/python")):
+            return f"{release}/venv/bin/python"
+        return "/usr/bin/python3"
+
     def _release_role(self, path: str) -> str:
         """The role a release directory belongs to: /opt/picket/<role>/<version>."""
         path = self.check_text_path(path)
@@ -850,7 +979,7 @@ class Helper:
         user = self.owner_arg(args[user_at], "user")
         if user == "root":
             raise Refused("component commands run as the service user, never as root")
-        python = ["/usr/bin/python3", "-m", modules[action]]
+        python = [self._interpreter(release, role), "-m", modules[action]]
         replaced: list[str] = []
         archive_out = None
         check = None
@@ -989,7 +1118,7 @@ class Helper:
 
 
 ARITY = {
-    "create-group": (1, 1), "create-user": (1, 1), "install-file": (5, 6), "make-dir": (4, 4),
+    "create-group": (1, 1), "create-user": (1, 1), "install-file": (5, 6), "make-dir": (4, 4), "make-venv": (2, 2),
     "set-owner-mode": (4, 4), "set-symlink": (2, 2), "install-tree": (2, 2), "write-unit": (2, 2),
     "write-tmpfiles": (2, 2), "register-media-root": (1, 1), "install-packages": (1, 8), "install-package-file": (3, 3), "install-restreamer": (3, 3),
     "ping": (0, 0), "run-component": (2, 9), "read-state-file": (1, 1),
