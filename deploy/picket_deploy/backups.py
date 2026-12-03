@@ -1,4 +1,4 @@
-"""backup and restore: wrappers around the storage component's own backup CLI.
+"""backup and restore: wrappers around each component's own backup CLI.
 
 The component writes and reads the archive; this module only supplies the right paths through
 the root helper, refuses while the service runs, records the result and prints the report.
@@ -16,7 +16,6 @@ from .descriptor import Descriptor
 from .host import Host
 from .runner import RootRunner, RunnerError, Step
 
-COMPONENT = "storage"
 EXIT_WARNINGS = 3
 
 
@@ -57,7 +56,7 @@ def _backup(desc, host, runner, state_dir, online, out, now) -> int:
         out("backup: refused, there is no state directory yet")
         return EXIT_REFUSED
     if _running(host, desc) and not online:
-        out(f"backup: refused, {desc.unit_name} is running. Stop it, or pass --online to back up while it records "
+        out(f"backup: refused, {desc.unit_name} is running. Stop it, or pass --online to back up while it runs "
             "(an online backup is a checkpoint of this node, not an atomic snapshot)")
         return EXIT_REFUSED
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now()))
@@ -76,7 +75,7 @@ def _backup(desc, host, runner, state_dir, online, out, now) -> int:
         append_history(state_dir, "backup", "failed", done, str(exc))
         out(f"backup: failed: {exc}")
         return EXIT_FAILED
-    records.update_component(state_dir, COMPONENT, last_backup={
+    records.update_component(state_dir, desc.role, last_backup={
         "path": archive, "kind": "manual", "time": stamp, "files": created.get("files"),
         "backup_id": created.get("backup_id")})
     append_history(state_dir, "backup", "ok", done, archive)
@@ -104,7 +103,7 @@ def _restore(desc, host, runner, state_dir, archive, replace, out) -> int:
         out(f"restore: refused, the archive must be inside /var/lib/picket (the backup directory is {desc.backup_dir})")
         return EXIT_REFUSED
     if _running(host, desc):
-        out(f"restore: refused, {desc.unit_name} is running. Stop it first; restore must not race the recorder")
+        out(f"restore: refused, {desc.unit_name} is running. Stop it first; restore must not race the service")
         return EXIT_REFUSED
     done: list[Step] = []
     try:
@@ -119,8 +118,12 @@ def _restore(desc, host, runner, state_dir, archive, replace, out) -> int:
     report = _report(result)
     warnings = report.get("warnings") or []
     append_history(state_dir, "restore", "warnings" if warnings else "ok", done, archive)
-    out(f"restore: instance {report.get('instance_id', '?')}, media {report.get('media', {}).get('state', '?')}, "
-        f"databases {report.get('restored', {}).get('databases', '?')}, reindex {report.get('reindex', '?')}")
+    if desc.role == "storage":
+        out(f"restore: instance {report.get('instance_id', '?')}, media {report.get('media', {}).get('state', '?')}, "
+            f"databases {report.get('restored', {}).get('databases', '?')}, reindex {report.get('reindex', '?')}")
+    else:
+        out(f"restore: databases {report.get('restored', {}).get('databases', '?')}, "
+            f"configuration files {report.get('restored', {}).get('config_files', '?')}")
     for warning in warnings:
         out(f"restore: warning: {warning}")
     out("restore: the unit was not started; check credentials and media, then start it")

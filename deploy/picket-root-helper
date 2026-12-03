@@ -22,7 +22,8 @@ read once from a staged file that root or the sudo caller owns.
   install-restreamer DEST SRC SHA256
   run-component backup RELEASE CONFIG DROPIN STATE OUTPUT CREDENTIALS USER
   run-component verify RELEASE ARCHIVE USER
-  run-component restore RELEASE ARCHIVE STATE CONFIGDIR MEDIA CREDENTIALS USER [--replace]
+  run-component restore RELEASE ARCHIVE STATE CONFIGDIR MEDIA CREDENTIALS USER [--replace]   (storage)
+  run-component restore RELEASE ARCHIVE STATE CONFIGDIR CREDENTIALS USER [--replace]   (hub, vision)
   run-component migrate RELEASE CONFIG STATE USER
   ping
   systemctl ACTION [UNIT]
@@ -45,7 +46,7 @@ import sys
 import tempfile
 import time
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 FIXED_PREFIXES = ("/etc/picket", "/opt/picket", "/var/lib/picket")
 HELPER_CONFIG = "/etc/picket/root-helper.toml"
@@ -86,9 +87,16 @@ PACKAGE_FILE_MAX = 512 * 1024 * 1024
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,63}\Z")
 SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 # Component commands (storage only): fixed module, fixed flags, validated paths. Never a free command.
-COMPONENT_MODULES = {"backup": "picket_storage.backup", "verify": "picket_storage.backup",
-                     "restore": "picket_storage.backup", "migrate": "picket_storage.migrate"}
+# The module each role runs for an action. Hub and vision have no migration, and their restore
+# takes no media root, so their restore has one argument less.
+COMPONENT_MODULES = {
+    "storage": {"backup": "picket_storage.backup", "verify": "picket_storage.backup",
+                "restore": "picket_storage.backup", "migrate": "picket_storage.migrate"},
+    "hub": {"backup": "picket_hub.backup", "verify": "picket_hub.backup", "restore": "picket_hub.backup"},
+    "vision": {"backup": "picket_vision.backup", "verify": "picket_vision.backup", "restore": "picket_vision.backup"},
+}
 COMPONENT_ARITY = {"backup": (7, 7), "verify": (3, 3), "restore": (7, 8), "migrate": (4, 4)}
+NO_MEDIA_RESTORE_ARITY = (6, 7)
 CONFIG_FILE_MAX = 1024 * 1024
 ARCHIVE_MAX = 8 * 1024 * 1024 * 1024
 CREDENTIAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
@@ -816,18 +824,33 @@ class Helper:
                 self._copy_out(stage, ("config", name), target, "root", user, 0o640)
         return replaced
 
+    def _release_role(self, path: str) -> str:
+        """The role a release directory belongs to: /opt/picket/<role>/<version>."""
+        path = self.check_text_path(path)
+        parts = PurePosixPath(path).parts
+        if len(parts) != 5 or parts[:3] != ("/", "opt", "picket") or parts[3] not in COMPONENT_MODULES:
+            raise Refused("release directory must be /opt/picket/<storage|hub|vision>/<version>")
+        return parts[3]
+
     def verb_run_component(self, action: str, *args: str) -> str:
-        """Run one of the storage component's own commands as the service user, with fixed flags."""
-        if action not in COMPONENT_MODULES:
-            raise Refused("unknown component action")
-        low, high = COMPONENT_ARITY[action]
+        """Run one of a component's own commands as the service user, with fixed flags. The role
+        is the one whose release directory is named, under /opt/picket/<role>."""
+        if not args:
+            raise Refused("wrong number of arguments for run-component")
+        role = self._release_role(args[0])
+        modules = COMPONENT_MODULES[role]
+        if action not in modules:
+            raise Refused(f"unknown component action for {role}")
+        media_restore = role == "storage"
+        low, high = NO_MEDIA_RESTORE_ARITY if action == "restore" and not media_restore else COMPONENT_ARITY[action]
         if not low <= len(args) <= high:
             raise Refused(f"wrong number of arguments for run-component {action}")
-        release = self._existing(args[0], "/opt/picket/storage", "release directory")
-        user = self.owner_arg(args[-1] if action != "restore" else args[6], "user")
+        release = self._existing(args[0], f"/opt/picket/{role}", "release directory")
+        user_at = (6 if media_restore else 5) if action == "restore" else -1
+        user = self.owner_arg(args[user_at], "user")
         if user == "root":
             raise Refused("component commands run as the service user, never as root")
-        python = ["/usr/bin/python3", "-m", COMPONENT_MODULES[action]]
+        python = ["/usr/bin/python3", "-m", modules[action]]
         replaced: list[str] = []
         archive_out = None
         check = None
@@ -853,12 +876,14 @@ class Helper:
             self.resolve(configdir, media_ok=False)
             if not inside(configdir, "/etc/picket"):
                 raise Refused("configuration directory must be inside /etc/picket")
-            media = self.check_text_path(args[4])
-            if media not in self.media_roots():
-                raise Refused("media root is not registered")
-            creds = self.check_text_path(args[5])
+            media = None
+            if media_restore:
+                media = self.check_text_path(args[4])
+                if media not in self.media_roots():
+                    raise Refused("media root is not registered")
+            creds = self.check_text_path(args[5 if media_restore else 4])
             self.resolve(creds, media_ok=False)
-            flags = args[7:]
+            flags = args[user_at + 1:]
             if flags not in ((), ("--replace",)):
                 raise Refused("unknown option")
             if not flags:
@@ -895,7 +920,7 @@ class Helper:
                 (stage / "config").mkdir()
                 self._give(stage / "config", user, 0o700)
                 argv = ["restore", str(staged), "--state-dir", str(stage / "state"), "--config-dir", str(stage / "config"),
-                        "--media-root", media, "--credentials-dir", str(names)]
+                        "--credentials-dir", str(names)] + (["--media-root", media] if media else [])
             else:
                 argv = ["--config", config, "--state-dir", state]
             code, out, err = self._capture(self._unprivileged(user, env + python + argv))

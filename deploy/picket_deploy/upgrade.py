@@ -1,9 +1,9 @@
 """upgrade and rollback of a role's release (ADR-0012, data and recovery).
 
-Storage has the full path: its root helper takes a backup before the upgrade and the component
-migrates its data. Vision and hub have no backup command yet, so an upgrade refuses before it
-stops anything when their state directory exists. Before the first start (no state), the
-release switch and rollback follow the same steps, and rollback refuses for lack of a backup.
+Every role takes a backup through its component before the upgrade; storage also migrates its
+data when the new release ships a migration. Before the first start (no state) there is
+nothing to back up, the release switch follows the same steps, and rollback refuses for lack
+of a backup.
 
 Upgrade order: checks, stop, back up and verify, install the new release directory, run the
 component's migration if it has one, switch `current`, start, health check. A failure after
@@ -69,10 +69,6 @@ def _checks(desc: Descriptor, host: Host, out, reader=None) -> tuple[int, int] |
             out(f"upgrade: refused, version {desc.release_version} is installed with other content; "
                 f"bump {desc.role}.release_version")
             return None
-    if host.is_dir(desc.state_dir) and desc.role != "storage":
-        out(f"upgrade: refused, the {desc.role} role has no backup command yet, so its state cannot be "
-            "backed up before the upgrade")
-        return None
     new_layout = component.release_layout(host, source, desc.role)
     if new_layout is None:
         out("upgrade: note: the release declares no layout version, assuming 1")

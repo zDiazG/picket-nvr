@@ -140,17 +140,25 @@ Exit code 0 means the window passes.
 
 ### Hub and vision node
 
-The deploy tool has no backup command for these roles. Their upgrade and rollback commands refuse
-once the state directory exists. Until the roles have a backup command, stop the service and copy
-the configuration, the data directory and the credential files with your own tools. Test the copy
-before you rely on it.
+`picket-deploy --role hub backup` and `picket-deploy --role vision backup` work as for storage,
+and `--online` is safe for the hub: its database is copied with SQLite's online backup.
+
+- The hub archive holds `hub.sqlite3` (accounts, grants, settings, audit log, notification
+  settings), the one-time setup token while it exists, and the configuration.
+- The vision archive holds `alerts.json`, the layout marker and the configuration. Clips waiting
+  in the spool are not in it: they are uploaded or expire, and a restored node starts with an
+  empty spool.
+- Neither holds credentials. Put `hub-identity-hmac`, the TLS keys and the camera logins back by
+  hand after a restore.
+
+Restore with `picket-deploy --role ROLE restore --archive PATH [--replace]`.
 
 ## Upgrade and rollback
 
-Upgrades and rollbacks are implemented for the storage role. The vision and hub roles refuse them
-for now.
+The same commands upgrade and roll back every role; add `--role vision` or `--role hub` for those.
+Hub and vision have no migration step.
 
-### Storage node
+### Steps
 
 1. Set `release_version` (and `release_source`) in the host descriptor to the new release.
 2. Run the upgrade:
@@ -177,21 +185,6 @@ for now.
    release directory is gone.
 
 Both commands take the deploy lock and append to the deploy history in the deploy state directory.
-
-### Vision and hub roles
-
-These commands exist, and they refuse for now:
-
-```sh
-picket-deploy --role vision upgrade
-picket-deploy --role vision rollback
-picket-deploy --role hub upgrade
-picket-deploy --role hub rollback
-```
-
-The upgrade refuses once `/var/lib/picket/vision` or `/var/lib/picket/hub` exists. While that directory
-is absent, the upgrade switches the release. The rollback refuses because no pre-upgrade backup is
-recorded for the role.
 
 ## Checking a host
 

@@ -469,16 +469,32 @@ class RoleMixin:
         self.assertNotIn("media root", text)
         self.assertNotIn("storage.toml", text)
 
-    def test_upgrade_with_state_is_refused_before_anything_stops(self) -> None:
+    def test_upgrade_with_state_backs_up_first_and_rollback_restores_it(self) -> None:
         self.installed_previous(state=True, active=True)
         self.new_release()
         runner = fakes.FakeComponent(self.host, self.desc)
         code = upgrade.upgrade(self.desc, self.host, runner, self.sb.state, start=True, health_timeout=0,
-                               out=self.log.append)
-        self.assertEqual(code, EXIT_REFUSED)
-        self.assertEqual(runner.log, [])
-        self.assertEqual(self.host.units[self.desc.unit_name]["active"], "active")
-        self.assertIn("no backup command yet", " ".join(self.log))
+                               out=self.log.append, now=lambda: 1700000000.0)
+        self.assertEqual(code, EXIT_OK, self.log)
+        work = [k for k in runner.log if k != "make-dir"]
+        self.assertEqual(work[:3], ["systemctl:stop", "run-component:backup", "run-component:verify"])
+        self.assertNotIn("run-component:migrate", runner.log)
+        self.assertEqual(self.host.readlink(self.desc.current_link), self.desc.install_dir)
+        entry = records_entry(self.sb.state, self.role)
+        self.assertEqual(entry["pre_upgrade_backup"]["from"], "0.0.9")
+
+        # The new version writes; rollback brings the pre-upgrade data and the old release back.
+        runner.data_file().write_text("data-v2")
+        code = upgrade.rollback(self.desc, self.host, runner, self.sb.state, yes=True, health_timeout=0,
+                                out=self.log.append)
+        self.assertEqual(code, EXIT_OK, self.log)
+        self.assertEqual(runner.data_file().read_text(), "data-v1")
+        self.assertTrue(self.host.readlink(self.desc.current_link).endswith("/0.0.9"))
+
+    def test_restore_names_no_media_root(self) -> None:
+        step = component.restore_step(self.desc, "/opt/picket/x/1", "/var/lib/picket/b.tar")
+        self.assertEqual(len(step.args), 7)
+        self.assertNotIn(None, step.args)
 
     def test_upgrade_before_first_start_switches_the_release(self) -> None:
         self.installed_previous(state=False, active=False)
@@ -502,16 +518,16 @@ class RoleMixin:
         self.assertIn("no pre-upgrade backup is recorded", " ".join(self.log))
         self.assertEqual(self.host.readlink(self.desc.current_link), self.desc.install_dir)
 
-    def test_backup_command_is_refused_for_the_role(self) -> None:
+    def test_backup_command_runs_for_the_role(self) -> None:
         self.installed_previous(state=True, active=False)
-        with tempfile.TemporaryDirectory() as tmp:
-            descriptor = Path(tmp) / "host.toml"
-            descriptor.write_text(ROLE_TEXT[self.role])
-            out = io.StringIO()
-            with contextlib.redirect_stderr(out):
-                code = cli.main(["-d", str(descriptor), "backup", "--state-dir", str(self.sb.state)], host=self.host)
-        self.assertEqual(code, EXIT_REFUSED)
-        self.assertIn("only the storage role has a backup command", out.getvalue())
+        runner = fakes.FakeComponent(self.host, self.desc)
+        from picket_deploy import backups
+        code = backups.backup(self.desc, self.host, runner, self.sb.state, out=self.log.append,
+                              now=lambda: 1700000000.0)
+        self.assertEqual(code, EXIT_OK, self.log)
+        self.assertEqual([k for k in runner.log if k != "make-dir"], ["run-component:backup", "run-component:verify"])
+        last = records_entry(self.sb.state, self.role)["last_backup"]
+        self.assertTrue(last["path"].startswith(self.desc.backup_dir))
 
 
 class VisionRoleTests(RoleMixin, unittest.TestCase):
@@ -573,3 +589,35 @@ def records_entry(state_dir: Path, role: str) -> dict:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HelperRunnerStagingTests(unittest.TestCase):
+    """Staged inputs live only for their step, so a failed run cannot block the next one."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.staging = Path(tmp.name) / "staging"
+        self.seen: list[str] = []
+
+    def runner(self, code: int) -> HelperRunner:
+        def execute(argv, **_kw):
+            self.seen.append(Path(argv[-1]).read_text())
+            return subprocess.CompletedProcess(argv, code, stdout="ok", stderr="refused: no")
+        return HelperRunner("picket-root-helper", self.staging, euid=0, runner=execute)
+
+    def step(self):
+        from picket_deploy.runner import Stage, Step
+        return Step("write unit", "write-unit", (Stage("unit", "[Service]\n"),))
+
+    def test_a_leftover_from_an_earlier_run_does_not_collide(self) -> None:
+        self.staging.mkdir(parents=True)
+        (self.staging / "001-unit").write_text("stale")
+        self.assertEqual(self.runner(0).run(self.step()), "ok")
+        self.assertEqual(self.seen, ["[Service]\n"])
+        self.assertEqual(list(self.staging.iterdir()), [])
+
+    def test_staged_files_are_removed_after_a_failed_step(self) -> None:
+        with self.assertRaises(RunnerError):
+            self.runner(2).run(self.step())
+        self.assertEqual(list(self.staging.iterdir()), [])

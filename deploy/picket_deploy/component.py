@@ -4,7 +4,7 @@ The component supplies, inside its release tree (the package is picket_<role>):
   picket_storage/LAYOUT   one integer, the data layout version the release reads and writes
   picket_storage/migrate  optional module: `python3 -m picket_storage.migrate --config F --state-dir D`,
                              forward only and idempotent (ADR-0012)
-  picket_storage/backup   `create`, `verify` and `restore` (storage M1.8); storage only
+  picket_<role>/backup    `create`, `verify` and `restore`; every role (hub and vision restore no clips)
 The state directory holds FORMAT (layout version) and the media root its marker; both are
 written by the component or by `apply`.
 """
@@ -103,7 +103,9 @@ def verify_step(desc: Descriptor, release_dir: str, archive: str) -> Step:
 
 
 def restore_step(desc: Descriptor, release_dir: str, archive: str, replace: bool = False) -> Step:
-    args = ("restore", release_dir, archive, desc.state_dir, desc.etc_dir, desc.media_root, desc.credentials_dir,
+    # Only storage restores clips, so only its restore names a media root.
+    media = (desc.media_root,) if desc.role == "storage" else ()
+    args = ("restore", release_dir, archive, desc.state_dir, desc.etc_dir) + media + (desc.credentials_dir,
             desc.service_user) + (("--replace",) if replace else ())
     return Step("restore the backup", "run-component", args)
 
