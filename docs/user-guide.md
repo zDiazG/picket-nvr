@@ -436,17 +436,21 @@ Open **Settings** in the menu. The page has a list of sections. The list depends
 
 ### Animations
 
-Animations are the small movements in the logo eye, the recording indicator and the panel
-transitions.
+Animations are the small movements in the logo eye, the recording indicator and control, and
+the panel transitions.
 
 Admins see **Animations for everyone**. They can turn animations on or off for all users. They can
-choose three categories: **Logo eye**, **Recording indicator** and **Panel and camera-slot
+choose three categories: **Logo eye**, **Recording indicator and control** and **Panel
 transitions**. They can also choose the three logo eye actions: **Glances**, **Blinks** and
-**Pupil changes**. The option **Users may change their own animations** lets each user change them.
+**Pupil changes**. Under **Follow the system's reduced-motion setting**, they choose the categories
+that turn off when the viewer's system asks for reduced motion and the user chose nothing. None
+does by default. The option **Users may change their own animations** lets each user change them.
 
 Users see **Your animations**, when the admin allows it. For each setting, choose **Default**, **On**
-or **Off**. If the system asks for reduced motion, the default is off. Choose **On** to keep the
-animations.
+or **Off**. **Follow my system's reduced-motion setting** decides whether a reduced-motion request
+from your system turns off the animations you left on **Default**: **Yes**, **No**, or **Default**
+to follow the hub. **On** and **Off** always apply. When your browser reports a reduced-motion
+request, the card says so.
 
 Admins also see **Animation test**. It applies only in this browser, until you turn it off or sign
 out. Nothing is saved on the hub.

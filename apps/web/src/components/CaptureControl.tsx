@@ -15,9 +15,9 @@ const NOTE_MS = 12_000;
 const SWAP_MS = 220;
 const NOTE_WIDTH = 288;
 
-/** Interface motion off. Before the switches are resolved (no root attribute), the OS setting decides. */
+/** Recording motion off: the swap belongs to the record control. Before the switches are resolved (no root attribute), the media query decides. */
 const calm = () => {
-  const set = document.documentElement.dataset.motionInterface;
+  const set = document.documentElement.dataset.motionRecording;
   return set ? set === 'off' : window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 };
 const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));

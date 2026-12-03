@@ -2476,16 +2476,19 @@ export interface components {
             blink: boolean;
             pupil: boolean;
         };
-        /** @description Instance animation switches. A switch the admin turns off is off for everyone. users_may_change lets each user turn the remaining ones off or on for themselves. All default to true. Animations run in the browser; the hub only stores the switches. */
+        /** @description Instance animation switches. A switch the admin turns off is off for everyone. users_may_change lets each user turn the remaining ones off or on for themselves. All default to true. follow_system names the categories that also obey the browser's reduced-motion media query when the user has set no value of their own; it defaults to false for every category, so the switches alone decide and a reduced-motion request does not hide the recording indicator. Animations run in the browser; the hub only stores the switches. */
         Motion: {
             /** @description Master switch for every category. */
             enabled: boolean;
             categories: components["schemas"]["MotionCategories"];
             brand: components["schemas"]["BrandMotion"];
             users_may_change: boolean;
+            /** @description Per category, whether a reduced-motion request turns an unset switch off. A document or request without it keeps the stored value, false for every category when nothing is stored. */
+            follow_system?: components["schemas"]["MotionCategories"];
         };
-        /** @description A user's animation switches. Null follows the instance. */
+        /** @description A user's animation switches. Null follows the instance. follow_system, when true or false, decides for this user whether a reduced-motion request turns the switches they left unset off; null follows the instance's follow_system. A request without follow_system keeps the stored value. */
         MotionOverride: {
+            follow_system?: boolean | null;
             enabled: boolean | null;
             categories: {
                 brand: boolean | null;

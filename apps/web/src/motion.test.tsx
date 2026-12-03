@@ -65,7 +65,7 @@ describe('animation settings', () => {
     expect(await screen.findByRole('group', { name: 'Animations for everyone' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Your animations' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Test mode in this browser/ })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Recording indicator' })).toHaveValue('follow');
+    expect(screen.getByRole('combobox', { name: 'Recording indicator and control' })).toHaveValue('follow');
   });
 
   it('shows a viewer only their own overrides', async () => {
@@ -88,7 +88,7 @@ describe('animation settings', () => {
     hub(['operator'], { categories: { brand: true, recording: false, interface: true }, brand: { glance: true, blink: false, pupil: true } });
     mount();
     await screen.findByRole('combobox', { name: 'All animations' });
-    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Recording indicator' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Recording indicator and control' })).not.toBeInTheDocument());
     expect(screen.queryByRole('combobox', { name: 'Logo eye: blinks' })).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Logo eye: glances' })).toBeInTheDocument();
   });
@@ -117,7 +117,7 @@ describe('animation settings', () => {
     const stub = hub(['viewer'], {}, { 'PUT /me/settings': ({ body }) => json(200, body) });
     mount();
     await waitFor(() => expect(root.getAttribute('data-motion-recording')).toBe('on'));
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Recording indicator' }), 'off');
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Recording indicator and control' }), 'off');
     await waitFor(() => expect(stub.find('PUT', '/me/settings')).toHaveLength(1));
     expect(stub.find('PUT', '/me/settings')[0]?.body).toEqual({
       ...SETTINGS,
@@ -125,6 +125,35 @@ describe('animation settings', () => {
     });
     await waitFor(() => expect(root.getAttribute('data-motion-recording')).toBe('off'));
     expect(root.getAttribute('data-motion-interface')).toBe('on');
+  });
+
+  it('keeps the animations under a reduced-motion request until the user asks to follow it', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }));
+    const user = userEvent.setup();
+    const stub = hub(['viewer'], {}, { 'PUT /me/settings': ({ body }) => json(200, body) });
+    mount();
+    await waitFor(() => expect(root.getAttribute('data-motion-recording')).toBe('on'));
+    expect(root.getAttribute('data-motion-brand')).toBe('on');
+    expect(await screen.findByText(/The animations on this page ignore it/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: /Follow my system/ }), 'on');
+    await waitFor(() => expect(stub.find('PUT', '/me/settings')).toHaveLength(1));
+    expect(stub.find('PUT', '/me/settings')[0]?.body).toEqual({ ...SETTINGS, motion: { ...EMPTY_OVERRIDE, follow_system: true } });
+    await waitFor(() => expect(root.getAttribute('data-motion-recording')).toBe('off'));
+    expect(root.getAttribute('data-motion-interface')).toBe('off');
+  });
+
+  it('lets an admin choose the categories that follow the system', async () => {
+    const user = userEvent.setup();
+    const stub = hub(['admin'], {}, { 'PUT /settings/appearance': ({ body }) => json(200, body) });
+    mount();
+    const group = await screen.findByRole('group', { name: /Follow the system/ });
+    await user.click(within(group).getByRole('checkbox', { name: 'Panel transitions' }));
+    await waitFor(() => expect(stub.find('PUT', '/settings/appearance')).toHaveLength(1));
+    expect((stub.find('PUT', '/settings/appearance')[0]?.body as { motion: Motion }).motion.follow_system).toEqual({
+      brand: false,
+      recording: false,
+      interface: true,
+    });
   });
 
   it('points the tab icon at the static copy when brand motion is off', async () => {
@@ -143,7 +172,7 @@ describe('animation test mode', () => {
     await waitFor(() => expect(root.getAttribute('data-motion-recording')).toBe('off'));
     await user.click(await screen.findByRole('checkbox', { name: /Test mode in this browser/ }));
     expect(await screen.findByText(/Animation test mode is on in this browser/)).toBeInTheDocument();
-    await user.click(within(screen.getByRole('group', { name: 'Force on' })).getByRole('checkbox', { name: 'Recording indicator' }));
+    await user.click(within(screen.getByRole('group', { name: 'Force on' })).getByRole('checkbox', { name: 'Recording indicator and control' }));
     await waitFor(() => expect(root.getAttribute('data-motion-recording')).toBe('on'));
     expect(JSON.parse(localStorage.getItem(TEST_KEY) ?? '{}')).toMatchObject({ active: true, force: { categories: { recording: true } } });
 
