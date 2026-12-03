@@ -15,6 +15,10 @@ logo eye moves; a document without it reads as normal, and a write without it ke
 `time_zone` is the IANA zone the browser shows times in, checked against the system time zone
 database on write. `capture` holds the length and part length a manual capture uses when the request
 names none. A document stored before these existed reads as UTC and the defaults below.
+
+`default_language` (instance) is the language for users who have none of their own; null follows the
+browser. `language` (user) is the user's language; null follows the instance. Both are `en` or `pt-BR`.
+The hub stores them and does not translate anything.
 """
 
 import json
@@ -63,8 +67,9 @@ DEFAULT_TIME_ZONE = "UTC"
 DEFAULT_CAPTURE = {"default_part_seconds": 900, "default_duration_seconds": 1800}
 DEFAULT_APPEARANCE = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False,
                       "palettes": [], "motion": DEFAULT_MOTION, "time_zone": DEFAULT_TIME_ZONE,
-                      "capture": DEFAULT_CAPTURE}
-DEFAULT_USER = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None}
+                      "capture": DEFAULT_CAPTURE, "default_language": None}
+DEFAULT_USER = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None,
+                "language": None}
 
 Identifier = Annotated[str, StringConstraints(pattern=IDENTIFIER)]
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$")]
@@ -73,6 +78,8 @@ Scale = Annotated[StrictInt, Field(ge=85, le=130, multiple_of=5)]
 # The shape of an IANA name ("UTC", "America/Sao_Paulo", "Etc/GMT+3"); whether it exists is checked on write.
 TimeZoneName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$",
                                                 max_length=64)]
+# The languages the web interface ships. A value outside this list is a schema error (400).
+Language = Literal["en", "pt-BR"]
 
 
 class Strict(BaseModel):
@@ -163,6 +170,8 @@ class AppearanceIn(Strict):
     # Omitted keeps the stored value, as for motion.
     time_zone: TimeZoneName = None  # type: ignore[assignment]
     capture: CaptureDefaultsIn = None  # type: ignore[assignment]
+    # Omitted keeps the stored value; null follows the browser's language.
+    default_language: Language | None = None
 
 
 class Layout(Strict):
@@ -176,6 +185,8 @@ class SettingsIn(Strict):
     camera_layout: Layout
     # Omitted keeps the stored overrides; null clears them (follow the instance).
     motion: MotionOverrideIn | None = None
+    # Omitted keeps the stored language; null follows the instance.
+    language: Language | None = None
 
 
 def known_time_zone(name: str) -> bool:
@@ -225,6 +236,7 @@ class Preferences:
         document["motion"].setdefault("brand_pace", DEFAULT_BRAND_PACE)
         document.setdefault("time_zone", DEFAULT_TIME_ZONE)
         document.setdefault("capture", dict(DEFAULT_CAPTURE))
+        document.setdefault("default_language", None)
         return document
 
     def capture_defaults(self) -> dict:
@@ -280,6 +292,7 @@ class Preferences:
             row = conn.execute("SELECT value FROM user_settings WHERE user_id=?", (user_id,)).fetchone()
         document = json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_USER))
         document.setdefault("motion", None)
+        document.setdefault("language", None)
         if document["motion"] is not None:
             document["motion"].setdefault("follow_system", None)
         theme = document["theme"]
@@ -314,7 +327,7 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
         hub = hub_ref()
         document = body.model_dump()
         current = hub.preferences.appearance()
-        for key in ("motion", "time_zone", "capture"):
+        for key in ("motion", "time_zone", "capture", "default_language"):
             if key not in body.model_fields_set:
                 document[key] = current[key]
         if "motion" in body.model_fields_set and "follow_system" not in body.motion.model_fields_set:
@@ -345,6 +358,8 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
             document["motion"] = stored
         elif body.motion is not None and "follow_system" not in body.motion.model_fields_set:
             document["motion"]["follow_system"] = stored["follow_system"] if stored else None
+        if "language" not in body.model_fields_set:
+            document["language"] = preferences.user(session.user.id)["language"]
         if appearance["locked"] and (document["theme"] is not None or document["scale"] is not None):
             raise ApiError(403, "appearance_locked", "an administrator locked the theme and scale")
         theme = document["theme"]

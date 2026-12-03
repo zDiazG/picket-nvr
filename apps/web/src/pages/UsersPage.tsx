@@ -15,7 +15,8 @@ import {
 import type { Camera, Grant, GrantAction, Role, User, UserStatus } from '../api/types.ts';
 import { useAuth } from '../auth.tsx';
 import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
-import { t, useT, type MessageKey } from '../i18n/index.ts';
+import { tp, useT, type MessageKey } from '../i18n/index.ts';
+import { ROLE, USER_STATUS, labelFor, type Translate } from '../i18n/labels.ts';
 import { formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { Field, MIN_NEW_PASSWORD, NEW_USER_NAME_PATTERN, useSubmit } from './AuthForm.tsx';
@@ -75,7 +76,7 @@ export function UsersPage() {
           <select className="field" value={status} onChange={(e) => setStatus(e.target.value as UserStatus | '')}>
             <option value="">{tr('users.all')}</option>
             {STATUSES.map((s) => (
-              <option key={s} value={s}>{s}</option>
+              <option key={s} value={s}>{labelFor(tr, USER_STATUS, s)}</option>
             ))}
           </select>
         </label>
@@ -84,13 +85,13 @@ export function UsersPage() {
           <select className="field" value={role} onChange={(e) => setRole(e.target.value as Role | '')}>
             <option value="">{tr('users.all')}</option>
             {ROLES.map((r) => (
-              <option key={r} value={r}>{r}</option>
+              <option key={r} value={r}>{labelFor(tr, ROLE, r)}</option>
             ))}
           </select>
         </label>
         {pendingCount > 0 && (
           <button type="button" className="btn" onClick={() => setStatus('pending')}>
-            {tr('users.waiting')} <span className="badge" aria-label={tr('users.waitingCount', { count: pendingCount })}>{pendingCount}</span>
+            {tr('users.waiting')} <span className="badge" aria-label={tp('users.waitingCount', pendingCount)}>{pendingCount}</span>
           </button>
         )}
       </div>
@@ -125,10 +126,10 @@ export function UsersPage() {
   );
 }
 
-function statusText(u: User): string {
-  const parts: string[] = [u.status === 'pending' ? t('users.status.waiting') : u.status];
-  if (u.totp_enabled) parts.push(t('users.status.totp'));
-  if (u.must_change_password) parts.push(t('users.status.mustChange'));
+function statusText(u: User, tr: Translate): string {
+  const parts: string[] = [u.status === 'pending' ? tr('users.status.waiting') : labelFor(tr, USER_STATUS, u.status)];
+  if (u.totp_enabled) parts.push(tr('users.status.totp'));
+  if (u.must_change_password) parts.push(tr('users.status.mustChange'));
   return parts.join(', ');
 }
 
@@ -156,8 +157,8 @@ function UserTable({ users, selected, onSelect }: { users: User[]; selected: str
                 {u.display_name && <span className="ml-2 text-muted">{u.user_name}</span>}
               </td>
               <td className="p-2">{u.email ?? '-'}</td>
-              <td className="p-2">{u.roles.join(', ')}</td>
-              <td className="p-2">{statusText(u)}</td>
+              <td className="p-2">{u.roles.map((r) => labelFor(tr, ROLE, r)).join(', ')}</td>
+              <td className="p-2">{statusText(u, tr)}</td>
               <td className="p-2">{formatDateTime(u.last_sign_in_utc)}</td>
               <td className="p-2 text-right">
                 <button
@@ -185,7 +186,7 @@ function RoleSelect({ value, onChange, label }: { value: Role; onChange: (r: Rol
       <span className="block text-muted">{label ?? tr('users.role')}</span>
       <select className="field" value={value} onChange={(e) => onChange(e.target.value as Role)}>
         {ROLES.map((r) => (
-          <option key={r} value={r}>{r}</option>
+          <option key={r} value={r}>{labelFor(tr, ROLE, r)}</option>
         ))}
       </select>
     </label>

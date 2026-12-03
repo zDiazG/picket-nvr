@@ -4246,6 +4246,10 @@ components:
       minimum: 85
       maximum: 130
       multipleOf: 5
+    Language:
+      type: string
+      enum: ["en", "pt-BR"]
+      description: The languages the web interface ships. English is the source of every message.
     UserSettings:
       type: object
       required: [theme, scale, camera_layout]
@@ -4280,6 +4284,13 @@ components:
             (Appearance.motion). Omitted in a write, the stored value is kept.
           oneOf:
             - $ref: "#/components/schemas/MotionOverride"
+            - type: "null"
+        language:
+          description: >
+            The user's language. Null follows the instance (Appearance.default_language).
+            Omitted in a write, the stored value is kept.
+          oneOf:
+            - $ref: "#/components/schemas/Language"
             - type: "null"
     ChannelStatus:
       type: object
@@ -6253,13 +6264,20 @@ components:
           description: The zone the web shows times in. Default UTC.
         capture:
           $ref: "#/components/schemas/CaptureDefaults"
+        default_language:
+          description: >
+            The language for a user who has not chosen one. Null follows the browser's language.
+            Default null.
+          oneOf:
+            - $ref: "#/components/schemas/Language"
+            - type: "null"
     AppearanceWrite:
       type: object
       required: [default_theme, default_scale, accent, locked, palettes]
       additionalProperties: false
       description: >
         The same document without the contrast metadata, which the hub computes. An
-        omitted motion, time_zone or capture keeps the stored one.
+        omitted motion, time_zone, capture or default_language keeps the stored one.
       properties:
         default_theme:
           $ref: "#/components/schemas/ThemeRef"
@@ -6300,6 +6318,10 @@ components:
           $ref: "#/components/schemas/TimeZoneName"
         capture:
           $ref: "#/components/schemas/CaptureDefaults"
+        default_language:
+          oneOf:
+            - $ref: "#/components/schemas/Language"
+            - type: "null"
     About:
       type: object
       required: [name, version, license, source_url]

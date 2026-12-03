@@ -9,6 +9,7 @@ import { RemoveCamera } from '../components/RemoveCamera.tsx';
 import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
 import { CaptureBadge } from './LivePage.tsx';
 import { useT } from '../i18n/index.ts';
+import { DETECTION, DETECTION_REASON, GRANT_ACTION, RECORDING, labelFor } from '../i18n/labels.ts';
 
 export function CamerasPage() {
   const t = useT();
@@ -53,8 +54,8 @@ export function CamerasPage() {
                         </Link>
                       </td>
                       <td className="p-2"><CaptureBadge camera={c} /></td>
-                      <td className="p-2">{c.state.recording}</td>
-                      <td className="p-2">{c.state.detection}</td>
+                      <td className="p-2">{labelFor(t, RECORDING, c.state.recording)}</td>
+                      <td className="p-2">{labelFor(t, DETECTION, c.state.detection)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -106,8 +107,8 @@ function CameraDetail({ id }: { id: string }) {
             <Card title={t('cameras.state')}>
               <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
                 <dt className="text-muted">{t('cameras.col.capture')}</dt><dd><CaptureBadge camera={c} /></dd>
-                <dt className="text-muted">{t('cameras.col.recording')}</dt><dd>{c.state.recording}</dd>
-                <dt className="text-muted">{t('cameras.col.detection')}</dt><dd>{c.state.detection}{c.state.detection_reason ? ` (${c.state.detection_reason.replaceAll('_', ' ')})` : ''}</dd>
+                <dt className="text-muted">{t('cameras.col.recording')}</dt><dd>{labelFor(t, RECORDING, c.state.recording)}</dd>
+                <dt className="text-muted">{t('cameras.col.detection')}</dt><dd>{labelFor(t, DETECTION, c.state.detection)}{c.state.detection_reason ? ` (${labelFor(t, DETECTION_REASON, c.state.detection_reason)})` : ''}</dd>
                 <dt className="text-muted">{t('cameras.lastSegment')}</dt><dd>{formatDateTime(c.state.last_segment_utc)}</dd>
                 <dt className="text-muted">{t('cameras.offlineSince')}</dt><dd>{formatDateTime(c.state.offline_since_utc)}</dd>
               </dl>
@@ -116,7 +117,7 @@ function CameraDetail({ id }: { id: string }) {
               <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
                 <dt className="text-muted">PTZ</dt><dd>{c.capabilities.ptz ? t('common.yes') : t('common.no')}</dd>
                 <dt className="text-muted">{t('ptz.presetsAria')}</dt><dd>{c.capabilities.presets ? t('common.yes') : t('common.no')}</dd>
-                <dt className="text-muted">{t('cameras.yourActions')}</dt><dd>{c.actions.join(', ') || t('common.none')}</dd>
+                <dt className="text-muted">{t('cameras.yourActions')}</dt><dd>{c.actions.map((a) => labelFor(t, GRANT_ACTION, a)).join(', ') || t('common.none')}</dd>
                 {c.nodes && (
                   <>
                     <dt className="text-muted">{t('cameras.visionNode')}</dt><dd>{c.nodes.vision_node_id ?? '-'}</dd>

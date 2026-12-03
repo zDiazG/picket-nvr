@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:picket:contracts:hub:appearance:1",
   "title": "Instance appearance (schema 1)",
-  "description": "The instance appearance the hub stores and serves: default theme, scale, accent override, custom palettes and the lock. Every palette and the accent carry the contrast ratios the hub computed; a ratio below 4.5 is never stored. Rules JSON Schema cannot express are checked by the hub's tests: the contrast values equal the ones computed from the colors, the palette pairs cover text, muted, accent, danger and ok on bg, surface and raised and accent_text on accent, palette IDs are unique, and a default theme of the form palette:<id> names a palette in the list. motion holds the animation switches; a document without it reads as every switch on, a motion without follow_system reads as no category following the browser's reduced-motion request, and a motion without brand_pace reads as normal. time_zone is the IANA zone the web shows times in; the hub also checks it against its time zone database. capture holds the length and part length a manual capture uses when the request names none. A document without them reads as UTC, parts of 900 seconds and sessions of 1800 seconds.",
+  "description": "The instance appearance the hub stores and serves: default theme, scale, accent override, custom palettes and the lock. Every palette and the accent carry the contrast ratios the hub computed; a ratio below 4.5 is never stored. Rules JSON Schema cannot express are checked by the hub's tests: the contrast values equal the ones computed from the colors, the palette pairs cover text, muted, accent, danger and ok on bg, surface and raised and accent_text on accent, palette IDs are unique, and a default theme of the form palette:<id> names a palette in the list. motion holds the animation switches; a document without it reads as every switch on, a motion without follow_system reads as no category following the browser's reduced-motion request, and a motion without brand_pace reads as normal. time_zone is the IANA zone the web shows times in; the hub also checks it against its time zone database. capture holds the length and part length a manual capture uses when the request names none. A document without them reads as UTC, parts of 900 seconds and sessions of 1800 seconds. default_language is en, pt-BR or null (the browser's language); a document without it reads as null.",
   "type": "object",
   "$defs": {
     "identifier": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
@@ -12,6 +12,7 @@
     "hexColor": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
     "builtInTheme": { "enum": ["graphite", "amoled", "light"] },
     "timeZoneName": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$" },
+    "language": { "type": "string", "enum": ["en", "pt-BR"] },
     "captureDefaults": {
       "type": "object",
       "required": ["default_part_seconds", "default_duration_seconds"],
@@ -156,6 +157,7 @@
     },
     "motion": { "$ref": "#/$defs/motion" },
     "time_zone": { "$ref": "#/$defs/timeZoneName" },
-    "capture": { "$ref": "#/$defs/captureDefaults" }
+    "capture": { "$ref": "#/$defs/captureDefaults" },
+    "default_language": { "oneOf": [{ "$ref": "#/$defs/language" }, { "type": "null" }] }
   }
 }

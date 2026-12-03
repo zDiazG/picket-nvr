@@ -460,9 +460,16 @@ out. Nothing is saved on the hub.
 ### Language
 
 Choose **English** or **Português (Brasil)** under **Language** in **Settings**, **Appearance**.
-The choice is kept in this browser. These screens are still in English: add camera, import
-configuration, the password change form, events, exports, media, system, animation settings and
-the not-found page.
+The choice is saved to your account, so it follows you to other browsers. Choose **Instance default**
+to use the language the admin set. An admin sets it under **Settings**, **General**, **Default
+language**; **Follow the browser** means the browser's language decides.
+
+This browser keeps the language it showed last, so the sign-in page starts in that language. A
+first visit with no choice on the account follows the browser: Portuguese gives Português (Brasil),
+anything else gives English.
+
+Some text stays in English: the checks on a TOML import, and error text from the hub for cases the
+web does not name.
 
 ### Time zone
 

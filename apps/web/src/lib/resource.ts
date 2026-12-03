@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HubError } from '../api/client.ts';
+import { t } from '../i18n/index.ts';
 
 export type Resource<T> =
   | { status: 'loading' }
@@ -15,7 +16,7 @@ export function toResource<T>(err: unknown): Resource<T> {
     if (err.status === 403) return { status: 'forbidden' };
     return { status: 'error', message: err.message };
   }
-  return { status: 'error', message: 'The hub cannot be reached.' };
+  return { status: 'error', message: t('resource.unreachable') };
 }
 
 interface Settled<T> {

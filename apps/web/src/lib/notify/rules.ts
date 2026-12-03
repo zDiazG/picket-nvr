@@ -1,4 +1,4 @@
-import type { MessageKey, Vars } from '../../i18n/index.ts';
+import type { MessageKey, PluralBase, Vars } from '../../i18n/index.ts';
 
 /**
  * Turns two snapshots of what the hub reports into notices. Pure: the engine fetches the
@@ -61,7 +61,7 @@ export interface Snapshot {
   pending?: Record<string, string>;
 }
 
-export interface Notice {
+interface NoticeFields {
   category: Category;
   /**
    * Logical key: the outage or event this notice belongs to, which recovery notices match
@@ -70,7 +70,6 @@ export interface Notice {
    */
   tag: string;
   titleKey: MessageKey;
-  bodyKey: MessageKey;
   vars: Vars;
   /** Page to open on click. */
   url: string;
@@ -78,6 +77,15 @@ export interface Notice {
   /** A condition going down or coming back; events have neither. */
   phase?: 'down' | 'up';
 }
+
+/**
+ * A plain body names a message key. A count body names a plural base and carries the count,
+ * which picks the form when the notice is shown in the active locale.
+ */
+export type Notice = NoticeFields & (
+  | { bodyKey: MessageKey; count?: undefined }
+  | { bodyKey: PluralBase; count: number }
+);
 
 /** A down state must hold for this many polls before it is reported. */
 export const CONFIRM_POLLS = 2;
@@ -193,7 +201,7 @@ export function diff(prev: Snapshot | null, cur: Snapshot, mem: Memory, ctx: Dif
       );
       const before = prev?.nodes?.[id];
       if (before && node.openAlerts > before.openAlerts) {
-        out.push({ category: 'node_health', tag: `alerts:${id}`, titleKey: 'notify.nodeAlerts.title', bodyKey: 'notify.nodeAlerts.body', vars: { node: id, count: node.openAlerts }, url: '/system' });
+        out.push({ category: 'node_health', tag: `alerts:${id}`, titleKey: 'notify.nodeAlerts.title', bodyKey: 'notify.nodeAlerts.body', count: node.openAlerts, vars: { node: id }, url: '/system' });
       }
     }
   }
@@ -203,7 +211,7 @@ export function diff(prev: Snapshot | null, cur: Snapshot, mem: Memory, ctx: Dif
     if (fresh.length === 1) {
       out.push({ category: 'account_pending', tag: 'accounts', titleKey: 'notify.accountOne.title', bodyKey: 'notify.accountOne.body', vars: { name: fresh[0]![1] }, url: '/users' });
     } else if (fresh.length > 1) {
-      out.push({ category: 'account_pending', tag: 'accounts', titleKey: 'notify.accountMany.title', bodyKey: 'notify.accountMany.body', vars: { count: fresh.length }, url: '/users' });
+      out.push({ category: 'account_pending', tag: 'accounts', titleKey: 'notify.accountMany.title', bodyKey: 'notify.accountMany.body', count: fresh.length, vars: {}, url: '/users' });
     }
   }
   return out;

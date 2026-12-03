@@ -2,7 +2,8 @@ import { useCallback, useEffect } from 'react';
 import { HubError, exportDownloadUrl, listCameraClips, listEvents, listExports, mediaUrl } from '../api/client.ts';
 import type { ExportJob, HubEvent, NodeClip } from '../api/types.ts';
 import { formatDuration, zonedParts } from './time.ts';
-import { t } from '../i18n/index.ts';
+import { locale, t, tp } from '../i18n/index.ts';
+import { DETECT_CLASS, EXPORT_STATE, labelFor } from '../i18n/labels.ts';
 import { formatUtc, parseUtc } from './time.ts';
 import { useResource, type Resource } from './resource.ts';
 
@@ -269,15 +270,18 @@ export function clusterMarkers(items: readonly ClipItem[], fromMs: number, toMs:
 // --- titles -----------------------------------------------------------------
 
 /**
- * "Sun, 22/11/2026, 09:22:34am" in the given time zone: day-first date, 12-hour clock with a
- * lowercase am or pm attached to the seconds. Built by hand, so the browser language does not change it.
+ * "Sun, 22/11/2026, 09:22:34am" in the given time zone: day-first date, and in English a 12-hour clock with
+ * a lowercase am or pm. Portuguese shows "dom, 22/11/2026, 09:22:34" on a 24-hour clock. The layout is built
+ * by hand so it stays the same; only the weekday name follows the language.
  */
 export function stampOf(ms: number, timeZone: string): string {
   const p = zonedParts(ms, timeZone);
-  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(new Date(ms));
+  const weekday = new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone }).format(new Date(ms));
+  const date = `${pad2(p.day)}/${pad2(p.month)}/${p.year}`;
+  if (locale().startsWith('pt')) return `${weekday}, ${date}, ${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`;
   const hour12 = p.hour % 12 === 0 ? 12 : p.hour % 12;
   const clock = `${pad2(hour12)}:${pad2(p.minute)}:${pad2(p.second)}${p.hour < 12 ? 'am' : 'pm'}`;
-  return `${weekday}, ${pad2(p.day)}/${pad2(p.month)}/${p.year}, ${clock}`;
+  return `${weekday}, ${date}, ${clock}`;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -303,7 +307,7 @@ export function clipHeading(c: ClipItem, cameraName: string, timeZone: string): 
 export function recorderText(r: RecordedBy | null): string {
   switch (r?.kind) {
     case 'user': return r.name ?? t('clip.removedUser');
-    case 'vision': return 'Vision';
+    case 'vision': return t('clip.recorder.vision');
     case 'system': return t('clip.system');
     default: return t('clip.unknown');
   }
@@ -316,10 +320,8 @@ function kindText(c: ClipItem): string {
   if (c.kind === 'manual') return t('clip.kind.manual');
   if (c.kind === 'scheduled') return t('clip.kind.scheduled');
   if (c.kind === 'continuous') return t('clip.kind.continuous');
-  const word = c.label.toLowerCase();
-  if (word === 'motion') return t('clip.kind.motion');
-  if (word === 'object') return t('clip.kind.object');
-  return word;
+  // Labels are lowercase by contract; the lowercasing keeps a capitalized "Motion" from the node on the same key.
+  return labelFor(t, DETECT_CLASS, c.label.toLowerCase());
 }
 
 /** "1min 3s · manual · by Ana": the length, the kind, who made it, and the state of an export or expired footage. */
@@ -327,13 +329,14 @@ export function clipDetail(c: ClipItem): string {
   if (c.kind === 'continuous') {
     const minutes = Math.max(1, Math.round((c.coveredMs ?? 0) / 60_000));
     const parts = [`${minutes} min`, kindText(c)];
-    if (c.gaps) parts.push(t(c.gaps === 1 ? 'clip.gap' : 'clip.gaps', { n: c.gaps }));
+    if (c.gaps) parts.push(tp('clip.gaps', c.gaps));
     return parts.join(' · ');
   }
   const seconds = c.endMs === null ? null : Math.max(1, Math.round((c.endMs - c.startMs) / 1000));
   const parts = [seconds === null ? null : formatDuration(seconds), kindText(c)];
   if (c.recordedBy) parts.push(t('clip.by', { who: recorderText(c.recordedBy) }));
-  if (c.fileState && c.fileState !== 'ready') parts.push(c.fileState);
+  // The detail line keeps its words lowercase, so the export state is lowercased too.
+  if (c.fileState && c.fileState !== 'ready') parts.push(labelFor(t, EXPORT_STATE, c.fileState).toLowerCase());
   if (!c.footageAvailable) parts.push(t('clip.footageExpired'));
   return parts.filter(Boolean).join(' · ');
 }

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Interval } from '../api/types.ts';
 import { API_BASE } from '../api/client.ts';
+import { locale } from '../i18n/index.ts';
 
 /** The clock, in one place so callers outside render can read it. */
 export const nowMs = (): number => Date.now();
@@ -345,7 +346,7 @@ const LABEL_EVERY_HOURS = [1, 2, 3, 4, 6, 12] as const;
 const MINOR_MINUTES = [5, 10, 15, 30] as const;
 
 export function formatDay(ms: number, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short' }).format(new Date(ms));
+  return new Intl.DateTimeFormat(locale(), { timeZone, day: 'numeric', month: 'short' }).format(new Date(ms));
 }
 
 /**

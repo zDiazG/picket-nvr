@@ -85,7 +85,7 @@ def test_the_built_in_themes_pass_their_own_rule():
 def test_the_default_appearance_is_graphite_unlocked_without_palettes(admin, viewer):
     expected = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False, "palettes": [],
                 "motion": preferences.DEFAULT_MOTION, "time_zone": "UTC",
-                "capture": {"default_part_seconds": 900, "default_duration_seconds": 1800}}
+                "capture": {"default_part_seconds": 900, "default_duration_seconds": 1800}, "default_language": None}
     assert admin.get(f"{API}/settings/appearance").json() == expected
     assert viewer.get(f"{API}/settings/appearance").json() == expected          # any signed-in user reads it
     assert Browser(TestClient(admin.app, base_url=ORIGIN)).get(f"{API}/settings/appearance").status_code == 401
@@ -176,9 +176,11 @@ def test_only_an_admin_writes_the_appearance(admin, viewer):
 
 
 def test_user_settings_start_empty_and_persist_per_user(admin, viewer):
-    empty = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None}
+    empty = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None,
+             "language": None}
     assert admin.get(f"{API}/me/settings").json() == empty
-    chosen = {"theme": "amoled", "scale": 115, "camera_layout": {"group_id": None, "columns": 4}, "motion": None}
+    chosen = {"theme": "amoled", "scale": 115, "camera_layout": {"group_id": None, "columns": 4}, "motion": None,
+              "language": None}
     assert put_me(admin, theme="amoled", scale=115, camera_layout=chosen["camera_layout"]).json() == chosen
     assert admin.get(f"{API}/me/settings").json() == chosen
     assert viewer.get(f"{API}/me/settings").json() == empty                      # another user is untouched
@@ -473,3 +475,66 @@ def test_a_motion_write_without_follow_system_keeps_the_stored_one(admin, viewer
     assert response.json()["motion"] == override(enabled=False, follow_system=True)
     cleared = put_me(viewer, motion=override(follow_system=None))
     assert cleared.json()["motion"]["follow_system"] is None
+
+
+def stored_document(browser, key: str, sql: str, *args):
+    """Read the raw JSON the hub wrote for a stored row; `sql` selects the value column."""
+    with closing(sqlite3.connect(browser.config.data_dir / "hub.sqlite3")) as raw:
+        return json.loads(raw.execute(sql, args).fetchone()[0])
+
+
+def test_language_starts_unset_for_the_instance_and_for_each_user(admin, viewer):
+    assert admin.get(f"{API}/settings/appearance").json()["default_language"] is None
+    assert admin.get(f"{API}/me/settings").json()["language"] is None
+    assert viewer.get(f"{API}/me/settings").json()["language"] is None
+
+
+def test_documents_stored_before_language_read_as_unset(admin):
+    assert put(admin, appearance(default_language="pt-BR")).status_code == 200
+    assert put_me(admin, language="pt-BR").status_code == 200
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw:
+        appearance_doc = json.loads(raw.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()[0])
+        user_doc = json.loads(raw.execute("SELECT value FROM user_settings").fetchone()[0])
+        del appearance_doc["default_language"], user_doc["language"]
+        raw.execute("UPDATE settings SET value=? WHERE key='appearance'", (json.dumps(appearance_doc),))
+        raw.execute("UPDATE user_settings SET value=?", (json.dumps(user_doc),))
+        raw.commit()
+    assert admin.get(f"{API}/settings/appearance").json()["default_language"] is None
+    assert admin.get(f"{API}/me/settings").json()["language"] is None
+
+
+def test_an_admin_stores_the_instance_language_and_an_omitted_value_keeps_it(admin, viewer):
+    response = put(admin, appearance(default_language="pt-BR"))
+    assert response.status_code == 200 and response.json()["default_language"] == "pt-BR"
+    assert viewer.get(f"{API}/settings/appearance").json()["default_language"] == "pt-BR"
+    kept = put(admin, appearance(default_scale=110))                               # language not in the body
+    assert kept.status_code == 200 and kept.json()["default_language"] == "pt-BR"
+    assert stored_document(admin, "appearance", "SELECT value FROM settings WHERE key='appearance'")["default_language"] == "pt-BR"
+    cleared = put(admin, appearance(default_language=None))
+    assert cleared.status_code == 200 and cleared.json()["default_language"] is None
+
+
+def test_a_user_stores_a_language_and_an_omitted_language_keeps_it(admin, viewer):
+    response = put_me(admin, language="pt-BR")
+    assert response.status_code == 200 and response.json()["language"] == "pt-BR"
+    assert admin.get(f"{API}/me/settings").json()["language"] == "pt-BR"
+    assert viewer.get(f"{API}/me/settings").json()["language"] is None           # another user is untouched
+    assert put_me(admin, scale=95).status_code == 200                            # language not in the body
+    assert admin.get(f"{API}/me/settings").json()["language"] == "pt-BR"
+    assert put_me(admin, language=None).json()["language"] is None              # null follows the instance
+
+
+def test_a_user_language_does_not_change_the_instance_language(admin, viewer):
+    assert put(admin, appearance(default_language="en")).status_code == 200
+    assert put_me(viewer, language="pt-BR").status_code == 200
+    assert admin.get(f"{API}/settings/appearance").json()["default_language"] == "en"
+
+
+@pytest.mark.parametrize("language", ["fr", "pt", "pt-br", "en-US", "", 1, True])
+def test_a_language_outside_the_list_is_a_400_and_nothing_changes(admin, language):
+    response = put_me(admin, language=language)
+    assert response.status_code == 400 and response.json()["code"] == "invalid_request", language
+    assert admin.get(f"{API}/me/settings").json()["language"] is None
+    instance = put(admin, appearance(default_language=language))
+    assert instance.status_code == 400 and instance.json()["code"] == "invalid_request", language
+    assert admin.get(f"{API}/settings/appearance").json()["default_language"] is None

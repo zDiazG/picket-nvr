@@ -4,10 +4,10 @@ import { createCamera, discoverCamera, listCameras, listNodes, probeCamera, test
 import type { CameraApplyResult, CameraConnection, CameraDiscovery, CameraProbeResult, CameraTestResult } from '../api/types.ts';
 import { ApplyResult, isComplete } from '../components/ApplyResult.tsx';
 import { PageTitle } from '../components/ResourceView.tsx';
+import { tp, useT, type MessageKey } from '../i18n/index.ts';
 import {
   ADDRESS,
   IDENTIFIER,
-  PROFILE_LABEL,
   describeCameraError,
   suggestId,
   type Profile,
@@ -15,7 +15,10 @@ import {
 import { loadAddresses, rememberAddress, type AddressEntry } from '../lib/addressHistory.ts';
 import { useResource } from '../lib/resource.ts';
 
-const STEPS = ['Name and address', 'Camera login', 'Probe and test', 'Save'] as const;
+const STEPS: readonly MessageKey[] = ['addCamera.step.address', 'addCamera.step.login', 'addCamera.step.probe', 'addCamera.step.save'];
+
+const PROFILE_TEXT: Record<Profile, MessageKey> = { sub: 'addCamera.profile.sub', main: 'addCamera.profile.main' };
+const PROFILE_WORD: Record<Profile, MessageKey> = { sub: 'addCamera.word.sub', main: 'addCamera.word.main' };
 
 type LoginMode = 'enter' | 'reuse';
 
@@ -29,6 +32,7 @@ type Attempt<T> = { status: 'busy' } | { status: 'ok'; value: T } | { status: 'e
  * cleared as soon as the save request has been sent, whatever the answer.
  */
 export function AddCameraPage() {
+  const t = useT();
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [id, setId] = useState('');
@@ -165,21 +169,21 @@ export function AddCameraPage() {
       <PageTitle
         actions={
           <>
-            {step === 0 && !saved && <Link to="/cameras/import" className="btn">Import configuration</Link>}
-            <Link to="/cameras" className="btn">{saved ? 'Back to cameras' : 'Cancel'}</Link>
+            {step === 0 && !saved && <Link to="/cameras/import" className="btn">{t('cameras.import')}</Link>}
+            <Link to="/cameras" className="btn">{saved ? t('import.backToCameras') : t('common.cancel')}</Link>
           </>
         }
       >
-        Add camera
+        {t('cameras.add')}
       </PageTitle>
-      <ol className="mb-4 flex flex-wrap gap-2 text-xs" aria-label="Steps">
+      <ol className="mb-4 flex flex-wrap gap-2 text-xs" aria-label={t('addCamera.stepsAria')}>
         {STEPS.map((s, i) => (
           <li
             key={s}
             aria-current={i === step ? 'step' : undefined}
             className={`rounded-full border px-3 py-1 ${i === step ? 'border-accent text-fg' : 'border-line text-muted'}`}
           >
-            {i + 1}. {s}
+            {i + 1}. {t(s)}
           </li>
         ))}
       </ol>
@@ -188,11 +192,11 @@ export function AddCameraPage() {
         {step === 0 && (
           <>
             <label className="block space-y-1">
-              <span className="text-muted">Name</span>
+              <span className="text-muted">{t('cameras.col.name')}</span>
               <input className="field" value={name} maxLength={100} onChange={(e) => changeName(e.target.value)} autoComplete="off" />
             </label>
             <label className="block space-y-1">
-              <span className="text-muted">ID (lower case letters, digits and dashes)</span>
+              <span className="text-muted">{t('addCamera.idLabel')}</span>
               <input
                 className="field"
                 value={id}
@@ -206,10 +210,10 @@ export function AddCameraPage() {
               />
             </label>
             {id !== '' && !idOk && (
-              <p role="alert" className="text-danger">Start with a letter or digit; use only a-z, 0-9 and dashes, 32 characters at most.</p>
+              <p role="alert" className="text-danger">{t('addCamera.idRule')}</p>
             )}
             <label className="block space-y-1">
-              <span className="text-muted">Address (host or host:port)</span>
+              <span className="text-muted">{t('addCamera.addressLabel')}</span>
               <input
                 className="field"
                 value={address}
@@ -220,12 +224,12 @@ export function AddCameraPage() {
               />
             </label>
             {address !== '' && !addressOk && (
-              <p role="alert" className="text-danger">Use a host name or IP address, with an optional port. No scheme or path.</p>
+              <p role="alert" className="text-danger">{t('addCamera.addressRule')}</p>
             )}
             {recent.length > 0 && (
               <div className="space-y-1">
-                <span className="text-xs text-muted">Recent addresses</span>
-                <ul aria-label="Recent addresses" className="flex flex-wrap gap-2">
+                <span className="text-xs text-muted">{t('addCamera.recent')}</span>
+                <ul aria-label={t('addCamera.recent')} className="flex flex-wrap gap-2">
                   {recent.map((r) => (
                     <li key={`${r.host}:${r.port}`}>
                       <button type="button" className="btn" onClick={() => changeAddress(`${r.host}:${r.port}`)}>
@@ -239,9 +243,9 @@ export function AddCameraPage() {
             {canFindPorts && (
               <div className="space-y-1">
                 <button type="button" className="btn" disabled={discovery?.status === 'busy'} onClick={() => void runDiscover()}>
-                  {discovery?.status === 'busy' ? 'Finding ports' : 'Find ports'}
+                  {discovery?.status === 'busy' ? t('addCamera.findingPorts') : t('addCamera.findPorts')}
                 </button>
-                <p className="text-xs text-muted">Checks the usual camera ports on this one host. No login is sent.</p>
+                <p className="text-xs text-muted">{t('addCamera.findHint')}</p>
               </div>
             )}
             {discovery?.status === 'error' && <p role="alert" className="text-danger">{discovery.message}</p>}
@@ -252,33 +256,33 @@ export function AddCameraPage() {
         {step === 1 && (
           <>
             <fieldset className="space-y-2">
-              <legend className="mb-1 text-muted">Camera login</legend>
+              <legend className="mb-1 text-muted">{t('addCamera.step.login')}</legend>
               <label className="flex items-center gap-2">
                 <input type="radio" name="login-mode" checked={mode === 'enter'} onChange={() => setMode('enter')} />
-                Enter a login for this camera
+                {t('addCamera.loginEnter')}
               </label>
               <label className="flex items-center gap-2">
                 <input type="radio" name="login-mode" checked={mode === 'reuse'} onChange={() => setMode('reuse')} />
-                Use the login of another camera
+                {t('addCamera.loginReuse')}
               </label>
             </fieldset>
             {mode === 'enter' ? (
               <>
                 <label className="block space-y-1">
-                  <span className="text-muted">User name</span>
+                  <span className="text-muted">{t('field.userName')}</span>
                   <input className="field" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-muted">Password</span>
+                  <span className="text-muted">{t('field.password')}</span>
                   <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
                 </label>
-                <p className="text-xs text-muted">The hub passes the login to the storage node and does not keep it.</p>
+                <p className="text-xs text-muted">{t('addCamera.loginNote')}</p>
               </>
             ) : (
               <label className="block space-y-1">
-                <span className="text-muted">Camera</span>
+                <span className="text-muted">{t('camera.login.camera')}</span>
                 <select className="field" value={reuseId} onChange={(e) => setReuseId(e.target.value)}>
-                  <option value="">Choose a camera</option>
+                  <option value="">{t('camera.login.choose')}</option>
                   {existing.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
@@ -310,12 +314,14 @@ export function AddCameraPage() {
         {step === 3 && (
           <SaveStep
             summary={[
-              ['Name', name.trim()],
+              [t('cameras.col.name'), name.trim()],
               ['ID', id],
-              ['Address', address.trim()],
-              ['Login', mode === 'enter' ? `user ${username.trim()}` : `the login of ${existing.find((c) => c.id === reuseId)?.name ?? reuseId}`],
-              ['Storage node', chosenNode],
-              ['24/7 profile', PROFILE_LABEL[profile]],
+              [t('import.address'), address.trim()],
+              [t('import.login'), mode === 'enter'
+                ? t('addCamera.loginUser', { user: username.trim() })
+                : t('addCamera.loginOf', { camera: existing.find((c) => c.id === reuseId)?.name ?? reuseId })],
+              [t('cameras.storageNode'), chosenNode],
+              [t('import.profile247'), t(PROFILE_TEXT[profile])],
             ]}
             save={save}
             needsLogin={mode === 'enter' && password === ''}
@@ -325,7 +331,7 @@ export function AddCameraPage() {
         {!saved && (
           <div className="flex gap-2 pt-2">
             {step > 0 && (
-              <button type="button" className="btn" disabled={save?.status === 'busy'} onClick={goBack}>Back</button>
+              <button type="button" className="btn" disabled={save?.status === 'busy'} onClick={goBack}>{t('common.back')}</button>
             )}
             {step < 3 && (
               <button
@@ -334,7 +340,7 @@ export function AddCameraPage() {
                 disabled={step === 0 ? !step1Ok : step === 1 ? !step2Ok : !tested}
                 onClick={() => setStep(step + 1)}
               >
-                Next
+                {t('common.next')}
               </button>
             )}
             {step === 3 && (
@@ -344,14 +350,14 @@ export function AddCameraPage() {
                 disabled={save?.status === 'busy' || (mode === 'enter' && password === '')}
                 onClick={() => void runSave()}
               >
-                {save?.status === 'busy' ? 'Saving' : 'Save camera'}
+                {save?.status === 'busy' ? t('addCamera.saving') : t('addCamera.save')}
               </button>
             )}
           </div>
         )}
         {saved && save.value.camera && (
           <p>
-            <Link className="btn" to={`/cameras/${encodeURIComponent(save.value.camera.id)}`}>Open camera</Link>
+            <Link className="btn" to={`/cameras/${encodeURIComponent(save.value.camera.id)}`}>{t('addCamera.open')}</Link>
           </p>
         )}
       </div>
@@ -374,6 +380,7 @@ interface CheckProps {
 }
 
 function CheckStep(p: CheckProps) {
+  const t = useT();
   const probed = p.probe?.status === 'ok' ? p.probe.value : null;
   const test = p.tests[p.profile] ?? null;
   const other = p.profile === 'sub' ? 'main' : 'sub';
@@ -387,14 +394,14 @@ function CheckStep(p: CheckProps) {
 
   return (
     <div className="space-y-3">
-      <p className="text-muted">Address: {p.address}</p>
+      <p className="text-muted">{t('addCamera.addressLine', { address: p.address })}</p>
       {p.nodes !== null && p.nodes.length === 0 && (
-        <p role="alert" className="text-danger">No storage node is enrolled, so there is nowhere to record this camera.</p>
+        <p role="alert" className="text-danger">{t('addCamera.noNode')}</p>
       )}
-      {p.nodesError && <p role="alert" className="text-danger">The node list could not be read.</p>}
+      {p.nodesError && <p role="alert" className="text-danger">{t('addCamera.nodeListFail')}</p>}
       {p.nodes && p.nodes.length > 1 && (
         <label className="block space-y-1">
-          <span className="text-muted">Storage node</span>
+          <span className="text-muted">{t('cameras.storageNode')}</span>
           <select className="field" value={p.nodeId} onChange={(e) => p.onNode(e.target.value)}>
             {p.nodes.map((n) => (
               <option key={n} value={n}>{n}</option>
@@ -405,20 +412,20 @@ function CheckStep(p: CheckProps) {
 
       <div>
         <button type="button" className="btn" disabled={p.probe?.status === 'busy'} onClick={p.onProbe}>
-          {p.probe?.status === 'busy' ? 'Probing' : probed ? 'Probe again' : 'Probe camera'}
+          {p.probe?.status === 'busy' ? t('addCamera.probing') : probed ? t('addCamera.probeAgain') : t('addCamera.probe')}
         </button>
       </div>
       {p.probe?.status === 'error' && <p role="alert" className="text-danger">{p.probe.message}</p>}
       {probed && (
         <div className="space-y-2">
           <p>
-            Probed by {probed.probed_by_node_id}
+            {t('addCamera.probedBy', { node: probed.probed_by_node_id })}
             {probed.device?.manufacturer || probed.device?.model
               ? `: ${[probed.device.manufacturer, probed.device.model].filter(Boolean).join(' ')}`
               : ''}
-            . {probed.profiles.length} stream(s)
-            {probed.capabilities.ptz ? ', PTZ' : ''}
-            {probed.capabilities.audio ? ', audio' : ''}:
+            . {tp('addCamera.streams', probed.profiles.length)}
+            {probed.capabilities.ptz ? t('addCamera.ptz') : ''}
+            {probed.capabilities.audio ? t('addCamera.audio') : ''}:
           </p>
           <ul className="list-disc pl-5 text-muted">
             {probed.profiles.map((x) => (
@@ -426,20 +433,20 @@ function CheckStep(p: CheckProps) {
             ))}
           </ul>
           <fieldset className="space-y-1">
-            <legend className="mb-1 text-muted">24/7 recording profile</legend>
+            <legend className="mb-1 text-muted">{t('addCamera.profileLegend')}</legend>
             {(['sub', 'main'] as const).map((k) => (
               <label key={k} className="flex items-start gap-2">
                 <input type="radio" name="profile" className="mt-1" checked={p.profile === k} onChange={() => p.onProfile(k)} />
                 <span>
-                  {PROFILE_LABEL[k]}
-                  {described[k] && <span className="block text-xs text-muted">This camera: {described[k]}</span>}
+                  {t(PROFILE_TEXT[k])}
+                  {described[k] && <span className="block text-xs text-muted">{t('addCamera.thisCamera', { details: described[k] ?? '' })}</span>}
                 </span>
               </label>
             ))}
           </fieldset>
           <div>
             <button type="button" className="btn" disabled={test?.status === 'busy' || !p.nodeId} onClick={p.onTest}>
-              {test?.status === 'busy' ? 'Testing' : 'Test this stream'}
+              {test?.status === 'busy' ? t('addCamera.testing') : t('addCamera.testStream')}
             </button>
           </div>
         </div>
@@ -447,35 +454,43 @@ function CheckStep(p: CheckProps) {
       {test?.status === 'error' && <p role="alert" className="text-danger">{test.message}</p>}
       {test?.status === 'ok' && test.value.ok && (
         <p role="status" className="text-ok">
-          The {p.profile} stream on {test.value.node_id} works: {test.value.codec} {test.value.width}x{test.value.height}
-          {test.value.frame_rate ? `, ${Math.round(test.value.frame_rate)} fps` : ''} ({test.value.duration_ms} ms).
+          {t('addCamera.streamWorks', {
+            profile: t(PROFILE_WORD[p.profile]),
+            node: test.value.node_id,
+            details: `${test.value.codec} ${test.value.width}x${test.value.height}${test.value.frame_rate ? `, ${Math.round(test.value.frame_rate)} fps` : ''}`,
+            ms: test.value.duration_ms,
+          })}
         </p>
       )}
       {test?.status === 'ok' && !test.value.ok && (
         <p role="alert" className="text-danger">
-          The {p.profile} stream failed on {test.value.node_id}
-          {test.value.failure ? `: ${test.value.failure.message || test.value.failure.code} [${test.value.failure.code}]` : '.'}
+          {t('addCamera.streamFailed', {
+            profile: t(PROFILE_WORD[p.profile]),
+            node: test.value.node_id,
+            detail: test.value.failure ? `: ${test.value.failure.message || test.value.failure.code} [${test.value.failure.code}]` : '.',
+          })}
         </p>
       )}
       {!test && probed && (
-        <p className="text-muted">Test the {p.profile} stream before continuing.</p>
+        <p className="text-muted">{t('addCamera.testFirst', { profile: t(PROFILE_WORD[p.profile]) })}</p>
       )}
       {otherTest?.status === 'ok' && !otherTest.value.ok && (
-        <p className="text-xs text-muted">The {other} stream failed earlier; it does not block the {p.profile} profile.</p>
+        <p className="text-xs text-muted">{t('addCamera.otherFailed', { other: t(PROFILE_WORD[other]), profile: t(PROFILE_WORD[p.profile]) })}</p>
       )}
     </div>
   );
 }
 
 function PortList({ host, found }: { host: string; found: CameraDiscovery }) {
+  const t = useT();
   return (
     <div className="space-y-2">
       {found.ports.length === 0 ? (
-        <p className="text-muted">No known camera port answered on {host}.</p>
+        <p className="text-muted">{t('addCamera.noPorts', { host })}</p>
       ) : (
         <>
-          <p className="text-muted">Open ports on {host}:</p>
-          <ul aria-label="Open ports" className="list-disc pl-5">
+          <p className="text-muted">{t('addCamera.openPorts', { host })}</p>
+          <ul aria-label={t('addCamera.openPortsAria')} className="list-disc pl-5">
             {found.ports.map((x) => (
               <li key={x.port}>
                 {x.port} {x.protocol}, {x.function}
@@ -487,16 +502,17 @@ function PortList({ host, found }: { host: string; found: CameraDiscovery }) {
       )}
       {found.onvif_port !== null ? (
         <p role="status" className="text-ok">
-          ONVIF answers on port {found.onvif_port}. The address now holds {host}:{found.onvif_port}.
+          {t('addCamera.onvifOk', { port: found.onvif_port, address: `${host}:${found.onvif_port}` })}
         </p>
       ) : (
-        <p className="text-muted">No ONVIF port was found. Enter the port the camera listens on, then probe.</p>
+        <p className="text-muted">{t('addCamera.noOnvif')}</p>
       )}
     </div>
   );
 }
 
 function SaveStep({ summary, save, needsLogin }: { summary: [string, string][]; save: Attempt<CameraApplyResult> | null; needsLogin: boolean }) {
+  const t = useT();
   return (
     <div className="space-y-3">
       {!(save?.status === 'ok') && (
@@ -510,11 +526,11 @@ function SaveStep({ summary, save, needsLogin }: { summary: [string, string][]; 
         </dl>
       )}
       {save?.status === 'ok' ? (
-        <ApplyResult result={save.value} doing={isComplete(save.value) ? 'Camera added' : 'Camera not fully added'} />
+        <ApplyResult result={save.value} doing={isComplete(save.value) ? t('addCamera.added') : t('addCamera.partlyAdded')} />
       ) : null}
       {save?.status === 'error' && <p role="alert" className="text-danger">{save.message}</p>}
       {needsLogin && save && save.status !== 'busy' && save.status !== 'ok' && (
-        <p className="text-muted">The login was cleared after it was sent. Go back to the login step to enter it again.</p>
+        <p className="text-muted">{t('addCamera.loginCleared')}</p>
       )}
     </div>
   );

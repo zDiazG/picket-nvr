@@ -1755,6 +1755,11 @@ export interface components {
         };
         ThemeRef: string;
         Scale: number;
+        /**
+         * @description The languages the web interface ships. English is the source of every message.
+         * @enum {string}
+         */
+        Language: "en" | "pt-BR";
         UserSettings: {
             theme: components["schemas"]["ThemeRef"] | null;
             scale: components["schemas"]["Scale"] | null;
@@ -1764,6 +1769,8 @@ export interface components {
             };
             /** @description The user's animation overrides. Null, or a null field, follows the instance (Appearance.motion). Omitted in a write, the stored value is kept. */
             motion?: components["schemas"]["MotionOverride"] | null;
+            /** @description The user's language. Null follows the instance (Appearance.default_language). Omitted in a write, the stored value is kept. */
+            language?: components["schemas"]["Language"] | null;
         };
         ChannelStatus: {
             last_delivery_utc: components["schemas"]["UtcTimestamp"] | null;
@@ -2552,8 +2559,10 @@ export interface components {
             /** @description The zone the web shows times in. Default UTC. */
             time_zone?: components["schemas"]["TimeZoneName"];
             capture?: components["schemas"]["CaptureDefaults"];
+            /** @description The language for a user who has not chosen one. Null follows the browser's language. Default null. */
+            default_language?: components["schemas"]["Language"] | null;
         };
-        /** @description The same document without the contrast metadata, which the hub computes. An omitted motion, time_zone or capture keeps the stored one. */
+        /** @description The same document without the contrast metadata, which the hub computes. An omitted motion, time_zone, capture or default_language keeps the stored one. */
         AppearanceWrite: {
             default_theme: components["schemas"]["ThemeRef"];
             default_scale: components["schemas"]["Scale"];
@@ -2570,6 +2579,7 @@ export interface components {
             motion?: components["schemas"]["Motion"];
             time_zone?: components["schemas"]["TimeZoneName"];
             capture?: components["schemas"]["CaptureDefaults"];
+            default_language?: components["schemas"]["Language"] | null;
         };
         About: {
             /** @constant */

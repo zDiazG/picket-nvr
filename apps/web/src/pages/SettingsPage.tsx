@@ -13,10 +13,12 @@ import { formatBytes, formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { useSidebar, type SidebarMode } from '../lib/sidebar.ts';
 import { currentTheme, setTheme, type Theme } from '../lib/theme.ts';
-import { LOCALES, setLocale, useLocale, useT, type Locale, type MessageKey } from '../i18n/index.ts';
+import { LOCALES, useT, type Locale, type MessageKey } from '../i18n/index.ts';
+import { NODE_ROLE, ROLE, labelFor, themeText } from '../i18n/labels.ts';
 import { NotFoundPage } from './NotFoundPage.tsx';
 import { AnimationSettings } from './AnimationSettings.tsx';
 import { InstanceTimeSettings } from './InstanceTimeSettings.tsx';
+import { useMotion } from '../motion.tsx';
 import { NotifyControls } from '../components/NotifyMenu.tsx';
 import { toWrite } from '../lib/notify/settings.ts';
 import { useNotify } from '../notify.tsx';
@@ -69,11 +71,12 @@ function General() {
       <Card title={t('settings.section.account')}>
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
           <dt className="text-muted">{t('settings.user')}</dt><dd>{me?.display_name ?? me?.user_name}</dd>
-          <dt className="text-muted">{t('settings.roles')}</dt><dd>{me?.roles.join(', ')}</dd>
+          <dt className="text-muted">{t('settings.roles')}</dt><dd>{me?.roles.map((r) => labelFor(t, ROLE, r)).join(', ')}</dd>
           <dt className="text-muted">{t('settings.oneTimeCode')}</dt><dd>{me?.totp_enabled ? t('common.on') : t('common.off')}</dd>
         </dl>
       </Card>
       <InstanceTimeSettings />
+      <InstanceLanguageSetting />
       <Card title={t('settings.about')}>
         <ResourceView resource={about} title={t('settings.versionInfo')} what={t('settings.versionWhat')}>
           {(a) => (
@@ -317,25 +320,76 @@ function SidebarSetting() {
   );
 }
 
+/** The option that clears the user's choice, so the instance default applies again. */
+const FOLLOW_INSTANCE = '';
+
+/** The signed-in user's language. It is saved to the account, so it follows the user to other browsers. */
 function LanguageSetting() {
   const t = useT();
-  const locale = useLocale();
+  const { userLanguage, saveUserLanguage } = useMotion();
+  const [error, setError] = useState<string | null>(null);
+  const choose = async (value: string) => {
+    setError(null);
+    try {
+      await saveUserLanguage(value === FOLLOW_INSTANCE ? null : (value as Locale));
+    } catch (err) {
+      setError(describeAuthError(err));
+    }
+  };
   return (
     <Card title={t('settings.language.title')}>
       <label className="flex items-center gap-2">
         <span className="sr-only">{t('settings.language.label')}</span>
         <select
           className="field !w-auto"
-          value={locale}
-          onChange={(e) => setLocale(e.target.value as Locale)}
+          value={userLanguage ?? FOLLOW_INSTANCE}
+          onChange={(e) => void choose(e.target.value)}
           aria-label={t('settings.language.label')}
         >
+          <option value={FOLLOW_INSTANCE}>{t('settings.language.instance')}</option>
           {LOCALES.map((l) => (
             <option key={l.value} value={l.value}>{l.label}</option>
           ))}
         </select>
       </label>
       <p className="mt-2 text-xs text-muted">{t('settings.language.hint')}</p>
+      {error && <p role="alert" className="text-danger">{error}</p>}
+    </Card>
+  );
+}
+
+/** The instance default language, for users who have not chosen one. An admin sets it; others see nothing here. */
+function InstanceLanguageSetting() {
+  const t = useT();
+  const { isAdmin, instanceLanguage, saveInstanceLanguage } = useMotion();
+  const [error, setError] = useState<string | null>(null);
+  if (!isAdmin) return null;
+  const choose = async (value: string) => {
+    setError(null);
+    try {
+      await saveInstanceLanguage(value === FOLLOW_INSTANCE ? null : (value as Locale));
+    } catch (err) {
+      setError(describeAuthError(err));
+    }
+  };
+  return (
+    <Card title={t('settings.instanceLanguage.title')}>
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="w-40 text-muted">{t('settings.instanceLanguage.label')}</span>
+        <select
+          className="field !w-auto"
+          value={instanceLanguage ?? FOLLOW_INSTANCE}
+          onChange={(e) => void choose(e.target.value)}
+          aria-label={t('settings.instanceLanguage.label')}
+        >
+          <option value={FOLLOW_INSTANCE}>{t('settings.instanceLanguage.browser')}</option>
+          {LOCALES.map((l) => (
+            <option key={l.value} value={l.value}>{l.label}</option>
+          ))}
+        </select>
+      </label>
+      <p className="mt-2 text-xs text-muted">{t('settings.instanceLanguage.hint')}</p>
+      {error && <p role="alert" className="text-danger">{error}</p>}
     </Card>
   );
 }
@@ -368,7 +422,7 @@ function AppearanceSettings() {
         <ResourceView resource={instance} title={t('settings.instanceAppearance')} what={t('settings.instanceWhat')}>
           {(a) => (
             <p>
-              {t('settings.instanceLine', { theme: a.default_theme, scale: a.default_scale })}{' '}
+              {t('settings.instanceLine', { theme: themeText(t, a.default_theme, a.palettes), scale: a.default_scale })}{' '}
               {a.locked ? t('settings.lockedByAdmin') : t('settings.chooseOwn')}
             </p>
           )}
@@ -404,7 +458,7 @@ function Nodes() {
                 {list.map((n) => (
                   <tr key={n.node_id} className="border-t border-line">
                     <td className="p-2 font-medium">{n.node_id}</td>
-                    <td className="p-2">{n.role}</td>
+                    <td className="p-2">{labelFor(t, NODE_ROLE, n.role)}</td>
                     <td className="p-2"><StatusBadge value={n.enabled ? n.state : 'disabled'} /></td>
                     <td className="p-2">{n.version ?? '-'}</td>
                     <td className="p-2">{formatDateTime(n.last_contact_utc)}</td>

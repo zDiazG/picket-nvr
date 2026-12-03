@@ -47,7 +47,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
             {continuous && (
               <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded bg-teal-600/90 px-1.5 py-0.5 text-[11px] font-semibold text-white" data-testid="badge-247">
                 <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" fill="currentColor" /></svg>
-                24/7 · SD
+                {t('clip.continuousSd')}
               </span>
             )}
             {lengthText && (

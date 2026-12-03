@@ -205,7 +205,7 @@ describe('diff: node health', () => {
   it('reports a rise in open alerts with the new count', () => {
     const notices = flat(run([withNode(node({ openAlerts: 1 })), withNode(node({ openAlerts: 3 }))]));
     expect(notices).toEqual([
-      expect.objectContaining({ category: 'node_health', tag: 'alerts:node-a', titleKey: 'notify.nodeAlerts.title', vars: { node: 'node-a', count: 3 } }),
+      expect.objectContaining({ category: 'node_health', tag: 'alerts:node-a', titleKey: 'notify.nodeAlerts.title', bodyKey: 'notify.nodeAlerts.body', count: 3, vars: { node: 'node-a' } }),
     ]);
   });
 
@@ -228,7 +228,7 @@ describe('diff: pending accounts', () => {
   it('counts several new accounts', () => {
     const notices = flat(run([pending({}), pending({ u1: 'A', u2: 'B', u3: 'C' })]));
     expect(notices).toEqual([
-      expect.objectContaining({ category: 'account_pending', titleKey: 'notify.accountMany.title', vars: { count: 3 } }),
+      expect.objectContaining({ category: 'account_pending', titleKey: 'notify.accountMany.title', bodyKey: 'notify.accountMany.body', count: 3 }),
     ]);
   });
 

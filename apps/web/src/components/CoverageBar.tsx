@@ -3,7 +3,7 @@ import type { Interval } from '../api/types.ts';
 import { clipDetail, clusterMarkers, type ClipItem, type MarkerGroup } from '../lib/clips.ts';
 import { HOUR, MINUTE, buildBar, fractionAt, formatClock, timeAtFraction, timelineTicks } from '../lib/time.ts';
 import { ClipIcon } from './ClipIcon.tsx';
-import { useT, t } from '../i18n/index.ts';
+import { useT, tp } from '../i18n/index.ts';
 
 interface Props {
   intervals: readonly Interval[];
@@ -51,7 +51,7 @@ function describeGroup(g: MarkerGroup, timeZone: string): string {
   if (!first) return '';
   const at = formatClock(g.ms, timeZone);
   if (g.items.length === 1) return `${clipDetail(first)}, ${at}`;
-  return t('coverage.groupCount', { count: g.items.length, at });
+  return tp('coverage.groupCount', g.items.length, { at });
 }
 
 /** The first moment and the last end of a group, as the clock reads them, for its hover label. */
