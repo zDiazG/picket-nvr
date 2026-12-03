@@ -6,8 +6,22 @@ import { setCsrfToken } from './api/client.ts';
 import { AuthProvider } from './auth.tsx';
 import { NotifyMenu } from './components/NotifyMenu.tsx';
 import { resetDeviceForTests } from './lib/notify/device.ts';
-import { NotifyProvider } from './notify.tsx';
+import { NotifyProvider, showSystem } from './notify.tsx';
 import { ME, apiError, json, notifyRoutes, stubHub } from './test/hub.ts';
+
+/** A service worker registration whose showNotification is recorded. */
+function stubServiceWorker() {
+  const showNotification = vi.fn(async (_title: string, _options?: NotificationOptions) => {});
+  const registration = { showNotification };
+  const serviceWorker = {
+    getRegistration: vi.fn(async () => registration),
+    register: vi.fn(async () => registration),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  };
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: serviceWorker });
+  return showNotification;
+}
 
 /** The browser's Notification, with the answer requestPermission gives. */
 function stubNotification(permission: NotificationPermission, answer: NotificationPermission = 'granted') {
@@ -126,5 +140,49 @@ describe('header notifications', () => {
     expect(await within(dialog).findByText(/cannot store notification choices yet/i)).toBeInTheDocument();
     expect(within(dialog).getByRole('checkbox', { name: 'Camera offline' })).toBeDisabled();
     expect(within(dialog).getByRole('checkbox', { name: 'Accounts waiting for approval' })).toBeDisabled();
+  });
+});
+
+describe('system notification tags', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  });
+
+  it('gives each test notification its own browser tag, so a second press shows a new popup', async () => {
+    const user = userEvent.setup();
+    stubNotification('granted');
+    const showNotification = stubServiceWorker();
+    stubHub({ 'GET /me': () => json(200, ME), ...notifyRoutes() });
+    renderBell();
+
+    const dialog = await openMenu(user);
+    await user.click(within(dialog).getByRole('switch', { name: 'Show notifications in this browser' }));
+    const test = await within(dialog).findByRole('button', { name: 'Send a test notification' });
+    await user.click(test);
+    await user.click(test);
+
+    await waitFor(() => expect(showNotification).toHaveBeenCalledTimes(2));
+    const [first, second] = showNotification.mock.calls.map(([, options]) => options!);
+    expect(first!.tag).toMatch(/^picket:test:/);
+    expect(second!.tag).toMatch(/^picket:test:/);
+    expect(first!.tag).not.toBe(second!.tag);
+    expect(first).not.toHaveProperty('renotify');
+    expect(first!.data).toMatchObject({ key: 'test', route: '/settings/notifications' });
+  });
+
+  it('gives two notices with the same logical key different browser tags', async () => {
+    stubNotification('granted');
+    const showNotification = stubServiceWorker();
+    const onClick = vi.fn();
+
+    await showSystem('Camera offline', 'Front door', 'camera:cam-1', '/camera/cam-1', onClick);
+    await showSystem('Camera offline', 'Front door', 'camera:cam-1', '/camera/cam-1', onClick);
+
+    expect(showNotification).toHaveBeenCalledTimes(2);
+    const [first, second] = showNotification.mock.calls.map(([, options]) => options!);
+    expect(first!.tag).toMatch(/^picket:camera:cam-1:/);
+    expect(second!.tag).toMatch(/^picket:camera:cam-1:/);
+    expect(first!.tag).not.toBe(second!.tag);
+    expect(first!.data).toMatchObject({ url: '/#/camera/cam-1', route: '/camera/cam-1', key: 'camera:cam-1' });
   });
 });

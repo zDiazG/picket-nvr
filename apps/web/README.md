@@ -265,7 +265,9 @@ baseline, a down state must hold for two polls, a "back" notice follows only a s
 and sessions this browser started are not announced. The account's categories, camera filter
 and quiet hours (`/me/notifications`) then choose what is shown. A page in front shows an
 in-page message when `browser.toast` is on; otherwise `public/sw.js`, a service worker that
-caches nothing, shows a system notification and opens the right page on click.
+caches nothing, shows a system notification and opens the right page on click. Each system
+notification gets its own browser tag (`picket:<key>:<unique>`), so a browser lists it as new
+instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`.
 
 ### Side menu, themes and shell
 

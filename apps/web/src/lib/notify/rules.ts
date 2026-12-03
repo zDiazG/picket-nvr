@@ -63,7 +63,11 @@ export interface Snapshot {
 
 export interface Notice {
   category: Category;
-  /** Same tag, same notification: a browser replaces rather than stacks it. */
+  /**
+   * Logical key: the outage or event this notice belongs to, which recovery notices match
+   * (`shown`). It is not the browser tag; the notification code gives each system notification
+   * its own browser tag.
+   */
   tag: string;
   titleKey: MessageKey;
   bodyKey: MessageKey;
