@@ -85,6 +85,9 @@ class HelperRunner(RootRunner):
     def stage(self, step: Step) -> dict[str, str]:
         paths: dict[str, str] = {}
         self.staging.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self._count == 0:
+            # Files a crashed or failed earlier run left behind would collide with this run's names.
+            self.finish()
         for arg in step.args:
             if isinstance(arg, Stage):
                 self._count += 1
@@ -110,7 +113,12 @@ class HelperRunner(RootRunner):
 
     def run(self, step: Step) -> str:
         paths = self.stage(step)
-        result = self._run(self.command(step, paths), capture_output=True, text=True)
+        try:
+            result = self._run(self.command(step, paths), capture_output=True, text=True)
+        finally:
+            # The helper reads each staged file once; keep none of them past the step.
+            for path in paths.values():
+                Path(path).unlink(missing_ok=True)
         if result.returncode != 0:
             reason = (result.stderr or "").strip().splitlines()[-1:] or ["no message"]
             raise RunnerError(f"{step.verb} failed ({result.returncode}): {reason[0]}")
@@ -118,7 +126,7 @@ class HelperRunner(RootRunner):
 
     def finish(self) -> None:
         for path in self.staging.glob("*"):
-            path.unlink()
+            path.unlink(missing_ok=True)
 
 
 class PrintRunner(RootRunner):

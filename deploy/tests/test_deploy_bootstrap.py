@@ -589,3 +589,35 @@ def records_entry(state_dir: Path, role: str) -> dict:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HelperRunnerStagingTests(unittest.TestCase):
+    """Staged inputs live only for their step, so a failed run cannot block the next one."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.staging = Path(tmp.name) / "staging"
+        self.seen: list[str] = []
+
+    def runner(self, code: int) -> HelperRunner:
+        def execute(argv, **_kw):
+            self.seen.append(Path(argv[-1]).read_text())
+            return subprocess.CompletedProcess(argv, code, stdout="ok", stderr="refused: no")
+        return HelperRunner("picket-root-helper", self.staging, euid=0, runner=execute)
+
+    def step(self):
+        from picket_deploy.runner import Stage, Step
+        return Step("write unit", "write-unit", (Stage("unit", "[Service]\n"),))
+
+    def test_a_leftover_from_an_earlier_run_does_not_collide(self) -> None:
+        self.staging.mkdir(parents=True)
+        (self.staging / "001-unit").write_text("stale")
+        self.assertEqual(self.runner(0).run(self.step()), "ok")
+        self.assertEqual(self.seen, ["[Service]\n"])
+        self.assertEqual(list(self.staging.iterdir()), [])
+
+    def test_staged_files_are_removed_after_a_failed_step(self) -> None:
+        with self.assertRaises(RunnerError):
+            self.runner(2).run(self.step())
+        self.assertEqual(list(self.staging.iterdir()), [])
