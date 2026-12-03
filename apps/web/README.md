@@ -258,7 +258,7 @@ about a minute in a background tab): `GET /cameras`, plus `GET /cameras/{id}/cap
 16 cameras when manual recordings are watched, and, for an admin with an admin category on,
 `GET /health/overview` and `GET /users?status=pending`. One tab per browser polls, chosen with the Web Locks API.
 `src/lib/notify/rules.ts` compares each answer with the previous one: the first answer is a
-baseline, a down state must hold for two polls, a "back" notice follows only a notified "down",
+baseline, a down state must hold for two polls, a "back" notice follows only a shown "down",
 and sessions this browser started are not announced. The account's categories, camera filter
 and quiet hours (`/me/notifications`) then choose what is shown. A page in front shows an
 in-page message when `browser.toast` is on; otherwise `public/sw.js`, a service worker that
