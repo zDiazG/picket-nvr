@@ -48,8 +48,10 @@ Limits of the current release:
 ### Hub
 
 - Python 3.11 or newer, FFmpeg with `ffprobe`.
-- The Python packages in `apps/hub/requirements.lock`. The deploy tool does not install them. The
-  systemd unit runs `/usr/bin/python3`, which must already import them.
+- The Python packages in `apps/hub/requirements.lock`. By default the systemd unit runs
+  `/usr/bin/python3`, which must already import them. With `python = "venv"` in the `[hub]` table, the
+  deploy tool builds a virtual environment for each release from that lock file, and the host needs
+  access to the package index. See [operations.md](operations.md#release-virtual-environments).
 - A certificate with the role `hub` from the same certificate authority.
 - The shared credential `hub-identity-hmac` in `/etc/picket/credentials/`.
 - A TLS-terminating proxy in front of the hub's plain HTTP listener. Set `public_origin` to the exact
@@ -168,7 +170,9 @@ Hub and vision have no migration step.
    ```
 
    The steps are: checks, stop the unit, back up and verify, install the new release directory, run
-   the component's migration, switch `current`, start, and wait for a healthy unit. The wait is
+   the component's migration, switch `current`, start, and wait for a healthy unit. With
+   `python = "venv"`, the install step also builds the new release's virtual environment, which
+   needs the package index. The wait is
    `--health-timeout`, 30 seconds by default. A failure after the backup restores the backup when
    the migration had started, switches `current` back and restarts the previous release. The new
    release directory stays installed.

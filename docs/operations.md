@@ -47,7 +47,9 @@ Every privileged step goes through `deploy/picket-root-helper`. See
 - **Install.** `picket-deploy --role vision apply --start` after `plan`, with a `[vision]` table:
   listen address and port, `node_id`, and the storage peer's `storage_url` and
   `storage_instance_id`. The skeleton `/etc/picket/vision.toml` is written only when missing.
-  The TLS key is the credential `vision-tls-key`, which the operator provides.
+  The TLS key is the credential `vision-tls-key`, which the operator provides. `python = "venv"`
+  is accepted, but the vision source has no `requirements.lock` yet, so `plan` reports the venv
+  as blocked until the release ships one (see [Release virtual environments](#release-virtual-environments)).
 - **Upgrade and rollback.** As for storage (see below), without a migration step. The backup
   taken before the upgrade holds the configuration, `alerts.json` and the layout marker; the clip
   spool and cache are left out.
@@ -57,8 +59,10 @@ Every privileged step goes through `deploy/picket-root-helper`. See
 - **Install.** `picket-deploy --role hub apply --start` after `plan`, with a `[hub]` table: listen
   address and port, `public_origin`, and the storage peer's `storage_url` and `storage_node_id`,
   and `credentials = ["hub-identity-hmac"]`. The skeleton `/etc/picket/hub.toml` is written
-  only when missing. The tool does not create a virtual environment or install the packages in
-  `apps/hub/requirements.lock`. The unit runs `/usr/bin/python3`, which must already import them.
+  only when missing. The unit runs `/usr/bin/python3`, which must already import the packages in
+  `apps/hub/requirements.lock`, unless `python = "venv"` is set in the `[hub]` table. With that
+  setting the tool builds a virtual environment for the release from the lock file; see
+  [Release virtual environments](#release-virtual-environments).
 - **Upgrade and rollback.** As for storage (see below), without a migration step: the hub upgrades
   its database schema itself at start. The backup taken before the upgrade holds the configuration
   and an online copy of `hub.sqlite3`.
@@ -79,6 +83,42 @@ The first admin is created in the browser with the one-time token the hub writes
 The web shows times in the instance time zone, UTC until an admin picks another one under
 Settings, General, Instance time. The hub checks the name against the host's time zone database,
 so the host needs the system `tzdata` package.
+
+## Release virtual environments
+
+By default the hub and vision units run `/usr/bin/python3`. The host must already import the
+packages the release needs. Set `python = "venv"` in the `[hub]` or `[vision]` table to give each
+release its own virtual environment. Storage does not accept the key.
+
+- **What apply does.** After it installs the release tree and before it switches `current`, the tool
+  copies the release's `requirements.lock` into the release directory and runs the root helper's
+  `make-venv` verb. The helper creates `<release>/venv` with the system `python3 -m venv`, then
+  installs the packages in the lock. The unit then runs `/opt/picket/<role>/current/venv/bin/python`.
+- **Network.** The install needs access to the package index, PyPI by default, when `apply` or
+  `upgrade` runs. The unit downloads nothing. The build uses no proxy settings and no pip
+  configuration file, so a host that reaches the index only through a proxy or mirror cannot use
+  this option yet.
+- **Lock file.** Each package must be pinned as `name==version` with at least one `--hash=sha256:`
+  value. Pip installs wheels only, and it checks every file against its hash. The helper refuses
+  option lines such as index URLs and direct references. `apps/hub/requirements.lock` is written by
+  `pip-compile --generate-hashes` and was compiled for Python 3.14. A host whose Python has no matching
+  wheel for a pinned package fails the build and keeps its previous release. Regenerate the lock for
+  that Python version in that case.
+- **Ownership.** The service user runs pip and the import check, so package code never runs as root.
+  When the build finishes, root owns the venv and the service user cannot change it. The venv is not
+  part of the release tree digest, which covers the source tree only. The venv is checked when it
+  is built, not again at start.
+- **Debian and Ubuntu.** The build needs the `python3-venv` package. `apply` installs it when it is
+  missing, under the same rule as the essential packages: `manage_packages` or `--install-missing`.
+- **Upgrade and rollback.** Each release has its own venv. An upgrade stops the unit, installs the
+  new release, builds its venv and then switches. The unit stays down for the length of the install,
+  so a slow index lengthens the downtime. A failed build restores the previous release, as any other
+  failed step does. Rollback refuses when the previous release has no venv, because the unit would
+  start the missing interpreter.
+- **Changing the option.** `apply` writes the new unit but does not restart a running one. Restart
+  the unit after changing `python`, and check its state with `picket-deploy status`.
+- **Failure.** A failed build removes its partial venv and `apply` stops with the reason. The unit
+  file is written after the venv step, so a failed build leaves the unit file unchanged.
 
 ## The media root
 
@@ -143,6 +183,9 @@ new release directory, run the component's migration, switch `current`, start, a
 a healthy unit (`--health-timeout`, 30 seconds by default). A failure after the backup
 restores it when the migration had started, switches `current` back and restarts the
 previous release. The new release directory stays installed.
+
+With `python = "venv"`, the install step also builds the new release's venv while the unit is
+stopped; see [Release virtual environments](#release-virtual-environments).
 
 Stopping the unit loses no recording. The unit uses `KillMode=mixed`: systemd signals the
 service only, and the service stops each FFmpeg recorder in turn so it writes its open segment,
