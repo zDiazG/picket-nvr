@@ -7,6 +7,8 @@ import {
   getLocale,
   initialLocale,
   interpolate,
+  resolveLocale,
+  setAccountLanguage,
   setLocale,
   t,
   tp,
@@ -18,6 +20,7 @@ import {
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 afterEach(() => {
+  setAccountLanguage({ user: null, instance: null });
   setLocale('en');
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -172,5 +175,48 @@ describe('plural keys', () => {
         expect(catalog[`${base}.other` as keyof typeof en], `${name} ${base}.other`).toBeTruthy();
       }
     }
+  });
+});
+
+describe('resolveLocale', () => {
+  it('takes the user language first, then the instance default, then this browser, then the browser language', () => {
+    expect(resolveLocale({ user: 'pt-BR', instance: 'en' }, 'en', 'en')).toBe('pt-BR');
+    expect(resolveLocale({ user: null, instance: 'pt-BR' }, 'en', 'en')).toBe('pt-BR');
+    expect(resolveLocale({ user: null, instance: null }, 'pt-BR', 'en')).toBe('pt-BR');
+    expect(resolveLocale({ user: null, instance: null }, null, 'pt-BR')).toBe('pt-BR');
+  });
+});
+
+describe('setAccountLanguage', () => {
+  it('shows the user language over the choice this browser remembers', () => {
+    setLocale('en');
+    setAccountLanguage({ user: 'pt-BR', instance: null });
+    expect(getLocale()).toBe('pt-BR');
+  });
+
+  it('shows the instance default to a user who has none of their own', () => {
+    setAccountLanguage({ user: null, instance: 'pt-BR' });
+    expect(getLocale()).toBe('pt-BR');
+  });
+
+  it('remembers the shown language, so the sign-in page of the next visit starts in it', () => {
+    setAccountLanguage({ user: 'pt-BR', instance: null });
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('pt-BR');
+    setAccountLanguage({ user: null, instance: null });
+    expect(getLocale()).toBe('pt-BR');
+  });
+
+  it('sets the document language to the shown locale', () => {
+    setAccountLanguage({ user: 'pt-BR', instance: null });
+    expect(document.documentElement.lang).toBe('pt-BR');
+    setAccountLanguage({ user: null, instance: null });
+    setLocale('en');
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('keeps the account language over a later browser choice', () => {
+    setAccountLanguage({ user: 'pt-BR', instance: null });
+    setLocale('en');
+    expect(getLocale()).toBe('pt-BR');
   });
 });

@@ -35,27 +35,79 @@ function storedLocale(): Locale | null {
   }
 }
 
-/** The locale this page starts with: the user's stored choice, else the browser language. */
-export function initialLocale(): Locale {
-  return storedLocale() ?? detectLocale(typeof navigator === 'undefined' ? null : navigator.language);
+function browserLocale(): Locale {
+  return detectLocale(typeof navigator === 'undefined' ? null : navigator.language);
 }
 
+/** The languages an account stores. Null means the account does not set that level. */
+export interface AccountLanguage {
+  /** The signed-in user's language. */
+  user: Locale | null;
+  /** The instance default for users who have none. */
+  instance: Locale | null;
+}
+
+const NO_ACCOUNT: AccountLanguage = { user: null, instance: null };
+
+/**
+ * The locale a page shows: the user's language, else the instance default, else the choice this
+ * browser remembers, else the browser language.
+ */
+export function resolveLocale(account: AccountLanguage, stored: Locale | null, browser: Locale): Locale {
+  return account.user ?? account.instance ?? stored ?? browser;
+}
+
+/** The locale before any account is known (the sign-in page): this browser's choice, else the browser's. */
+export function initialLocale(): Locale {
+  return resolveLocale(NO_ACCOUNT, storedLocale(), browserLocale());
+}
+
+let account: AccountLanguage = NO_ACCOUNT;
 let current: Locale = initialLocale();
 const listeners = new Set<() => void>();
+
+function setDocumentLanguage(locale: Locale): void {
+  if (typeof document !== 'undefined') document.documentElement.lang = locale;
+}
+setDocumentLanguage(current);
 
 export function getLocale(): Locale {
   return current;
 }
 
-/** Changes the language for the open page and remembers the choice in this browser. */
+/** Recomputes the locale from the account, the browser's choice and the browser, then tells the components. */
+function apply(): void {
+  current = resolveLocale(account, storedLocale(), browserLocale());
+  setDocumentLanguage(current);
+  listeners.forEach((l) => l());
+}
+
+/**
+ * Remembers this browser's choice and shows it, unless the account sets a language. The account
+ * wins because it follows the user to every browser.
+ */
 export function setLocale(locale: Locale): void {
-  current = locale;
   try {
     localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   } catch {
     // Kept for this page only.
   }
-  listeners.forEach((l) => l());
+  apply();
+}
+
+/**
+ * Applies the languages the account stores (both null when signed out or before the hub answered).
+ * The shown locale is also written to this browser's memory, so the sign-in page of the next visit
+ * starts in the same language.
+ */
+export function setAccountLanguage(next: AccountLanguage): void {
+  account = next;
+  apply();
+  try {
+    localStorage.setItem(LOCALE_STORAGE_KEY, current);
+  } catch {
+    // Kept for this page only.
+  }
 }
 
 /** Replaces each {name} in the text with the matching value. Unknown names stay as they are. */

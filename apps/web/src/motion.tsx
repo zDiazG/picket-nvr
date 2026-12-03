@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import { getAppearance, getMySettings, putAppearance, putMySettings } from './api/client.ts';
 import type { Appearance, AppearanceWrite, CaptureDefaults, Motion, MotionOverride, UserSettings } from './api/types.ts';
 import { useAuth } from './auth.tsx';
+import { setAccountLanguage, type Locale } from './i18n/index.ts';
 import { DEFAULT_PART_SECONDS, DEFAULT_SECONDS, setCaptureDefault } from './lib/capture.ts';
 import { setInstanceTimeZone } from './lib/time.ts';
 import {
@@ -36,6 +37,12 @@ interface MotionApi {
   saveInstanceTime: (timeZone: string, capture: CaptureDefaults) => Promise<void>;
   saveUser: (motion: MotionOverride | null) => Promise<void>;
   setTest: (test: MotionTest) => void;
+  /** The instance default language; null follows the browser. Null until the hub answered. */
+  instanceLanguage: Locale | null;
+  /** The signed-in user's language; null follows the instance. */
+  userLanguage: Locale | null;
+  saveInstanceLanguage: (language: Locale | null) => Promise<void>;
+  saveUserLanguage: (language: Locale | null) => Promise<void>;
 }
 
 const REDUCED = '(prefers-reduced-motion: reduce)';
@@ -65,6 +72,10 @@ const FALLBACK: MotionApi = {
   saveInstanceTime: async () => {},
   saveUser: async () => {},
   setTest: () => {},
+  instanceLanguage: null,
+  userLanguage: null,
+  saveInstanceLanguage: async () => {},
+  saveUserLanguage: async () => {},
 };
 
 const Ctx = createContext<MotionApi>(FALLBACK);
@@ -73,7 +84,7 @@ const Ctx = createContext<MotionApi>(FALLBACK);
  * The stored document as a write: the hub computes the contrast metadata again. Fields left out
  * of `change` (motion, time zone, capture defaults) keep their stored values on the hub.
  */
-function toWrite(a: Appearance, change: Pick<AppearanceWrite, 'motion' | 'time_zone' | 'capture'>): AppearanceWrite {
+function toWrite(a: Appearance, change: Pick<AppearanceWrite, 'motion' | 'time_zone' | 'capture' | 'default_language'>): AppearanceWrite {
   return {
     default_theme: a.default_theme,
     default_scale: a.default_scale,
@@ -120,6 +131,13 @@ export function MotionProvider({ children }: { children: ReactNode }) {
     () => appearanceDoc?.capture ?? FALLBACK.captureDefaults,
     [appearanceDoc],
   );
+  const instanceLanguage = appearanceDoc?.default_language ?? null;
+  const userLanguage = settingsDoc?.language ?? null;
+
+  // Signed out or before the hub answered, both are null and the page follows this browser's choice.
+  useEffect(() => {
+    setAccountLanguage({ user: userLanguage, instance: instanceLanguage });
+  }, [userLanguage, instanceLanguage]);
 
   // Times across the app and the capture menu read these; signed out or before the hub answered,
   // the browser zone and the project default apply.
@@ -162,12 +180,31 @@ export function MotionProvider({ children }: { children: ReactNode }) {
     [userId, settingsDoc],
   );
 
+  const saveInstanceLanguage = useCallback(
+    async (language: Locale | null) => {
+      if (!userId) return;
+      const current = appearanceDoc ?? (await getAppearance());
+      setAppearance({ id: userId, doc: await putAppearance(toWrite(current, { default_language: language })) });
+    },
+    [userId, appearanceDoc],
+  );
+
+  const saveUserLanguage = useCallback(
+    async (language: Locale | null) => {
+      if (!userId) return;
+      const current = settingsDoc ?? (await getMySettings());
+      setSettings({ id: userId, doc: await putMySettings({ ...current, language }) });
+    },
+    [userId, settingsDoc],
+  );
+
   const api = useMemo<MotionApi>(
     () => ({
       instance, user, effective, test, systemReduced: reduced, isAdmin, saveInstance, instanceTimeZone, captureDefaults, saveInstanceTime, saveUser,
-      setTest: writeMotionTest,
+      setTest: writeMotionTest, instanceLanguage, userLanguage, saveInstanceLanguage, saveUserLanguage,
     }),
-    [instance, user, effective, test, reduced, isAdmin, saveInstance, instanceTimeZone, captureDefaults, saveInstanceTime, saveUser],
+    [instance, user, effective, test, reduced, isAdmin, saveInstance, instanceTimeZone, captureDefaults, saveInstanceTime, saveUser,
+      instanceLanguage, userLanguage, saveInstanceLanguage, saveUserLanguage],
   );
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }
