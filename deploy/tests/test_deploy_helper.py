@@ -475,6 +475,7 @@ class MakeVenvTests(unittest.TestCase):
         self.owners_at_pip: list[tuple[str, str, str]] = []
         self.results: dict[str, tuple[int, str, str]] = {}
         self.venv_link_target: str | None = None
+        self.plant = None
         self.helper = self.module.Helper(
             root=self.root, trusted_uids={os.getuid()}, chown=lambda p, o, g: self.chowns.append((str(p), o, g)),
             run=lambda argv: None, ismount=lambda p: True, capture=self.capture)
@@ -494,6 +495,8 @@ class MakeVenvTests(unittest.TestCase):
             python = argv[argv.index("-m") - 1]  # <release>/venv/bin/python
             site = self.root / python.lstrip("/").removesuffix("/bin/python") / "lib/python3/site-packages"
             (site / "fastapi.py").write_text("")
+            if self.plant is not None:
+                self.plant(site)
             return self.results.get("pip", (0, "", ""))
         return self.results.get("import", (0, "", ""))
 
@@ -534,11 +537,25 @@ class MakeVenvTests(unittest.TestCase):
         self.make()
         venv = str(self.venv())
         self.assertIn((venv, self.USER, self.USER), self.owners_at_pip)
-        self.assertIn((venv, "root", "root"), self.chowns)
         self.assertEqual(self.chowns[-1][1:], ("root", "root"))
+        self.assertEqual(len([c for c in self.chowns if c[1:] == ("root", "root")]), len(list(self.venv().rglob("*"))) + 1)
         self.assertEqual(oct(os.stat(self.venv()).st_mode & 0o777), "0o755")
         site = self.venv() / "lib/python3/site-packages/fastapi.py"
         self.assertEqual(oct(os.stat(site).st_mode & 0o777), "0o644")
+
+    def test_a_fifo_or_hard_link_in_the_venv_fails_the_build_and_removes_it(self) -> None:
+        for label, plant in (
+            ("fifo", lambda site: os.mkfifo(site / "evil")),
+            ("hard link", lambda site: os.link(self.outside, site / "linked")),
+        ):
+            with self.subTest(label):
+                self.calls.clear()
+                self.plant = plant
+                with self.assertRaises(self.module.Failed):
+                    self.make()
+                self.assert_no_venv_left()
+                self.assertEqual(oct(os.stat(self.outside).st_mode & 0o777), "0o600")
+        self.plant = None
 
     def test_a_link_inside_the_venv_is_not_followed_when_sealed(self) -> None:
         self.venv_link_target = str(self.outside)

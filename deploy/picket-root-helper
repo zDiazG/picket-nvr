@@ -701,13 +701,31 @@ class Helper:
             self._chown(entry, owner, owner)
 
     def _seal_tree(self, base: Path) -> None:
-        """Root owns the venv and no one else can write it. Links keep their own owner and mode."""
+        """Root owns the venv, and the service user cannot write to it. Only directories, plain files and
+        links may be in it. A directory or file is opened without following links and changed through
+        the open descriptor, so a link swapped in after the listing is refused, not followed. A link
+        keeps its own mode and gets root as owner."""
         for entry in self._walk_entries(base):
-            self._chown(entry, "root", "root")
-            if entry.is_symlink():
+            info = os.lstat(entry)
+            if stat.S_ISLNK(info.st_mode):
+                self._chown(entry, "root", "root")
                 continue
-            executable = entry.is_file() and os.stat(entry).st_mode & 0o100
-            os.chmod(entry, 0o755 if entry.is_dir() or executable else 0o644)
+            if stat.S_ISDIR(info.st_mode):
+                fd = os.open(entry, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                mode = 0o755
+            elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                fd = os.open(entry, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                mode = 0o755 if info.st_mode & 0o100 else 0o644
+            else:
+                raise Failed("the venv holds a hard link or a special file")
+            try:
+                opened = os.fstat(fd)
+                if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+                    raise Failed("the venv changed while it was being sealed")
+                os.fchmod(fd, mode)
+                self._chown(Path(f"/proc/self/fd/{fd}"), "root", "root")
+            finally:
+                os.close(fd)
 
     def verb_make_venv(self, release: str, user: str) -> str:
         """Build <release>/venv for a hub or vision release. See the header for the steps and why."""
