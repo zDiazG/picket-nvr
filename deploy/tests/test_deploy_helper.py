@@ -314,6 +314,65 @@ class HelperTests(unittest.TestCase):
                                           "/etc/picket", True)
         self.assertFalse((self.root / "etc/picket/root-helper.toml").exists())
 
+    def component_helper(self):
+        """A helper whose component commands are recorded instead of run."""
+        calls: list[list[str]] = []
+
+        def capture(argv):
+            calls.append(argv)
+            return 0, '{"ok": true}', ""
+
+        helper = self.module.Helper(root=self.root, trusted_uids={os.getuid()},
+                                    chown=lambda p, o, g: None, run=self.runs.append,
+                                    ismount=lambda p: p == MEDIA, capture=capture)
+        return helper, calls
+
+    def test_run_component_picks_the_module_of_the_release_role(self) -> None:
+        for role in ("hub", "vision", "storage"):
+            (self.root / f"opt/picket/{role}/1.0").mkdir(parents=True)
+        (self.root / "var/lib/picket/hub").mkdir(parents=True)
+        (self.root / "var/lib/picket/hub/b.tar").write_text("archive")
+        helper, calls = self.component_helper()
+        helper.dispatch(["run-component", "verify", "/opt/picket/hub/1.0", "/var/lib/picket/hub/b.tar", "picket-hub"])
+        self.assertIn("picket_hub.backup", calls[-1])
+        self.assertIn("PYTHONPATH=/opt/picket/hub/1.0", calls[-1])
+        helper.dispatch(["run-component", "verify", "/opt/picket/vision/1.0", "/var/lib/picket/hub/b.tar", "picket-vision"])
+        self.assertIn("picket_vision.backup", calls[-1])
+
+    def test_hub_restore_takes_no_media_root(self) -> None:
+        (self.root / "opt/picket/hub/1.0").mkdir(parents=True)
+        (self.root / "var/lib/picket/hub").mkdir(parents=True)
+        (self.root / "var/lib/picket/hub/b.tar").write_text("archive")
+        helper, calls = self.component_helper()
+        helper.dispatch(["run-component", "restore", "/opt/picket/hub/1.0", "/var/lib/picket/hub/b.tar",
+                         "/var/lib/picket/hub-new", "/etc/picket", "/etc/picket/credentials", "picket-hub"])
+        self.assertNotIn("--media-root", calls[-1])
+        self.assertIn("picket_hub.backup", calls[-1])
+        # The storage form, with a media root, has one argument too many for the hub.
+        with self.assertRaises(self.module.Refused):
+            helper.dispatch(["run-component", "restore", "/opt/picket/hub/1.0", "/var/lib/picket/hub/b.tar",
+                             "/var/lib/picket/hub-new", "/etc/picket", MEDIA, "/etc/picket/credentials",
+                             "picket-hub", "--replace"])
+
+    def test_run_component_refusals(self) -> None:
+        (self.root / "opt/picket/hub/1.0").mkdir(parents=True)
+        (self.root / "opt/picket/other/1.0").mkdir(parents=True)
+        (self.root / "etc/picket/hub.toml").write_text("x = 1\n")
+        (self.root / "var/lib/picket/hub").mkdir(parents=True)
+        helper, calls = self.component_helper()
+        for argv in (
+            ["run-component", "migrate", "/opt/picket/hub/1.0", "/etc/picket/hub.toml", "/var/lib/picket/hub", "picket-hub"],
+            ["run-component", "verify", "/opt/picket/other/1.0", "/var/lib/picket/x.tar", "picket-hub"],
+            ["run-component", "verify", "/opt/picket/hub", "/var/lib/picket/x.tar", "picket-hub"],
+            ["run-component", "verify", "/opt/picket/hub/1.0/..", "/var/lib/picket/x.tar", "picket-hub"],
+            ["run-component", "verify", "/opt/picket/hub/1.0", "/var/lib/picket/x.tar", "root"],
+            ["run-component", "backup", "/opt/picket/hub/1.0", "/etc/picket/hub.toml", "/etc/picket/hub.d",
+             "/var/lib/picket/hub", "/tmp/out.tar", "/etc/picket/credentials", "picket-hub"],
+        ):
+            with self.subTest(argv=argv), self.assertRaises(self.module.Refused):
+                helper.dispatch(argv)
+        self.assertEqual(calls, [], "nothing ran")
+
     def test_tmpfiles_validation(self) -> None:
         line = "d /var/lib/picket/storage 0750 picket-storage picket-storage -\n"
         self.assertEqual(self.helper.dispatch(["write-tmpfiles", "picket-storage", self.staged(line)]), "done")
