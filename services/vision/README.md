@@ -60,6 +60,9 @@ The code is in `src/picket_vision/`:
 - `service.py`: start-up order, supervision, the maintenance tick, `status.json` and the
   command-line entry point.
 - `alerts.py`: alert state and the desktop and ntfy channels.
+- `backup.py`: `create`, `verify` and `restore` of the configuration and the small state
+  (`alerts.json`, the layout marker); the spool and cache are left out. The deploy tool runs it
+  through the root helper.
 - `ids.py`, `timeutil.py`: UUID and UTC helpers.
 
 ## Run

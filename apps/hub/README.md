@@ -117,6 +117,18 @@ response, and reads it again when the file changes, so a revoke needs no restart
 already open to that node carries at most one more request. Without the file nothing is revoked. A
 file that cannot be read or parsed refuses the node and logs the reason.
 
+## Backup
+
+`python3 -m picket_hub.backup create --config hub.toml --state-dir DATA_DIR --output FILE` writes
+one tar archive: an online SQLite copy of `hub.sqlite3`, the one-time setup token while it exists,
+the configuration and its drop-ins, and a manifest with each file's SHA-256 and the names, never
+the contents, of the credential files given with `--credentials-dir`. `live/` is left out. A
+running hub can be backed up. `verify ARCHIVE` checks the manifest and every checksum. `restore
+ARCHIVE --state-dir DIR --config-dir DIR [--replace]` refuses a damaged archive or a non-empty
+target without `--replace`, and moves existing state aside rather than deleting it. Exit codes:
+0 ok, 3 restored with warnings (missing credentials), 2 refused. The deploy tool runs these
+through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollback`).
+
 ## How it works
 
 - **Accounts.** Argon2id hashes, sessions, settings and the audit log in SQLite under `data_dir`. A
