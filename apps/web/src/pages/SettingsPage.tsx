@@ -14,6 +14,7 @@ import { useResource } from '../lib/resource.ts';
 import { useSidebar, type SidebarMode } from '../lib/sidebar.ts';
 import { currentTheme, setTheme, type Theme } from '../lib/theme.ts';
 import { LOCALES, useT, type Locale, type MessageKey } from '../i18n/index.ts';
+import { NODE_ROLE, ROLE, labelFor, themeText } from '../i18n/labels.ts';
 import { NotFoundPage } from './NotFoundPage.tsx';
 import { AnimationSettings } from './AnimationSettings.tsx';
 import { InstanceTimeSettings } from './InstanceTimeSettings.tsx';
@@ -70,7 +71,7 @@ function General() {
       <Card title={t('settings.section.account')}>
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
           <dt className="text-muted">{t('settings.user')}</dt><dd>{me?.display_name ?? me?.user_name}</dd>
-          <dt className="text-muted">{t('settings.roles')}</dt><dd>{me?.roles.join(', ')}</dd>
+          <dt className="text-muted">{t('settings.roles')}</dt><dd>{me?.roles.map((r) => labelFor(t, ROLE, r)).join(', ')}</dd>
           <dt className="text-muted">{t('settings.oneTimeCode')}</dt><dd>{me?.totp_enabled ? t('common.on') : t('common.off')}</dd>
         </dl>
       </Card>
@@ -421,7 +422,7 @@ function AppearanceSettings() {
         <ResourceView resource={instance} title={t('settings.instanceAppearance')} what={t('settings.instanceWhat')}>
           {(a) => (
             <p>
-              {t('settings.instanceLine', { theme: a.default_theme, scale: a.default_scale })}{' '}
+              {t('settings.instanceLine', { theme: themeText(t, a.default_theme, a.palettes), scale: a.default_scale })}{' '}
               {a.locked ? t('settings.lockedByAdmin') : t('settings.chooseOwn')}
             </p>
           )}
@@ -457,7 +458,7 @@ function Nodes() {
                 {list.map((n) => (
                   <tr key={n.node_id} className="border-t border-line">
                     <td className="p-2 font-medium">{n.node_id}</td>
-                    <td className="p-2">{n.role}</td>
+                    <td className="p-2">{labelFor(t, NODE_ROLE, n.role)}</td>
                     <td className="p-2"><StatusBadge value={n.enabled ? n.state : 'disabled'} /></td>
                     <td className="p-2">{n.version ?? '-'}</td>
                     <td className="p-2">{formatDateTime(n.last_contact_utc)}</td>

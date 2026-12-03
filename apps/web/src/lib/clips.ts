@@ -3,6 +3,7 @@ import { HubError, exportDownloadUrl, listCameraClips, listEvents, listExports, 
 import type { ExportJob, HubEvent, NodeClip } from '../api/types.ts';
 import { formatDuration, zonedParts } from './time.ts';
 import { locale, t, tp } from '../i18n/index.ts';
+import { DETECT_CLASS, EXPORT_STATE, labelFor } from '../i18n/labels.ts';
 import { formatUtc, parseUtc } from './time.ts';
 import { useResource, type Resource } from './resource.ts';
 
@@ -319,10 +320,8 @@ function kindText(c: ClipItem): string {
   if (c.kind === 'manual') return t('clip.kind.manual');
   if (c.kind === 'scheduled') return t('clip.kind.scheduled');
   if (c.kind === 'continuous') return t('clip.kind.continuous');
-  const word = c.label.toLowerCase();
-  if (word === 'motion') return t('clip.kind.motion');
-  if (word === 'object') return t('clip.kind.object');
-  return word;
+  // Labels are lowercase by contract; the lowercasing keeps a capitalized "Motion" from the node on the same key.
+  return labelFor(t, DETECT_CLASS, c.label.toLowerCase());
 }
 
 /** "1min 3s · manual · by Ana": the length, the kind, who made it, and the state of an export or expired footage. */
@@ -336,7 +335,8 @@ export function clipDetail(c: ClipItem): string {
   const seconds = c.endMs === null ? null : Math.max(1, Math.round((c.endMs - c.startMs) / 1000));
   const parts = [seconds === null ? null : formatDuration(seconds), kindText(c)];
   if (c.recordedBy) parts.push(t('clip.by', { who: recorderText(c.recordedBy) }));
-  if (c.fileState && c.fileState !== 'ready') parts.push(c.fileState);
+  // The detail line keeps its words lowercase, so the export state is lowercased too.
+  if (c.fileState && c.fileState !== 'ready') parts.push(labelFor(t, EXPORT_STATE, c.fileState).toLowerCase());
   if (!c.footageAvailable) parts.push(t('clip.footageExpired'));
   return parts.filter(Boolean).join(' · ');
 }

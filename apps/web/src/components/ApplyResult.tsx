@@ -1,6 +1,7 @@
 import type { CameraApplyResult } from '../api/types.ts';
 import { describeNodeCode } from '../lib/camera-admin.ts';
 import { t, useT, type MessageKey } from '../i18n/index.ts';
+import { NODE_ROLE, labelFor } from '../i18n/labels.ts';
 
 type NodeResult = CameraApplyResult['nodes'][number];
 
@@ -34,7 +35,7 @@ export function ApplyResult({ result, doing }: { result: CameraApplyResult; doin
           const detail = describeNodeCode(n.code) ?? n.message;
           return (
             <li key={`${n.role}-${n.node_id}`} className="rounded border border-line px-2 py-1">
-              <span className="font-medium">{n.node_id}</span> <span className="text-muted">({n.role})</span>:{' '}
+              <span className="font-medium">{n.node_id}</span> <span className="text-muted">({labelFor(tr, NODE_ROLE, n.role)})</span>:{' '}
               <span className={n.outcome === 'accepted' ? 'text-ok' : 'text-danger'}>{tr(OUTCOME[n.outcome])}</span>
               {n.code && <span className="text-muted"> [{n.code}]</span>}
               {detail && <span className="block text-muted">{detail}</span>}

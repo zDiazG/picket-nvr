@@ -3,13 +3,8 @@ import { formatBytes, formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
 import { ReserveBar, StatusBadge } from '../components/StatusBadge.tsx';
-import { useT, type MessageKey } from '../i18n/index.ts';
-
-const ROLE_LABEL: Partial<Record<string, MessageKey>> = {
-  storage: 'system.role.storage',
-  vision: 'system.role.vision',
-  hub: 'system.role.hub',
-};
+import { useT } from '../i18n/index.ts';
+import { NODE_ROLE, labelFor } from '../i18n/labels.ts';
 
 export function SystemPage() {
   const t = useT();
@@ -56,7 +51,7 @@ export function SystemPage() {
                     {o.nodes.map((n) => (
                       <tr key={n.node_id} className="border-t border-line">
                         <td className="p-2 font-medium">{n.node_id}</td>
-                        <td className="p-2">{ROLE_LABEL[n.role] ? t(ROLE_LABEL[n.role] as MessageKey) : n.role}</td>
+                        <td className="p-2">{labelFor(t, NODE_ROLE, n.role)}</td>
                         <td className="p-2"><StatusBadge value={n.stale && n.state === 'reachable' ? 'stale' : n.state} /></td>
                         <td className="p-2">{formatDateTime(n.last_contact_utc)}</td>
                         <td className="p-2">{n.open_alerts}</td>

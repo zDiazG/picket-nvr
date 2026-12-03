@@ -5,7 +5,7 @@ import { App } from '../App.tsx';
 import { AuthProvider } from '../auth.tsx';
 import { setCsrfToken } from '../api/client.ts';
 import { DEFAULT_MOTION } from '../lib/motion.ts';
-import { ME, json, stubHub } from '../test/hub.ts';
+import { ME, camera, json, stubHub } from '../test/hub.ts';
 import { setLocale } from './index.ts';
 
 const APPEARANCE = {
@@ -85,5 +85,72 @@ describe('language switch on the Settings page', () => {
     expect(await screen.findByRole('combobox', { name: 'Idioma de quem ainda não escolheu' })).toHaveValue('pt-BR');
     expect(api.find('PUT', '/settings/appearance').at(-1)?.body).toMatchObject({ default_language: 'pt-BR' });
     expect(api.find('PUT', '/me/settings')).toHaveLength(0);
+  });
+});
+
+describe('state, role and status words in Portuguese', () => {
+  const stalledCamera = {
+    ...camera('cam01', 'Garagem'),
+    state: { ...camera('cam01', 'Garagem').state, capture: 'stalled', recording: 'caching', detection: 'off', detection_reason: 'disabled' },
+    actions: ['view_live', 'view_archive', 'export', 'ptz', 'review'],
+  };
+  const disabledUser = {
+    id: 'id-ana', user_name: 'ana', display_name: null, email: 'ana@example.org', email_verified: false,
+    roles: ['viewer'], status: 'disabled', enabled: false, totp_enabled: false, must_change_password: true,
+    created_utc: '2026-11-01T00:00:00Z', updated_utc: '2026-11-01T00:00:00Z', last_sign_in_utc: null,
+  };
+
+  it('shows the camera states on the cameras table', async () => {
+    setLocale('pt-BR');
+    window.location.hash = '#/cameras';
+    stubHub({
+      'GET /me': () => json(200, { ...ME, roles: ['admin'] }),
+      'GET /cameras': () => json(200, { cameras: [stalledCamera], next_cursor: null }),
+    });
+    render(
+      <AuthProvider>
+        <App />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByRole('cell', { name: 'travado' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'em cache' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'desligada' })).toBeInTheDocument();
+  });
+
+  it('shows the camera state, detection reason and the user actions on the camera detail', async () => {
+    setLocale('pt-BR');
+    window.location.hash = '#/cameras/cam01';
+    stubHub({
+      'GET /me': () => json(200, { ...ME, roles: ['admin'] }),
+      'GET /cameras/cam01': () => json(200, stalledCamera),
+    });
+    render(
+      <AuthProvider>
+        <App />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText('desligada (pela configuração)')).toBeInTheDocument();
+    expect(screen.getByText('Ver ao vivo, Ver gravações, Exportar, PTZ, Revisar')).toBeInTheDocument();
+  });
+
+  it('shows roles and account status as words on the users page', async () => {
+    setLocale('pt-BR');
+    window.location.hash = '#/users';
+    stubHub({
+      'GET /me': () => json(200, { ...ME, roles: ['admin'] }),
+      'GET /cameras': () => json(200, { cameras: [], next_cursor: null }),
+      'GET /users': ({ url }) => json(200, { users: url.searchParams.get('status') === 'pending' ? [] : [disabledUser], next_cursor: null }),
+    });
+    render(
+      <AuthProvider>
+        <App />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByRole('cell', { name: 'visualizador' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'desativado, precisa trocar a senha' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'desativado' })).toBeInTheDocument();
   });
 });

@@ -342,6 +342,8 @@ The interface ships in English and Brazilian Portuguese (`pt-BR`). The shown lan
 
 Messages live in `src/i18n/en.ts`, which defines the keys, and `src/i18n/pt-BR.ts`, typed as `Record<MessageKey, string>`, so a missing Portuguese entry fails the type check. Components call `t('key', { name })` for text, `tp('key', count, vars)` for a count (the catalog holds `key.one` and `key.other`, and `Intl.PluralRules` picks one), or `useT()` when the text must follow a language change while the component stays mounted. `locale()` is the locale for `Intl` calls that show text: `en-GB` for English (day-first dates, 24-hour clock) and `pt-BR`. Calls that only read numbers from a date keep their fixed locale.
 
+The words the hub sends for states, roles, grant actions, export states and detector classes are shown through the maps in `src/i18n/labels.ts`. The maps keep the value itself unchanged; a contract enum that gains a member fails the type check until the map has a key for it, and `labels.test.ts` checks that every key exists in both catalogs. A value a map does not know is shown as it arrives.
+
 `src/i18n/untranslated.test.ts` fails when a page or component types visible English in JSX: text, braces, and label, title, hint or aria attributes. Brand names, units and technical attributes are listed there. The test does not read strings built in plain TypeScript, so such text still goes through `t()`. Error text from the hub for codes the web does not name, and the TOML import checks in `src/lib/camera-import.ts`, still show English.
 
 Decision record: `../../docs/adr/0001-typed-catalogs-and-plural-rules.md`.

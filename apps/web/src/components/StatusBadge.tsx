@@ -18,6 +18,12 @@ const LABEL: Partial<Record<string, MessageKey>> = {
   unknown: 'status.unknown',
   stale: 'status.stale',
   offline: 'status.offline',
+  caching: 'status.caching',
+  spooling: 'status.spooling',
+  off: 'status.off',
+  unavailable: 'status.unavailable',
+  degraded: 'status.degraded',
+  disabled: 'status.disabled',
 };
 
 export function StatusBadge({ value }: { value: string }) {

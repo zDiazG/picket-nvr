@@ -6,6 +6,7 @@ import { formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { PageTitle, ResourceView } from '../components/ResourceView.tsx';
 import { useT, type MessageKey } from '../i18n/index.ts';
+import { DETECT_CLASS, labelFor } from '../i18n/labels.ts';
 
 const SEVERITIES: Severity[] = ['alert', 'detection', 'motion'];
 
@@ -67,7 +68,7 @@ export function EventsPage() {
                     )}
                     <div className="space-y-0.5 px-3 py-2">
                       <p className="font-medium">
-                        <span className={e.severity === 'alert' ? 'text-unc' : 'text-muted'}>{t(SEVERITY_LABEL[e.severity])}</span> · {e.label}
+                        <span className={e.severity === 'alert' ? 'text-unc' : 'text-muted'}>{t(SEVERITY_LABEL[e.severity])}</span> · {labelFor(t, DETECT_CLASS, e.label)}
                       </p>
                       <p className="text-muted">
                         {names.get(e.camera_id) ?? e.camera_id} · {formatDateTime(e.start_utc)}

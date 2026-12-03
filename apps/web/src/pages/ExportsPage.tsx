@@ -2,16 +2,8 @@ import { exportDownloadUrl, listCameras, listExports } from '../api/client.ts';
 import { formatBytes, formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { PageTitle, ResourceView } from '../components/ResourceView.tsx';
-import { useT, type MessageKey } from '../i18n/index.ts';
-
-const STATE_LABEL: Record<'queued' | 'running' | 'ready' | 'failed' | 'expired' | 'cancelled', MessageKey> = {
-  queued: 'exports.state.queued',
-  running: 'exports.state.running',
-  ready: 'exports.state.ready',
-  failed: 'exports.state.failed',
-  expired: 'exports.state.expired',
-  cancelled: 'exports.state.cancelled',
-};
+import { useT } from '../i18n/index.ts';
+import { EXPORT_FAILURE, EXPORT_STATE, labelFor } from '../i18n/labels.ts';
 
 export function ExportsPage() {
   const t = useT();
@@ -47,7 +39,10 @@ export function ExportsPage() {
                       <tr key={j.id} className="border-t border-line">
                         <td className="p-2">{names.get(j.camera_id) ?? j.camera_id}</td>
                         <td className="p-2">{t('exports.range', { from: formatDateTime(j.from_utc), to: formatDateTime(j.to_utc) })}</td>
-                        <td className="p-2">{t(STATE_LABEL[j.state])}{j.failure_code ? ` (${j.failure_code})` : ''}</td>
+                        <td className="p-2">
+                          {t(EXPORT_STATE[j.state])}
+                          {j.failure_code ? ` (${labelFor(t, EXPORT_FAILURE, j.failure_code)})` : ''}
+                        </td>
                         <td className="p-2">{j.byte_length ? formatBytes(j.byte_length) : '-'}</td>
                         <td className="p-2">
                           {j.state === 'ready' && (
