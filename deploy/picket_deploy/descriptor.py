@@ -36,6 +36,7 @@ PATH_ROOTS = {"etc_dir": "/etc/picket", "opt_dir": "/opt/picket", "state_dir": "
               "backup_dir": "/var/lib/picket"}
 # Credential the vision configuration names for its TLS key. The unit loads it; the operator provides the file.
 TLS_CREDENTIAL = {"vision": "vision-tls-key"}
+PYTHON_MODES = ("system", "venv")  # hub and vision only; see deploy/README and docs/operations.md
 DEFAULT_SPOOL_BYTES = 10 * 2**30
 DEFAULT_SPOOL_AGE = 86400
 
@@ -47,12 +48,13 @@ ROLE_KEYS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     # services/vision/src/picket_vision/config.py: listen, storage peer, spool, instance_id, node_id
     "vision": (frozenset({"release_source", "release_version", "listen_address", "port", "node_id",
                           "storage_url", "storage_instance_id", "instance_id", "service_user", "memory_max",
-                          "credentials", "spool_max_bytes", "spool_max_age_seconds", "unit_kind"}),
+                          "credentials", "spool_max_bytes", "spool_max_age_seconds", "unit_kind", "python"}),
                frozenset({"release_source", "release_version", "listen_address", "port", "node_id",
                           "storage_url", "storage_instance_id"})),
     # apps/hub/src/picket_hub/config.py: listen, data_dir, public_origin, storage peer
     "hub": (frozenset({"release_source", "release_version", "listen_address", "port", "public_origin",
-                       "storage_url", "storage_node_id", "service_user", "memory_max", "credentials", "unit_kind"}),
+                       "storage_url", "storage_node_id", "service_user", "memory_max", "credentials", "unit_kind",
+                       "python"}),
             frozenset({"release_source", "release_version", "listen_address", "port", "public_origin",
                        "storage_url", "storage_node_id"})),
 }
@@ -99,6 +101,7 @@ class Descriptor:
     role: str = "storage"
     unit_kind: str = "system"
     settings: dict[str, Any] = field(default_factory=dict)  # role-specific values, validated
+    python: str = "system"  # "venv": the release's own virtual environment runs the role (hub, vision)
 
     @property
     def listen_address(self) -> str:
@@ -131,6 +134,10 @@ class Descriptor:
     @property
     def marker_path(self) -> str:
         return f"{self.media_root}/.picket-media.toml"
+
+    @property
+    def uses_venv(self) -> bool:
+        return self.python == "venv"
 
     @property
     def unit_name(self) -> str:
@@ -221,6 +228,12 @@ def media_root_problem(path: str) -> str | None:
     return None
 
 
+def _choice(value: Any, key: str, allowed: tuple[str, ...]) -> str:
+    if not isinstance(value, str) or value not in allowed:
+        raise DescriptorError(f"{key} must be one of: {', '.join(allowed)}")
+    return value
+
+
 def _unit_kind(section: dict, role: str) -> str:
     kind = section.get("unit_kind", "system")
     if kind not in UNIT_KINDS:
@@ -241,6 +254,7 @@ def _role_fields(role: str, section: dict) -> dict[str, Any]:
                 "release_source": _path(section["release_source"], "storage.release_source"),
                 "release_version": _string(section["release_version"], "storage.release_version", VERSION),
                 "instance_id": _string(section["instance_id"], "storage.instance_id", UUID) if "instance_id" in section else None,
+                "python": "system",
                 "settings": {}}
     settings: dict[str, Any] = {}
     fields = {
@@ -252,6 +266,7 @@ def _role_fields(role: str, section: dict) -> dict[str, Any]:
         "release_version": _string(section["release_version"], f"{role}.release_version", VERSION),
         "bind": (_address(section["listen_address"], f"{role}.listen_address"),),
         "instance_id": None,
+        "python": _choice(section.get("python", "system"), f"{role}.python", PYTHON_MODES),
     }
     if role == "vision":
         settings["node_id"] = _string(section["node_id"], "vision.node_id", NODE_ID)
@@ -363,7 +378,8 @@ def parse(data: dict[str, Any], role: str | None = None) -> Descriptor:
         instance_id=fields["instance_id"], credentials=credentials, cameras=tuple(cameras),
         etc_dir=resolved["etc_dir"], opt_dir=resolved["opt_dir"], state_dir=resolved["state_dir"],
         deploy_state_dir=deploy_state, roles=roles, extra_sources=use_extra,
-        backup_dir=resolved["backup_dir"], role=role, unit_kind=unit_kind, settings=fields["settings"])
+        backup_dir=resolved["backup_dir"], role=role, unit_kind=unit_kind, settings=fields["settings"],
+        python=fields["python"])
 
 
 def _cameras(data: dict) -> list[Camera]:

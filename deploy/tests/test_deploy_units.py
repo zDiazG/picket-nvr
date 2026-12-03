@@ -120,6 +120,29 @@ class HubUnitTests(unittest.TestCase):
         self.assertEqual(directive_lines(self.text, "LoadCredential"), [])
 
 
+class VenvUnitTests(unittest.TestCase):
+    """python = "venv" runs the role's own interpreter through the current link, and nothing else changes."""
+
+    def test_hub_exec_start_uses_the_release_venv(self) -> None:
+        text = render(HUB.replace("[hub]\n", '[hub]\npython = "venv"\n'))
+        self.assertIn("ExecStart=/opt/picket/hub/current/venv/bin/python -m picket_hub --config /etc/picket/hub.toml",
+                      text.splitlines())
+        self.assertNotIn("/usr/bin/python3", text)
+        self.assertEqual(render(HUB), render(HUB.replace("[hub]\n", '[hub]\npython = "system"\n')))
+
+    def test_vision_exec_condition_and_exec_start_use_the_release_venv(self) -> None:
+        text = render(VISION.replace("[vision]\n", '[vision]\npython = "venv"\n'))
+        self.assertIn("ExecStart=/opt/picket/vision/current/venv/bin/python -m picket_vision.service "
+                      "--config /etc/picket/vision.toml --state-dir /var/lib/picket/vision "
+                      "--restreamer-binary /opt/picket/bin/restreamer", text.splitlines())
+        self.assertTrue(any(line.startswith("ExecCondition=/opt/picket/vision/current/venv/bin/python -c ")
+                            for line in text.splitlines()))
+        self.assertNotIn("/usr/bin/python3", text)
+
+    def test_storage_unit_keeps_the_system_interpreter(self) -> None:
+        self.assertIn("ExecStart=/usr/bin/python3 -m picket_storage.service", unit.render_unit(fakes.make_descriptor()))
+
+
 class StorageUnitTests(unittest.TestCase):
     def test_storage_unit_keeps_its_own_shape(self) -> None:
         text = unit.render_unit(fakes.make_descriptor())
