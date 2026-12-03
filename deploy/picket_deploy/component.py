@@ -110,6 +110,19 @@ def restore_step(desc: Descriptor, release_dir: str, archive: str, replace: bool
     return Step("restore the backup", "run-component", args)
 
 
+def lock_source(desc: Descriptor) -> str:
+    """The role's requirements.lock in the release bundle, next to src/."""
+    return f"{desc.release_source}/requirements.lock"
+
+
+def venv_steps(desc: Descriptor, release_dir: str) -> list[Step]:
+    """python = "venv": the lock file goes into the release directory, then the venv is built from it.
+    Both run after the release tree is installed and before the release is switched to."""
+    return [Step("install requirements lock", "install-file",
+                 (f"{release_dir}/requirements.lock", lock_source(desc), "root", "root", "0644", "--create-only")),
+            Step("create the release venv", "make-venv", (release_dir, desc.service_user))]
+
+
 def migrate_step(desc: Descriptor, release_dir: str) -> Step:
     return Step("run the component migration", "run-component",
                 ("migrate", release_dir, desc.config_path, desc.state_dir, desc.service_user))

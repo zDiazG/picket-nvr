@@ -114,6 +114,17 @@ def run(desc: Descriptor, host: Host, install_missing: bool = False) -> list[Che
         add("group", "ok", "present" if host.group_exists(desc.read_group) else "will be created")
     add("service user", "ok", "present, reused" if host.user_exists(desc.service_user) else "will be created")
 
+    if desc.uses_venv:
+        found = host.exists(component.lock_source(desc)) or host.exists(f"{desc.install_dir}/requirements.lock")
+        add("requirements lock", "ok" if found else "error",
+            "found" if found else f"no requirements.lock in {desc.release_source}")
+        built = host.exists(f"{desc.install_dir}/venv/pyvenv.cfg")
+        if not built and fam == "debian" and not host.package_installed("python3-venv", fam):
+            if install_missing:
+                add("python3-venv", "warn", "missing, apply installs it")
+            else:
+                add("python3-venv", "error", "missing, install python3-venv or pass --install-missing (manage_packages is false)")
+
     package = component.package(desc.role)
     source = f"{desc.release_source}/src/{package}"
     if not host.is_dir(source):

@@ -58,6 +58,9 @@ def _checks(desc: Descriptor, host: Host, out, reader=None) -> tuple[int, int] |
     if not host.is_dir(f"{source}/{package}"):
         out(f"upgrade: refused, the release source has no src/{package}")
         return None
+    if desc.uses_venv and not host.exists(component.lock_source(desc)):
+        out(f"upgrade: refused, python = \"venv\" and {desc.release_source} has no requirements.lock")
+        return None
     installed = host.read_text(f"{desc.install_dir}/.tree-sha256")
     if installed is not None:
         try:
@@ -136,6 +139,9 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
             do(component.verify_step(desc, prev_dir, archive))
             progress["backup"] = True
         do(Step(f"install release {new}", "install-tree", (source, new_dir)))
+        if desc.uses_venv:
+            for step in component.venv_steps(desc, new_dir):
+                do(step)
         if has_state and component.has_migrate(host, new_dir, desc.role):
             progress["migrating"] = True
             do(component.migrate_step(desc, new_dir))
@@ -224,6 +230,9 @@ def _rollback(desc, host, runner, state_dir, yes, health_timeout, out, now) -> i
     prev_dir = f"{desc.install_root}/{previous}"
     if not host.is_dir(prev_dir):
         out(f"rollback: refused, {prev_dir} is no longer installed")
+        return EXIT_REFUSED
+    if desc.uses_venv and not host.exists(f"{prev_dir}/venv/pyvenv.cfg"):
+        out(f"rollback: refused, {previous} has no venv and the unit runs the venv interpreter")
         return EXIT_REFUSED
     if not yes:
         out(f"rollback: refused without --yes. It restores the backup taken before the upgrade ({pre['time']}) and "

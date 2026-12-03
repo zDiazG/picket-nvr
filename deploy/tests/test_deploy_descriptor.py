@@ -232,6 +232,34 @@ class RoleTests(unittest.TestCase):
         self.assertEqual(parse_text(role_text("hub")).unit_kind, "system")
         self.refused(role_text("hub", unit_kind='"user"'), "hub.unit_kind")
 
+    def test_python_defaults_to_system_for_hub_and_vision(self) -> None:
+        for role in ("vision", "hub"):
+            with self.subTest(role=role):
+                desc = parse_text(role_text(role))
+                self.assertEqual(desc.python, "system")
+                self.assertFalse(desc.uses_venv)
+
+    def test_python_venv_is_accepted_for_hub_and_vision(self) -> None:
+        for role in ("vision", "hub"):
+            with self.subTest(role=role):
+                desc = parse_text(role_text(role, python='"venv"'))
+                self.assertEqual(desc.python, "venv")
+                self.assertTrue(desc.uses_venv)
+
+    def test_python_values_are_checked_without_echoing_them(self) -> None:
+        for role in ("vision", "hub"):
+            with self.subTest(role=role):
+                with self.assertRaises(DescriptorError) as ctx:
+                    parse_text(role_text(role, python='"/usr/bin/python3.13-secret"'))
+                self.assertIn(f"{role}.python must be one of: system, venv", str(ctx.exception))
+                self.assertNotIn("secret", str(ctx.exception))
+        self.refused(role_text("hub", python="true"), "hub.python")
+
+    def test_python_is_refused_for_storage(self) -> None:
+        text = fakes.DESCRIPTOR_TEXT.replace('read_group = "picket-read"', 'read_group = "picket-read"\npython = "venv"')
+        self.refused(text, "storage has unknown key python")
+        self.assertEqual(parse_text(fakes.DESCRIPTOR_TEXT).python, "system")
+
     def test_vision_spool_limits_may_be_set(self) -> None:
         desc = parse_text(role_text("vision", spool_max_bytes="1073741824", spool_max_age_seconds="3600"))
         self.assertEqual((desc.settings["spool_max_bytes"], desc.settings["spool_max_age_seconds"]), (1073741824, 3600))

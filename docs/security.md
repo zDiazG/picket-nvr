@@ -88,7 +88,16 @@ and reach go2rtc only through its configuration file, also mode 0600.
 - Accounts it creates are always named `picket-<name>`.
 - A component command (backup, verify, restore, migration) runs the module of the role whose
   release directory is named, `/opt/picket/<storage|hub|vision>/<version>`, as that role's
-  service user with no new privileges, inside a private staging directory.
+  service user with no new privileges, inside a private staging directory. For hub and vision it
+  uses the release's `venv/bin/python` when the release has one.
+- `make-venv` builds a hub or vision release's virtual environment. Root creates it with the
+  system's venv module. The service user then runs pip, with `--require-hashes`, `--only-binary :all:`
+  and `--no-deps`, against the release's `requirements.lock`, and an import check. Root then makes the
+  venv root-owned and not writable by others, so package code never runs as root and the service
+  cannot change its own packages. The lock must pin each package with SHA-256 hashes, and the helper
+  refuses option lines in it. A release source may not carry its own `venv`.
+- A hub or vision unit may run `/opt/picket/<role>/current/venv/bin/python` and nothing else under
+  `/opt/picket`.
 - Package files and the go2rtc binary are installed only when their SHA-256 matches the
   helper's own table, after the deploy tool has checked the same digest.
 - It runs with `python3 -I` and the standard library only.

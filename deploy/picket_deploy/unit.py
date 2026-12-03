@@ -71,6 +71,15 @@ WantedBy=multi-user.target
 DESCRIPTIONS = {"vision": "Picket vision node", "hub": "Picket hub"}
 
 
+def interpreter(desc: Descriptor) -> str:
+    """The Python that runs a hub or vision unit: the release's own venv through the current link,
+    or the system interpreter. The root helper accepts exactly this path for the role (see
+    validate_unit in picket-root-helper)."""
+    if desc.uses_venv:
+        return f"{desc.current_link}/venv/bin/python"
+    return "/usr/bin/python3"
+
+
 def _service_unit(desc: Descriptor) -> str:
     """Vision and hub units follow the storage unit's hardening. They have no media root.
 
@@ -80,14 +89,15 @@ def _service_unit(desc: Descriptor) -> str:
     PYTHONPATH and the current link."""
     state_rel = desc.state_dir.removeprefix("/var/lib/")
     credentials = "".join(f"LoadCredential={name}:{desc.credentials_dir}/{name}\n" for name in desc.all_credentials)
+    python = interpreter(desc)
     if desc.role == "vision":
         restreamer = restreamer_module.install_path(desc.opt_dir)
-        condition = f'ExecCondition=/usr/bin/python3 -c "{dependency_check(restreamer)}"\n'
-        command = (f"/usr/bin/python3 -m picket_vision.service --config {desc.config_path} "
+        condition = f'ExecCondition={python} -c "{dependency_check(restreamer)}"\n'
+        command = (f"{python} -m picket_vision.service --config {desc.config_path} "
                    f"--state-dir {desc.state_dir} --restreamer-binary {restreamer}")
     else:
         condition = ""
-        command = f"/usr/bin/python3 -m picket_hub --config {desc.config_path}"
+        command = f"{python} -m picket_hub --config {desc.config_path}"
     return f"""[Unit]
 Description={DESCRIPTIONS[desc.role]}
 After=network-online.target
