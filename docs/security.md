@@ -25,7 +25,8 @@ not protect. Details and limits are in the component READMEs. The code-level che
 - Passwords are stored as Argon2id hashes. Admin changes to accounts, grants and sign-up
   registration need a sign-in in the last 15 minutes. A user's own password change needs the current
   password instead. Account and admin changes are in the audit log, and so are the admin's camera
-  probe, discover and stream test calls. A user's own display preferences are not audited.
+  probe, discover and stream test calls. A user's own display preferences and notification choices
+  are not audited.
 - An open live stream asks again every 30 seconds whether its viewer may still watch. A revoked
   grant, a disabled account or a signed-out session ends the stream within that time.
 - Every response carries a content security policy with `script-src 'self'`.

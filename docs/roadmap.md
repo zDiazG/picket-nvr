@@ -28,7 +28,8 @@ the review lists how each one was closed.
 
 In the order they are expected:
 
-1. Notifications to users.
+1. Notifications with the page closed (Web Push), on phones, and through ntfy. Browser
+   notifications while a page is open are built.
 2. Motion and object detection in the vision node, events and review items, and scheduled
    capture.
 3. Interface languages beyond English and Brazilian Portuguese coverage of every screen, with
