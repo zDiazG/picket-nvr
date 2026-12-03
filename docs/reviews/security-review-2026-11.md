@@ -187,3 +187,27 @@ No high-severity issue was found.
 6. Correct the `security.md` wording listed under F-05, I-03, I-05 and I-06.
 7. Review the not-reviewed areas above, starting with `archive.py`, `onvif.py` and the helper
    verbs `install-tree` and `install-restreamer`.
+
+## Resolution
+
+Status on the development branch after the review. Line numbers above refer to the baseline
+commit, not to the fixed code.
+
+| Finding | Resolution |
+| --- | --- |
+| F-01 | Revocation list enforced by the storage node and the hub. |
+| F-02 | Helper path check fixed; the installed path is root-owned. |
+| F-03 | Restore validates the configuration names from the manifest. |
+| F-04 | The per-name cap no longer refuses a source address that has not failed for that name. |
+| F-05 | `security.md` states which account changes need a recent sign-in. |
+| F-06 | Unhandled errors return the security headers. |
+| I-01 | Documented trade-off, unchanged. |
+| I-02 | Camera probe, discover and test calls write an audit row. |
+| I-03 | `security.md` states that personal settings are not audited. |
+| I-04 | No change, as recommended. |
+| I-05 | `security.md` states that the helper rule is root-equivalent for its user. |
+| I-06 | `security.md` states that sign-in throttles reset on restart. |
+| I-07 | The helper writes `sysusers` files without following a link. |
+
+Item 7 of the follow-up list, a review of the areas not covered here, is still open.
+
