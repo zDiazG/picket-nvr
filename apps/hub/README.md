@@ -176,6 +176,10 @@ through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollba
   means the instance default. While the instance is locked, a request that sets a theme or scale is `403`
   `appearance_locked`, and the layout can still change. A user theme that names a palette an admin has since
   removed reads as null. Groups do not exist yet, so a layout `group_id` is `422` `unknown_group`.
+  `default_language` (the appearance, null for the browser's language) and `language` (`/me/settings`, null
+  follows the instance) take `en` or `pt-BR`. Any other value is `400` `invalid_request`. A write that omits
+  one keeps the stored value, and a document stored before the field reads as null. The hub does not
+  translate anything.
 - **Notification settings.** `GET` and `PUT /me/notifications` keep what a user wants to hear about:
   `categories` (`camera_offline`, `recording_stopped`, `node_health` and `account_pending` on,
   `capture_activity` off by default), `camera_ids` (empty means every camera the user may see),

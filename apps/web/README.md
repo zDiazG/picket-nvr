@@ -212,7 +212,8 @@ Titles read `Cam01 · Sun, 22/11/2026, 09:22:34am · FHD` (`stampOf` and `clipHe
 
 - the camera, with `Camera 01` shortened to `Cam01` (other names stay as written),
 - the start in the viewer's time zone: weekday, day/month/year, and a 12-hour clock with a
-  lowercase `am` or `pm`, built by hand so the browser language does not change it,
+  lowercase `am` or `pm` (Portuguese uses a 24-hour clock). The layout is built by hand so it stays
+  the same; only the weekday name follows the language,
 - the quality: `FHD` for the main stream, `SD` for the sub stream. Events without a clip file
   have no quality part.
 
@@ -335,7 +336,13 @@ a 5xx shows the hub's message as an error.
 
 ## Languages
 
-The interface ships in English and Brazilian Portuguese (`pt-BR`). The language is the choice stored under the `picket.locale` key in this browser when there is one; otherwise it follows the browser language, where any language starting with `pt` gives `pt-BR` and anything else gives English. Settings > Appearance has the switch, and it applies at once. Messages live in `src/i18n/en.ts`, which defines the keys, and `src/i18n/pt-BR.ts`. Components call `t('key', { name })` for text, or use `useT()` when the text must follow a language change while the component stays mounted. To add a string, add its key to `en.ts`, add the Portuguese text to `pt-BR.ts`, and use `t()`; the type checker rejects a missing `pt-BR` entry, and a key missing from a locale falls back to English at run time. Not translated yet: the add-camera and import pages, the change-password form, events, exports, media, system, animation settings and the not-found page. Server values (capture and node states, and error text the hub sends) show as received. Date formats are unchanged: clip titles and timeline day labels keep their English formats, and other timestamps use the browser's own format.
+The interface ships in English and Brazilian Portuguese (`pt-BR`). The shown language is the first of these that is set: the signed-in user's language (`UserSettings.language`), the instance default (`Appearance.default_language`), the language this browser showed last (`localStorage` key `picket.locale`, which also serves the sign-in page), and the browser language (any language starting with `pt` gives `pt-BR`, anything else English). Settings > Appearance saves the user's choice to the account; an admin sets the instance default under Settings > General. The document `lang` follows the shown language.
+
+Messages live in `src/i18n/en.ts`, which defines the keys, and `src/i18n/pt-BR.ts`, typed as `Record<MessageKey, string>`, so a missing Portuguese entry fails the type check. Components call `t('key', { name })` for text, `tp('key', count, vars)` for a count (the catalog holds `key.one` and `key.other`, and `Intl.PluralRules` picks one), or `useT()` when the text must follow a language change while the component stays mounted. `locale()` is the locale for `Intl` calls that show text: `en-GB` for English (day-first dates, 24-hour clock) and `pt-BR`. Calls that only read numbers from a date keep their fixed locale.
+
+`src/i18n/untranslated.test.ts` fails when a page or component types visible English in JSX: text, braces, and label, title, hint or aria attributes. Brand names, units and technical attributes are listed there. The test does not read strings built in plain TypeScript, so such text still goes through `t()`. Error text from the hub for codes the web does not name, and the TOML import checks in `src/lib/camera-import.ts`, still show English.
+
+Decision record: `../../docs/adr/0001-typed-catalogs-and-plural-rules.md`.
 
 ## Develop
 
