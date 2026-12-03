@@ -75,6 +75,14 @@ export function getLocale(): Locale {
   return current;
 }
 
+/**
+ * The locale for `Intl` calls that produce visible text. English uses en-GB, the day-first dates and
+ * 24-hour clock the timeline and clip stamps already show; Brazilian Portuguese uses pt-BR.
+ */
+export function locale(): string {
+  return current === 'pt-BR' ? 'pt-BR' : 'en-GB';
+}
+
 /** Recomputes the locale from the account, the browser's choice and the browser, then tells the components. */
 function apply(): void {
   current = resolveLocale(account, storedLocale(), browserLocale());

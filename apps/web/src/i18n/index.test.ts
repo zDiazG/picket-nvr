@@ -7,6 +7,7 @@ import {
   getLocale,
   initialLocale,
   interpolate,
+  locale,
   resolveLocale,
   setAccountLanguage,
   setLocale,
@@ -218,5 +219,15 @@ describe('setAccountLanguage', () => {
     setAccountLanguage({ user: 'pt-BR', instance: null });
     setLocale('en');
     expect(getLocale()).toBe('pt-BR');
+  });
+});
+
+describe('locale', () => {
+  it('is en-GB for English and pt-BR for Brazilian Portuguese, whatever the browser language', () => {
+    vi.stubGlobal('navigator', { language: 'pt-BR' });
+    setLocale('en');
+    expect(locale()).toBe('en-GB');
+    setLocale('pt-BR');
+    expect(locale()).toBe('pt-BR');
   });
 });

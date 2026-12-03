@@ -2,7 +2,7 @@ import { useCallback, useEffect } from 'react';
 import { HubError, exportDownloadUrl, listCameraClips, listEvents, listExports, mediaUrl } from '../api/client.ts';
 import type { ExportJob, HubEvent, NodeClip } from '../api/types.ts';
 import { formatDuration, zonedParts } from './time.ts';
-import { t, tp } from '../i18n/index.ts';
+import { locale, t, tp } from '../i18n/index.ts';
 import { formatUtc, parseUtc } from './time.ts';
 import { useResource, type Resource } from './resource.ts';
 
@@ -269,15 +269,18 @@ export function clusterMarkers(items: readonly ClipItem[], fromMs: number, toMs:
 // --- titles -----------------------------------------------------------------
 
 /**
- * "Sun, 22/11/2026, 09:22:34am" in the given time zone: day-first date, 12-hour clock with a
- * lowercase am or pm attached to the seconds. Built by hand, so the browser language does not change it.
+ * "Sun, 22/11/2026, 09:22:34am" in the given time zone: day-first date, and in English a 12-hour clock with
+ * a lowercase am or pm. Portuguese shows "dom, 22/11/2026, 09:22:34" on a 24-hour clock. The layout is built
+ * by hand so it stays the same; only the weekday name follows the language.
  */
 export function stampOf(ms: number, timeZone: string): string {
   const p = zonedParts(ms, timeZone);
-  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(new Date(ms));
+  const weekday = new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone }).format(new Date(ms));
+  const date = `${pad2(p.day)}/${pad2(p.month)}/${p.year}`;
+  if (locale().startsWith('pt')) return `${weekday}, ${date}, ${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`;
   const hour12 = p.hour % 12 === 0 ? 12 : p.hour % 12;
   const clock = `${pad2(hour12)}:${pad2(p.minute)}:${pad2(p.second)}${p.hour < 12 ? 'am' : 'pm'}`;
-  return `${weekday}, ${pad2(p.day)}/${pad2(p.month)}/${p.year}, ${clock}`;
+  return `${weekday}, ${date}, ${clock}`;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
