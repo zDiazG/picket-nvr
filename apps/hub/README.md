@@ -20,7 +20,7 @@ the instance appearance, per-user preferences, `/health`, `/about`.
 Every other operation of the contract answers `501` with the standard error body.
 
 Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`POST`, `PATCH` and
-`DELETE /nodes`), events and review items, exports, groups, notification settings, node settings,
+`DELETE /nodes`), events and review items, exports, groups, notification delivery (ntfy, Web Push, mail), node settings,
 logs, metrics, camera motion, vision node, audio on the HLS fallback, WebSocket live transport,
 sending mail. The hub talks to one storage node.
 
@@ -164,6 +164,15 @@ file that cannot be read or parsed refuses the node and logs the reason.
   means the instance default. While the instance is locked, a request that sets a theme or scale is `403`
   `appearance_locked`, and the layout can still change. A user theme that names a palette an admin has since
   removed reads as null. Groups do not exist yet, so a layout `group_id` is `422` `unknown_group`.
+- **Notification settings.** `GET` and `PUT /me/notifications` keep what a user wants to hear about:
+  `categories` (`camera_offline`, `recording_stopped`, `node_health` and `account_pending` on,
+  `capture_activity` off by default), `camera_ids` (empty means every camera the user may see),
+  `quiet_hours` and `browser.toast`. One row per user in `user_notify` (schema 9); a document stored
+  before a category existed reads it with its default, and a write without `categories`, or without
+  one of them, keeps the stored value. A camera without a grant is `422` `unknown_camera`, an unknown
+  quiet-hours time zone `422` `invalid_settings`, and `ntfy.enabled` true `422` `channel_unavailable`.
+  The hub sends nothing: the browser watches camera and node state through the routes it already
+  reads and shows the notifications itself.
 - **Animation switches.** The appearance carries `motion`: a master switch, the categories `brand`,
   `recording` and `interface`, the logo-eye actions `glance`, `blink` and `pupil`, and `users_may_change`,
   all true by default and for documents stored before the field existed, and `follow_system`, the

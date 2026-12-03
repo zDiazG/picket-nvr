@@ -277,7 +277,7 @@ def test_a_database_from_before_clip_access_keeps_its_media_rows_with_no_live_wi
         raw.execute("PRAGMA user_version = 6")
         raw.commit()
     with db_module.Database(path).connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION
         row = conn.execute("SELECT camera_id, recent_until FROM media_cameras WHERE media_id='m1'").fetchone()
         assert tuple(row) == ("cam01", 0), "an old row is a segment: only the archive grant plays it"
 
