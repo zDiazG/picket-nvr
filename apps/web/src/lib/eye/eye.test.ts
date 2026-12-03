@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { actionSegments, duration, type EyeAction, type EyeFlags } from './actions.ts';
 import { DX_MAX, REST, ease, paths } from './geometry.ts';
-import { EyeScheduler, playEye, registerEyePlayer } from './scheduler.ts';
+import { EyeScheduler, PACES, playEye, registerEyePlayer, type Pace } from './scheduler.ts';
 
 describe('eye geometry', () => {
   it('draws the same paths as the icon generator', () => {
@@ -167,5 +167,86 @@ describe('eye scheduler', () => {
     expect(run.events.map((e) => `${e.action}:${e.phase}`)).toEqual(['double-blink:start', 'double-blink:end']);
     expect(run.states.some((st) => st.ot === 0)).toBe(true);
     run.s.stop();
+  });
+});
+
+describe('eye scheduler paces', () => {
+  let raf: Mock<(cb: () => void) => number>;
+  const ALL: EyeFlags = { glance: true, blink: true, pupil: true };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    raf = vi.fn((cb: () => void) => setTimeout(cb, 16) as unknown as number);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function run(opts: { pace?: Pace; random?: () => number; flags?: EyeFlags }) {
+    const starts: number[] = [];
+    const t0 = Date.now();
+    const s = new EyeScheduler({
+      flags: opts.flags ?? ALL,
+      pace: opts.pace,
+      random: opts.random ?? seeded(3),
+      now: () => Date.now(),
+      raf,
+      caf: (id) => clearTimeout(id),
+      onState: () => {},
+      onAction: (_action, phase) => {
+        if (phase === 'start') starts.push(Date.now() - t0);
+      },
+    });
+    return { s, starts };
+  }
+
+  it('the calm pace keeps the generator rhythm, and the faster paces share one set of movement shares', () => {
+    expect(PACES.calm.cooldown).toEqual([10, 80, 30]);
+    expect(PACES.calm.weights).toEqual({ pupil: 0.035, glance: 0.725, blink: 0.18, 'double-blink': 0.06 });
+    expect(PACES.normal.cooldown).toEqual([4, 30, 12]);
+    expect(PACES.lively.cooldown).toEqual([2, 14, 6]);
+    expect(PACES.normal.weights).toEqual({ pupil: 0.04, glance: 0.6, blink: 0.28, 'double-blink': 0.08 });
+    expect(PACES.lively.weights).toEqual(PACES.normal.weights);
+    for (const pace of Object.values(PACES)) {
+      expect(Object.values(pace.weights).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+    }
+  });
+
+  it.each(['calm', 'normal', 'lively'] as const)('the %s pace waits its low pause before the first movement', (pace) => {
+    const { s, starts } = run({ pace, random: () => 0 });
+    s.start();
+    vi.advanceTimersByTime(PACES[pace].cooldown[0] * 1000 - 1);
+    expect(starts).toEqual([]);
+    vi.advanceTimersByTime(2);
+    expect(starts).toEqual([PACES[pace].cooldown[0] * 1000]);
+    s.stop();
+  });
+
+  it.each(['calm', 'normal', 'lively'] as const)('the %s pace waits up to its high pause', (pace) => {
+    const { s, starts } = run({ pace, random: () => 0.999999999 });
+    s.start();
+    const [, high] = PACES[pace].cooldown;
+    vi.advanceTimersByTime(high * 1000 - 2000);
+    expect(starts).toEqual([]);
+    vi.advanceTimersByTime(2001);
+    expect(starts).toHaveLength(1);
+    s.stop();
+  });
+
+  it('plays at normal pace when none is given', () => {
+    const { s, starts } = run({ random: () => 0 });
+    s.start();
+    vi.advanceTimersByTime(PACES.normal.cooldown[0] * 1000 + 1);
+    expect(starts).toEqual([PACES.normal.cooldown[0] * 1000]);
+    s.stop();
+  });
+
+  it('a pace change replaces the pause that is running', () => {
+    const { s, starts } = run({ pace: 'calm', random: () => 0, flags: { glance: true, blink: false, pupil: false } });
+    s.start();
+    vi.advanceTimersByTime(1000);
+    s.setPace('lively');
+    vi.advanceTimersByTime(PACES.lively.cooldown[0] * 1000 - 1);
+    expect(starts).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(starts).toEqual([3000]);
+    s.stop();
   });
 });

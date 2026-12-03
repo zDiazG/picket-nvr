@@ -9,6 +9,7 @@ import {
   applyMotion,
   clearMotionTest,
   effectiveMotion,
+  paceOf,
   readMotionTest,
   staticIcon,
   writeMotionTest,
@@ -178,5 +179,26 @@ describe('test mode storage', () => {
     clearMotionTest();
     expect(localStorage.getItem(TEST_KEY)).toBeNull();
     expect(readMotionTest()).toBe(DEFAULT_TEST);
+  });
+});
+
+describe('logo eye pace', () => {
+  it('is normal by default, and an unknown or missing stored value reads as normal', () => {
+    expect(DEFAULT_MOTION.brand_pace).toBe('normal');
+    expect(effectiveMotion(null, null, false, null).pace).toBe('normal');
+    expect(effectiveMotion(instance({ brand_pace: undefined }), null, false, null).pace).toBe('normal');
+    expect(paceOf('frantic')).toBe('normal');
+  });
+
+  it('comes from the instance, whatever the user and the test mode say about the other switches', () => {
+    const e = effectiveMotion(
+      instance({ brand_pace: 'calm' }),
+      user({ enabled: true, brand: { blink: true } }),
+      false,
+      test({ categories: { brand: true }, pauseScale: 0.1 }),
+    );
+    expect(e.pace).toBe('calm');
+    expect(e.pauseScale).toBeCloseTo(0.1);
+    expect(effectiveMotion(instance({ brand_pace: 'lively' }), null, true, null).pace).toBe('lively');
   });
 });

@@ -103,6 +103,7 @@ export const appearance: Record<string, unknown> = {
     categories: { brand: true, recording: true, interface: true },
     brand: { glance: true, blink: true, pupil: true },
     users_may_change: true,
+    brand_pace: 'normal',
   },
   time_zone: 'UTC',
   capture: { default_part_seconds: 900, default_duration_seconds: 1800 },

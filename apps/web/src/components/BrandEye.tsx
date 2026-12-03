@@ -96,6 +96,7 @@ export function BrandEye({ src = FAVICON, size = 20, className = '' }: { src?: s
   const { effective } = useMotion();
   const on = effective.categories.brand;
   const { glance, blink, pupil } = effective.brand;
+  const pace = effective.pace;
 
   useEffect(() => {
     let live = true;
@@ -135,6 +136,9 @@ export function BrandEye({ src = FAVICON, size = 20, className = '' }: { src?: s
   useEffect(() => {
     scheduler.current?.setPauseScale(effective.pauseScale);
   }, [parts, effective.pauseScale]);
+  useEffect(() => {
+    scheduler.current?.setPace(pace);
+  }, [parts, pace]);
 
   return (
     <span

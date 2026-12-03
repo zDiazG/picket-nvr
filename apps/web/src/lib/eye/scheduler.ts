@@ -1,18 +1,34 @@
 import { actionSegments, duration, triangular, uniform, type EyeAction, type EyeFlags, type Random, type Segment } from './actions.ts';
 import { REST, ease, mix, type EyeState } from './geometry.ts';
 
-/** Pauses between actions in seconds: low, high, mode. The generator's app icons use the same. */
+/** Pauses between actions in seconds: low, high, mode. */
 export type Cooldown = readonly [number, number, number];
-export const APP_COOLDOWN: Cooldown = [10, 80, 30];
 
-/** Relative chance of each action, as in the generator. */
-const WEIGHTS: Record<EyeAction, number> = { pupil: 0.035, glance: 0.725, blink: 0.18, 'double-blink': 0.06 };
+/** The logo eye's rhythm, set by the instance (brand_pace). */
+export type Pace = 'calm' | 'normal' | 'lively';
+
+export interface PaceSpec {
+  cooldown: Cooldown;
+  /** Relative chance of each action. */
+  weights: Record<EyeAction, number>;
+}
+
+/**
+ * calm is the rhythm of the generator's app icons (about 40 s between movements on average).
+ * normal and lively are faster; they keep the same shares of movement types as normal.
+ */
+export const PACES: Record<Pace, PaceSpec> = {
+  calm: { cooldown: [10, 80, 30], weights: { pupil: 0.035, glance: 0.725, blink: 0.18, 'double-blink': 0.06 } },
+  normal: { cooldown: [4, 30, 12], weights: { pupil: 0.04, glance: 0.6, blink: 0.28, 'double-blink': 0.08 } },
+  lively: { cooldown: [2, 14, 6], weights: { pupil: 0.04, glance: 0.6, blink: 0.28, 'double-blink': 0.08 } },
+};
 
 export interface SchedulerOptions {
   flags: EyeFlags;
   /** Multiplies the pauses between actions only. */
   pauseScale?: number;
-  cooldown?: Cooldown;
+  /** Defaults to normal. */
+  pace?: Pace;
   onState: (s: EyeState) => void;
   onAction?: (action: EyeAction, phase: 'start' | 'end') => void;
   random?: Random;
@@ -32,7 +48,7 @@ const allowed = (a: EyeAction, f: EyeFlags) => (a === 'glance' ? f.glance : a ==
 export class EyeScheduler {
   private flags: EyeFlags;
   private scale: number;
-  private readonly cooldown: Cooldown;
+  private pace: PaceSpec;
   private readonly random: Random;
   private readonly now: () => number;
   private readonly raf: (cb: () => void) => number;
@@ -48,7 +64,7 @@ export class EyeScheduler {
   constructor(private readonly opts: SchedulerOptions) {
     this.flags = { ...opts.flags };
     this.scale = opts.pauseScale ?? 1;
-    this.cooldown = opts.cooldown ?? APP_COOLDOWN;
+    this.pace = PACES[opts.pace ?? 'normal'];
     this.random = opts.random ?? Math.random;
     this.now = opts.now ?? (() => performance.now());
     this.raf = opts.raf ?? ((cb) => requestAnimationFrame(cb));
@@ -77,6 +93,14 @@ export class EyeScheduler {
   setPauseScale(scale: number): void {
     if (scale === this.scale) return;
     this.scale = scale;
+    if (!this.running) this.schedule();
+  }
+
+  /** Changes the rhythm. A pause that is waiting is replaced now; a movement in progress finishes first. */
+  setPace(pace: Pace): void {
+    const next = PACES[pace];
+    if (next === this.pace) return;
+    this.pace = next;
     if (!this.running) this.schedule();
   }
 
@@ -109,14 +133,14 @@ export class EyeScheduler {
   }
 
   private enabled(): EyeAction[] {
-    return (Object.keys(WEIGHTS) as EyeAction[]).filter((a) => allowed(a, this.flags));
+    return (Object.keys(this.pace.weights) as EyeAction[]).filter((a) => allowed(a, this.flags));
   }
 
   private schedule() {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     if (!this.started || this.doc.hidden || this.running || this.enabled().length === 0) return;
-    const [lo, hi, mode] = this.cooldown;
+    const [lo, hi, mode] = this.pace.cooldown;
     const pause = (triangular(this.random, lo, hi, mode) + this.rest) * this.scale;
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -128,10 +152,10 @@ export class EyeScheduler {
 
   private pick(): EyeAction | null {
     const options = this.enabled();
-    const total = options.reduce((a, o) => a + WEIGHTS[o], 0);
+    const total = options.reduce((a, o) => a + this.pace.weights[o], 0);
     let x = this.random() * total;
     for (const o of options) {
-      x -= WEIGHTS[o];
+      x -= this.pace.weights[o];
       if (x < 0) return o;
     }
     return options[options.length - 1] ?? null;
@@ -153,7 +177,7 @@ export class EyeScheduler {
       this.running = null;
       this.opts.onState(REST);
       this.opts.onAction?.(run.action, 'end');
-      const [lo, hi, mode] = this.cooldown;
+      const [lo, hi, mode] = this.pace.cooldown;
       // The rarest actions get a longer rest after them, as in the generator.
       if (run.action === 'pupil') this.rest = uniform(this.random, mode, hi);
       else if (run.action === 'double-blink') this.rest = uniform(this.random, lo, mode);
