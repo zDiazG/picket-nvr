@@ -4316,10 +4316,51 @@ components:
           type: string
           maxLength: 64
           description: IANA time zone name.
+    NotifyCategories:
+      type: object
+      description: >
+        What the user wants to hear about. Admin categories are stored for any user and apply
+        only while the user is an admin.
+      required: [camera_offline, recording_stopped, capture_activity, node_health, account_pending]
+      additionalProperties: false
+      properties:
+        camera_offline:
+          type: boolean
+          description: A camera stops delivering video, and when it is back. Default true.
+        recording_stopped:
+          type: boolean
+          description: 24/7 recording of a camera stops, and when it resumes. Default true.
+        capture_activity:
+          type: boolean
+          description: Another user starts or ends a manual recording. Default false.
+        node_health:
+          type: boolean
+          description: Admin. A storage node is unreachable, raises an alert, or runs below its free-space reserve. Default true.
+        account_pending:
+          type: boolean
+          description: Admin. A new account waits for approval. Default true.
+    NotifyCategoriesWrite:
+      type: object
+      description: Any category left out keeps its stored value.
+      additionalProperties: false
+      properties:
+        camera_offline:
+          type: boolean
+        recording_stopped:
+          type: boolean
+        capture_activity:
+          type: boolean
+        node_health:
+          type: boolean
+        account_pending:
+          type: boolean
     UserNotifySettingsWrite:
       type: object
       required: [ntfy, browser, camera_ids, labels, zones, quiet_hours]
       additionalProperties: false
+      description: >
+        A write without `categories` keeps the stored ones. `ntfy.enabled` true is refused with
+        422 `channel_unavailable` while the hub has no ntfy server.
       properties:
         ntfy:
           type: object
@@ -4333,15 +4374,19 @@ components:
               description: Attach a thumbnail. Off by default; a notification never carries a stream URL.
         browser:
           type: object
-          required: [toast, system_notification, thumbnails]
+          required: [toast, thumbnails]
           additionalProperties: false
+          description: >
+            Whether a browser shows notifications at all is chosen on each device, because the
+            permission belongs to the browser.
           properties:
             toast:
               type: boolean
-            system_notification:
-              type: boolean
+              description: Show an in-page message instead of a system notification while the page is in front.
             thumbnails:
               type: boolean
+        categories:
+          $ref: "#/components/schemas/NotifyCategoriesWrite"
         camera_ids:
           type: array
           maxItems: 200
@@ -4367,7 +4412,7 @@ components:
           $ref: "#/components/schemas/QuietHours"
     UserNotifySettings:
       type: object
-      required: [ntfy, browser, camera_ids, labels, zones, quiet_hours]
+      required: [ntfy, browser, categories, camera_ids, labels, zones, quiet_hours]
       additionalProperties: false
       properties:
         ntfy:
@@ -4390,17 +4435,17 @@ components:
               $ref: "#/components/schemas/ChannelStatus"
         browser:
           type: object
-          required: [toast, system_notification, thumbnails, status]
+          required: [toast, thumbnails, status]
           additionalProperties: false
           properties:
             toast:
-              type: boolean
-            system_notification:
               type: boolean
             thumbnails:
               type: boolean
             status:
               $ref: "#/components/schemas/ChannelStatus"
+        categories:
+          $ref: "#/components/schemas/NotifyCategories"
         camera_ids:
           type: array
           maxItems: 200
