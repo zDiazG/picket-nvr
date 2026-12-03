@@ -48,11 +48,9 @@ Every privileged step goes through `deploy/picket-root-helper`. See
   listen address and port, `node_id`, and the storage peer's `storage_url` and
   `storage_instance_id`. The skeleton `/etc/picket/vision.toml` is written only when missing.
   The TLS key is the credential `vision-tls-key`, which the operator provides.
-- **Upgrade.** `picket-deploy --role vision upgrade` refuses once `/var/lib/picket/vision` exists,
-  because the role has no backup command yet. While that directory is absent, it switches the
-  release.
-- **Rollback.** `picket-deploy --role vision rollback` refuses because no pre-upgrade backup is
-  recorded for the role.
+- **Upgrade and rollback.** As for storage (see below), without a migration step. The backup
+  taken before the upgrade holds the configuration, `alerts.json` and the layout marker; the clip
+  spool and cache are left out.
 
 ## Hub role
 
@@ -61,10 +59,9 @@ Every privileged step goes through `deploy/picket-root-helper`. See
   and `credentials = ["hub-identity-hmac"]`. The skeleton `/etc/picket/hub.toml` is written
   only when missing. The tool does not create a virtual environment or install the packages in
   `apps/hub/requirements.lock`. The unit runs `/usr/bin/python3`, which must already import them.
-- **Upgrade.** `picket-deploy --role hub upgrade` refuses once `/var/lib/picket/hub` exists, because
-  the role has no backup command yet. While that directory is absent, it switches the release.
-- **Rollback.** `picket-deploy --role hub rollback` refuses because no pre-upgrade backup is
-  recorded for the role.
+- **Upgrade and rollback.** As for storage (see below), without a migration step: the hub upgrades
+  its database schema itself at start. The backup taken before the upgrade holds the configuration
+  and an online copy of `hub.sqlite3`.
 
 Before the first apply, the hub also needs these, as described in
 [apps/hub/README.md](../apps/hub/README.md):
@@ -138,7 +135,7 @@ error name, and the node records without the API. The node retries the bind on e
 API starts by itself within a minute of the address appearing and no restart is needed. To confirm,
 look for the listener on `listen.port` with `ss -ltn` on the storage node.
 
-## Upgrade and rollback between storage releases
+## Upgrade and rollback between releases
 
 Set `release_version` (and `release_source`) in the descriptor to the new release, then run
 `picket-deploy upgrade`. The steps: checks, stop the unit, back up and verify, install the
@@ -163,13 +160,17 @@ directory.
 
 ## Backup and restore
 
-Storage only. `picket-deploy backup` and `restore` refuse for the vision and hub roles.
-`picket-deploy backup` runs the storage component's backup through the root helper. It
-refuses while the unit runs unless `--online` is given. `picket-deploy restore --archive
-PATH [--replace]` restores an archive that lies inside `/var/lib/picket`. The archive holds
-the state databases and the configuration, not the media. Credentials are not in the archive
-and have to be put back by hand. See
-[services/storage/README.md](../services/storage/README.md#backup-and-restore).
+`picket-deploy [--role ROLE] backup` runs the component's own backup through the root helper,
+as the service user. It refuses while the unit runs unless `--online` is given.
+`picket-deploy restore --archive PATH [--replace]` restores an archive that lies inside
+`/var/lib/picket`. Credentials are never in an archive, only their names, and have to be put
+back by hand; a restore lists the missing ones as a warning.
+
+| Role | The archive holds | Left out |
+| --- | --- | --- |
+| storage | state databases except the media index, configuration, clips named with `--clip` or `--segment-id` | media; see [services/storage/README.md](../services/storage/README.md#backup-and-restore) |
+| hub | online copy of `hub.sqlite3`, the one-time setup token while it exists, configuration | `live/` (open live sessions) |
+| vision | `alerts.json`, the layout marker, configuration | clip spool and cache, `status.json`, the restreamer configuration |
 
 ## Coverage and restore drills
 

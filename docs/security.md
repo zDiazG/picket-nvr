@@ -85,6 +85,9 @@ and reach go2rtc only through its configuration file, also mode 0600.
   root registered in `/etc/picket/root-helper.toml`, with no symlink that leads out.
 - Content to install is read once from a staged file owned by root or the sudo caller.
 - Accounts it creates are always named `picket-<name>`.
+- A component command (backup, verify, restore, migration) runs the module of the role whose
+  release directory is named, `/opt/picket/<storage|hub|vision>/<version>`, as that role's
+  service user with no new privileges, inside a private staging directory.
 - Package files and the go2rtc binary are installed only when their SHA-256 matches the
   helper's own table, after the deploy tool has checked the same digest.
 - It runs with `python3 -I` and the standard library only.
