@@ -9,7 +9,8 @@ animations. A document stored before the switches existed reads as every switch 
 null (user, follow the instance). `follow_system` (instance: per category; user: true, false or
 null) says whether the browser's reduced-motion request turns off what the user left unset; a
 document without it reads as false for the instance and null for a user, and a write without it
-keeps the stored value.
+keeps the stored value. `brand_pace` (instance only: calm, normal or lively) sets how often the
+logo eye moves; a document without it reads as normal, and a write without it keeps the stored value.
 
 `time_zone` is the IANA zone the browser shows times in, checked against the system time zone
 database on write. `capture` holds the length and part length a manual capture uses when the request
@@ -50,9 +51,11 @@ BACKGROUNDS = ("bg", "surface", "raised")
 # nothing. No category does by default: the switches decide, so a reduced-motion request does not
 # hide the recording indicator.
 DEFAULT_FOLLOW_SYSTEM = {"brand": False, "recording": False, "interface": False}
+# brand_pace: the logo eye's rhythm for everyone. The browser maps each name to its pauses.
+DEFAULT_BRAND_PACE = "normal"
 DEFAULT_MOTION = {"enabled": True, "categories": {"brand": True, "recording": True, "interface": True},
                   "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True,
-                  "follow_system": DEFAULT_FOLLOW_SYSTEM}
+                  "follow_system": DEFAULT_FOLLOW_SYSTEM, "brand_pace": DEFAULT_BRAND_PACE}
 # Capture bounds. The length matches what a request may ask; the storage node takes parts of 5 to 60 minutes.
 MIN_DURATION_SECONDS, MAX_DURATION_SECONDS = 5, 28800
 MIN_PART_SECONDS, MAX_PART_SECONDS = 300, 3600
@@ -119,6 +122,8 @@ class MotionIn(Strict):
     users_may_change: StrictBool
     # Omitted keeps the stored value.
     follow_system: MotionCategories = None  # type: ignore[assignment]
+    # Omitted keeps the stored value.
+    brand_pace: Literal["calm", "normal", "lively"] = None  # type: ignore[assignment]
 
 
 class MotionCategoriesOverride(Strict):
@@ -217,6 +222,7 @@ class Preferences:
         document = json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_APPEARANCE))
         document.setdefault("motion", json.loads(json.dumps(DEFAULT_MOTION)))
         document["motion"].setdefault("follow_system", dict(DEFAULT_FOLLOW_SYSTEM))
+        document["motion"].setdefault("brand_pace", DEFAULT_BRAND_PACE)
         document.setdefault("time_zone", DEFAULT_TIME_ZONE)
         document.setdefault("capture", dict(DEFAULT_CAPTURE))
         return document
@@ -313,6 +319,8 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
                 document[key] = current[key]
         if "motion" in body.model_fields_set and "follow_system" not in body.motion.model_fields_set:
             document["motion"]["follow_system"] = current["motion"]["follow_system"]
+        if "motion" in body.model_fields_set and "brand_pace" not in body.motion.model_fields_set:
+            document["motion"]["brand_pace"] = current["motion"]["brand_pace"]
         stored, violations, code = hub.preferences.check_appearance(document)
         if violations:
             hub.accounts.audit("settings.appearance", "denied", actor=admin.user, address=client_key(request),

@@ -71,6 +71,13 @@ export const ptBR: Record<MessageKey, string> = {
   'shell.mainNav': 'Principal',
   'shell.animationTest': 'O modo de teste de animação está ativo neste navegador.',
   'shell.animationSettings': 'Configurações de animação',
+
+  // Configurações de animação: ritmo do olho da logo (o restante da página ainda não é traduzido)
+  'animations.pace.label': 'Ritmo do olho da logo',
+  'animations.pace.calm': 'Calmo',
+  'animations.pace.normal': 'Normal',
+  'animations.pace.lively': 'Animado',
+  'animations.pace.help': 'Tempo médio entre os movimentos do olho da logo: calmo a cada 40 s, normal a cada 15 s, animado a cada 7 s.',
   'shell.pendingBadge': '{count} aguardando aprovação',
   'shell.pendingSr': ', {count} aguardando aprovação',
 

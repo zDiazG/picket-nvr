@@ -69,6 +69,13 @@ export const en = {
   'shell.mainNav': 'Main',
   'shell.animationTest': 'Animation test mode is on in this browser.',
   'shell.animationSettings': 'Animation settings',
+
+  // Animation settings: the logo eye pace (the rest of the page is not translated yet)
+  'animations.pace.label': 'Logo eye pace',
+  'animations.pace.calm': 'Calm',
+  'animations.pace.normal': 'Normal',
+  'animations.pace.lively': 'Lively',
+  'animations.pace.help': 'Time between logo eye movements on average: calm about every 40 s, normal about every 15 s, lively about every 7 s.',
   'shell.pendingBadge': '{count} waiting for approval',
   'shell.pendingSr': ', {count} waiting for approval',
 

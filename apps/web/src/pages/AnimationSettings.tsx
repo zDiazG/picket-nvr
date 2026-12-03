@@ -2,8 +2,9 @@ import { useState } from 'react';
 import type { Motion, MotionOverride } from '../api/types.ts';
 import { Card } from '../components/ResourceView.tsx';
 import { EYE_ACTIONS, type EyeAction } from '../lib/eye/actions.ts';
-import { playEye } from '../lib/eye/scheduler.ts';
-import { BRAND_ACTIONS, CATEGORIES, EMPTY_OVERRIDE, MIN_PAUSE_SCALE, followsSystem, type BrandAction, type MotionCategory } from '../lib/motion.ts';
+import { playEye, type Pace } from '../lib/eye/scheduler.ts';
+import { BRAND_ACTIONS, CATEGORIES, EMPTY_OVERRIDE, MIN_PAUSE_SCALE, PACE_NAMES, followsSystem, paceOf, type BrandAction, type MotionCategory } from '../lib/motion.ts';
+import { useT, type MessageKey } from '../i18n/index.ts';
 import { useMotion } from '../motion.tsx';
 import { describeAuthError } from './AuthForm.tsx';
 
@@ -16,6 +17,7 @@ const CATEGORY_LABEL: Record<MotionCategory, string> = {
 };
 const ACTION_LABEL: Record<BrandAction, string> = { glance: 'Glances', blink: 'Blinks', pupil: 'Pupil changes' };
 const PLAY_LABEL: Record<EyeAction, string> = { glance: 'Glance', blink: 'Blink', 'double-blink': 'Double blink', pupil: 'Pupil' };
+const PACE_LABEL: Record<Pace, MessageKey> = { calm: 'animations.pace.calm', normal: 'animations.pace.normal', lively: 'animations.pace.lively' };
 
 /** Saves on each change, as the other settings do, and reports a refusal under the card. */
 function useSave<T>(save: (v: T) => Promise<void>) {
@@ -60,6 +62,7 @@ export function AnimationSettings() {
 function InstanceAnimations() {
   const { instance, saveInstance } = useMotion();
   const { busy, error, run } = useSave(saveInstance);
+  const t = useT();
   const set = (change: Partial<Motion>) => void run({ ...instance, ...change });
   return (
     <Card title="Animations for everyone">
@@ -74,6 +77,23 @@ function InstanceAnimations() {
             {BRAND_ACTIONS.map((a) => (
               <Check key={a} label={ACTION_LABEL[a]} checked={instance.brand[a]} onChange={(v) => set({ brand: { ...instance.brand, [a]: v } })} />
             ))}
+          </div>
+          <div className="space-y-1 pl-6">
+            <label className="flex max-w-md items-center justify-between gap-3">
+              <span>{t('animations.pace.label')}</span>
+              <select
+                className="rounded border border-line bg-panel px-2 py-1"
+                value={paceOf(instance.brand_pace)}
+                onChange={(e) => set({ brand_pace: paceOf(e.target.value) })}
+              >
+                {PACE_NAMES.map((p) => (
+                  <option key={p} value={p}>
+                    {t(PACE_LABEL[p])}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="text-xs text-muted">{t('animations.pace.help')}</p>
           </div>
         </div>
         <fieldset className="space-y-2">

@@ -18,6 +18,9 @@ whole; each schema also carries its major version in its `$id`.
   `MotionOverride.follow_system` (boolean or null) decide whether the browser's
   `prefers-reduced-motion` request turns off the animation switches a user left unset.
   Both are optional in writes; an omitted value keeps the stored one.
+- Hub `Motion.brand_pace` (`calm`, `normal` or `lively`, normal when nothing is stored) sets how
+  often the logo eye moves. Calm pauses about 40 seconds between movements on average, normal about
+  15 and lively about 7. It is optional in writes; an omitted value keeps the stored one.
 - Hub `Appearance` carries `time_zone` (an IANA name, default UTC, refused with 422
   `invalid_settings` when the hub's time zone database does not know it) and `capture` with
   `default_part_seconds` (300 to 3600, default 900) and `default_duration_seconds` (5 to 28800,
