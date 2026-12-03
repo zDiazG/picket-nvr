@@ -166,9 +166,11 @@ file that cannot be read or parsed refuses the node and logs the reason.
   removed reads as null. Groups do not exist yet, so a layout `group_id` is `422` `unknown_group`.
 - **Animation switches.** The appearance carries `motion`: a master switch, the categories `brand`,
   `recording` and `interface`, the logo-eye actions `glance`, `blink` and `pupil`, and `users_may_change`,
-  all true by default and for documents stored before the field existed. `/me/settings` carries the
-  user's `motion` overrides, each nullable (null follows the instance), stored as given. A write that
-  omits `motion` keeps the stored value. The hub only stores the switches; the browser applies them.
+  all true by default and for documents stored before the field existed, and `follow_system`, the
+  categories that obey the browser's reduced-motion request (all false by default). `/me/settings`
+  carries the user's `motion` overrides, each nullable (null follows the instance), stored as given,
+  including `follow_system` (true, false or null). A write that omits `motion`, or a `motion` without
+  `follow_system`, keeps the stored value. The hub only stores the switches; the browser applies them.
 - **Instance time and capture defaults.** The appearance also carries `time_zone`, the IANA zone the web
   shows times in (default `UTC`), and `capture` with `default_duration_seconds` (5 to 28800, default 1800)
   and `default_part_seconds` (300 to 3600, default 900). The hub looks the zone up in the system time zone
