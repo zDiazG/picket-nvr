@@ -3,14 +3,16 @@ import type { Motion, MotionOverride } from '../api/types.ts';
 import { Card } from '../components/ResourceView.tsx';
 import { EYE_ACTIONS, type EyeAction } from '../lib/eye/actions.ts';
 import { playEye } from '../lib/eye/scheduler.ts';
-import { BRAND_ACTIONS, CATEGORIES, EMPTY_OVERRIDE, MIN_PAUSE_SCALE, type BrandAction, type MotionCategory } from '../lib/motion.ts';
+import { BRAND_ACTIONS, CATEGORIES, EMPTY_OVERRIDE, MIN_PAUSE_SCALE, followsSystem, type BrandAction, type MotionCategory } from '../lib/motion.ts';
 import { useMotion } from '../motion.tsx';
 import { describeAuthError } from './AuthForm.tsx';
 
+const FOLLOW_NONE: Record<MotionCategory, boolean> = { brand: false, recording: false, interface: false };
+
 const CATEGORY_LABEL: Record<MotionCategory, string> = {
   brand: 'Logo eye',
-  recording: 'Recording indicator',
-  interface: 'Panel and camera-slot transitions',
+  recording: 'Recording indicator and control',
+  interface: 'Panel transitions',
 };
 const ACTION_LABEL: Record<BrandAction, string> = { glance: 'Glances', blink: 'Blinks', pupil: 'Pupil changes' };
 const PLAY_LABEL: Record<EyeAction, string> = { glance: 'Glance', blink: 'Blink', 'double-blink': 'Double blink', pupil: 'Pupil' };
@@ -74,6 +76,17 @@ function InstanceAnimations() {
             ))}
           </div>
         </div>
+        <fieldset className="space-y-2">
+          <legend className="text-xs text-muted">Follow the system&apos;s reduced-motion setting when a user chose nothing</legend>
+          {CATEGORIES.map((c) => (
+            <Check
+              key={c}
+              label={CATEGORY_LABEL[c]}
+              checked={instance.follow_system?.[c] ?? false}
+              onChange={(v) => set({ follow_system: { ...FOLLOW_NONE, ...instance.follow_system, [c]: v } })}
+            />
+          ))}
+        </fieldset>
         <Check
           label="Users may change their own animations"
           checked={instance.users_may_change}
@@ -104,7 +117,7 @@ function Tri({ label, value, inherited, onChange }: { label: string; value: bool
 }
 
 function UserAnimations() {
-  const { instance, user, saveUser } = useMotion();
+  const { instance, user, saveUser, systemReduced } = useMotion();
   const { busy, error, run } = useSave(saveUser);
   if (!instance.users_may_change || !instance.enabled) {
     return (
@@ -116,6 +129,7 @@ function UserAnimations() {
     );
   }
   const own = user ?? EMPTY_OVERRIDE;
+  const follows = CATEGORIES.some((c) => followsSystem(instance, own, c));
   const set = (change: Partial<MotionOverride>) => void run({ ...own, ...change });
   const on = (c: MotionCategory) => instance.enabled && instance.categories[c];
   return (
@@ -131,9 +145,29 @@ function UserAnimations() {
             <Tri key={a} label={`Logo eye: ${ACTION_LABEL[a].toLowerCase()}`} value={own.brand[a]} inherited onChange={(v) => set({ brand: { ...own.brand, [a]: v } })} />
           ))}
       </fieldset>
+      <label className="mt-3 flex max-w-md items-center justify-between gap-3">
+        <span>Follow my system&apos;s reduced-motion setting</span>
+        <select
+          className="rounded border border-line bg-panel px-2 py-1"
+          disabled={busy}
+          value={toChoice(own.follow_system ?? null)}
+          onChange={(e) => set({ follow_system: fromChoice(e.target.value) })}
+        >
+          <option value="follow">Default ({CATEGORIES.some((c) => instance.follow_system?.[c]) ? 'as the hub sets it' : 'no'})</option>
+          <option value="on">Yes</option>
+          <option value="off">No</option>
+        </select>
+      </label>
       <p className="mt-2 text-xs text-muted">
-        Default follows the hub. If your system asks for reduced motion, a default turns into off; choose On to keep it.
+        Default follows the hub. A setting you chose here always applies. With Yes, a system request for reduced motion
+        turns off the animations you left on Default.
       </p>
+      {systemReduced && (
+        <p className="mt-1 text-xs text-muted" role="status">
+          This browser reports a reduced-motion request from the system.
+          {follows ? ' Animations you left on Default are off here.' : ' The animations on this page ignore it.'}
+        </p>
+      )}
       {user !== null && (
         <button type="button" className="btn mt-2" disabled={busy} onClick={() => void run(null)}>
           Use the defaults

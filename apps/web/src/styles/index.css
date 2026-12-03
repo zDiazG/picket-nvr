@@ -142,9 +142,10 @@ body {
     transform: translateY(4px) scale(0.98);
   }
 }
-/* Animation switches. The app resolves the instance, user, OS and test-mode settings into
-   data-motion-{brand,recording,interface} on the root element (lib/motion.ts). Until it has,
-   the OS reduced-motion request decides alone. An explicit "on" is never overridden here. */
+/* Animation switches. The app resolves the instance, user, reduced-motion and test-mode
+   settings into data-motion-{brand,recording,interface} on the root element (lib/motion.ts).
+   Until it has, the reduced-motion media query decides alone. Once set, the attributes are the
+   only gate: an "on" is never overridden by the media query here. */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion-interface]) .reveal {
     animation: none;
@@ -281,11 +282,11 @@ body {
   :root:not([data-motion-recording]) .rec-sheen,
   :root:not([data-motion-recording]) .rec-dot,
   :root:not([data-motion-recording]) .rec-dot::after,
-  :root:not([data-motion-interface]) .slot-in,
-  :root:not([data-motion-interface]) .slot-out {
+  :root:not([data-motion-recording]) .slot-in,
+  :root:not([data-motion-recording]) .slot-out {
     animation: none;
   }
-  :root:not([data-motion-interface]) .slot-out {
+  :root:not([data-motion-recording]) .slot-out {
     opacity: 0;
   }
 }
@@ -293,11 +294,11 @@ body {
 [data-motion-recording='off'] .rec-sheen,
 [data-motion-recording='off'] .rec-dot,
 [data-motion-recording='off'] .rec-dot::after,
-[data-motion-interface='off'] .slot-in,
-[data-motion-interface='off'] .slot-out {
+[data-motion-recording='off'] .slot-in,
+[data-motion-recording='off'] .slot-out {
   animation: none;
 }
-[data-motion-interface='off'] .slot-out {
+[data-motion-recording='off'] .slot-out {
   opacity: 0;
 }
 :focus-visible {

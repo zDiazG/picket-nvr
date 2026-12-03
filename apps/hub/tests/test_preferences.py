@@ -251,13 +251,15 @@ def test_the_stored_document_is_json_the_hub_wrote(admin):
 # -- animation switches ----------------------------------------------------------------------
 def motion(**change) -> dict:
     return {"enabled": True, "categories": {"brand": True, "recording": True, "interface": True},
-            "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True, **change}
+            "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True,
+            "follow_system": {"brand": False, "recording": False, "interface": False}, **change}
 
 
-def override(enabled=None, categories=None, brand=None) -> dict:
+def override(enabled=None, categories=None, brand=None, follow_system=None) -> dict:
     return {"enabled": enabled,
             "categories": {"brand": None, "recording": None, "interface": None, **(categories or {})},
-            "brand": {"glance": None, "blink": None, "pupil": None, **(brand or {})}}
+            "brand": {"glance": None, "blink": None, "pupil": None, **(brand or {})},
+            "follow_system": follow_system}
 
 
 def test_a_document_stored_without_motion_reads_as_every_switch_on(admin):
@@ -297,6 +299,8 @@ def test_an_admin_stores_the_motion_switches_and_an_omitted_motion_keeps_them(ad
     motion(categories={"brand": True, "recording": True, "interface": True, "timeline": True}),
     motion(brand={"glance": True, "blink": True, "pupil": "no"}),
     motion(brand={"glance": True, "blink": True, "pupil": True, "wink": True}),
+    motion(follow_system=None), motion(follow_system={"brand": True, "recording": False}),
+    motion(follow_system={"brand": True, "recording": False, "interface": "yes"}),
 ])
 def test_malformed_motion_switches_are_a_400(admin, bad):
     response = put(admin, appearance(motion=bad))
@@ -321,6 +325,7 @@ def test_a_user_stores_motion_overrides_as_given(admin, viewer):
 @pytest.mark.parametrize("bad", [
     "off", {"enabled": None}, override(enabled="no"), {**override(), "users_may_change": True},
     override(categories={"timeline": None}), override(brand={"wink": False}), override(brand={"blink": 0}),
+    override(follow_system="yes"), override(follow_system=1),
 ])
 def test_malformed_motion_overrides_are_a_400(admin, bad):
     response = put_me(admin, motion=bad)
@@ -388,3 +393,37 @@ def test_a_viewer_may_not_change_the_time_zone_or_capture_defaults(admin, viewer
     assert response.status_code == 403 and response.json()["code"] == "forbidden"
     body = admin.get(f"{API}/settings/appearance").json()
     assert body["time_zone"] == "UTC" and body["capture"] == preferences.DEFAULT_CAPTURE
+
+
+def test_motion_stored_without_follow_system_reads_as_not_following(admin):
+    stored = {k: v for k, v in motion().items() if k != "follow_system"}
+    old = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False,
+           "palettes": [], "motion": stored}
+    user_id = admin.get(f"{API}/me").json()["id"]
+    mine = {k: v for k, v in override(categories={"brand": False}).items() if k != "follow_system"}
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw, raw:
+        raw.execute("INSERT INTO settings(key, value) VALUES ('appearance', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(old),))
+        raw.execute("INSERT INTO user_settings(user_id, value, updated_utc) VALUES (?,?,?)",
+                    (user_id, json.dumps({"theme": None, "scale": None,
+                                          "camera_layout": {"group_id": None, "columns": None}, "motion": mine}),
+                     "2026-12-02T00:00:00Z"))
+    assert admin.get(f"{API}/settings/appearance").json()["motion"] == motion()
+    assert admin.get(f"{API}/me/settings").json()["motion"] == override(categories={"brand": False})
+
+
+def test_a_motion_write_without_follow_system_keeps_the_stored_one(admin, viewer):
+    following = motion(follow_system={"brand": True, "recording": False, "interface": True})
+    assert put(admin, appearance(motion=following)).status_code == 200
+    older_client = {k: v for k, v in motion(enabled=False).items() if k != "follow_system"}
+    response = put(admin, appearance(motion=older_client))
+    assert response.status_code == 200, response.text
+    assert response.json()["motion"] == {**following, "enabled": False}
+
+    assert put_me(viewer, motion=override(follow_system=True)).status_code == 200
+    older_override = {k: v for k, v in override(enabled=False).items() if k != "follow_system"}
+    response = put_me(viewer, motion=older_override)
+    assert response.status_code == 200, response.text
+    assert response.json()["motion"] == override(enabled=False, follow_system=True)
+    cleared = put_me(viewer, motion=override(follow_system=None))
+    assert cleared.json()["motion"]["follow_system"] is None

@@ -51,8 +51,8 @@ appearance (`motion`, admin only) and each user's overrides in `/me/settings`.
 | Category | Animations | When off |
 | --- | --- | --- |
 | `brand` | Logo eye: `glance`, `blink`, `pupil` (separate switches), random pauses | The eye rests; the tab icon is the `-static` copy |
-| `recording` | REC indicator: fill, breathing, sheen | The indicator stays, static |
-| `interface` | Panel reveal, camera slot in and out | Changes are instant |
+| `recording` | REC indicator and control: fill and dot pulse, dot ring, sheen, the swap between the length menu and the countdown | The indicator stays, static; the swap is instant |
+| `interface` | Panel reveal | Changes are instant |
 
 Nothing is shown only through animation. A new category (timeline, notifications) joins this
 table, the contract and `src/lib/motion.ts`.
@@ -62,11 +62,20 @@ Each switch resolves in this order:
 1. The instance master switch, category and eye action. Off there is off for everyone.
 2. If the instance lets users change animations, the user's own value applies. A user value is
    On, Off or Default (null, follow the instance).
-3. With no user value, an OS reduced-motion request turns the switch off.
+3. With no user value, a reduced-motion request (the browser's `prefers-reduced-motion` media
+   query) turns the switch off, but only for a category that follows the system.
 4. Otherwise it is on.
 5. An admin's test mode forces chosen switches on, in that browser only.
 
 An eye action runs only while the brand category is on.
+
+Whether a category follows the system is the user's `follow_system` (Yes, No, or Default to
+follow the instance), else the instance's `follow_system` for that category. No category follows
+it by default, so the switches alone decide. The media query reflects the operating system's
+animation setting, which other programs can change per session without the user noticing; the
+recording indicator reports state, and it should not disappear for that reason. A user or an
+admin who wants the reduced-motion request honoured turns it on, and an explicit Off always
+applies.
 
 Test mode is for admins and lives in the browser (`localStorage`, never on the hub). It forces
 categories or eye actions on, scales the pauses between eye actions from 1 down to 0.02 (the

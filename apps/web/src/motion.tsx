@@ -25,6 +25,8 @@ interface MotionApi {
   effective: EffectiveMotion;
   /** The admin test mode of this browser (inactive for anyone else). */
   test: MotionTest;
+  /** This browser matches prefers-reduced-motion: reduce. */
+  systemReduced: boolean;
   isAdmin: boolean;
   saveInstance: (motion: Motion) => Promise<void>;
   /** The instance time zone as the hub stores it; null until the hub answered. */
@@ -55,6 +57,7 @@ const FALLBACK: MotionApi = {
   user: null,
   effective: effectiveMotion(DEFAULT_MOTION, null, false, null),
   test: DEFAULT_TEST,
+  systemReduced: false,
   isAdmin: false,
   saveInstance: async () => {},
   instanceTimeZone: null,
@@ -161,10 +164,10 @@ export function MotionProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<MotionApi>(
     () => ({
-      instance, user, effective, test, isAdmin, saveInstance, instanceTimeZone, captureDefaults, saveInstanceTime, saveUser,
+      instance, user, effective, test, systemReduced: reduced, isAdmin, saveInstance, instanceTimeZone, captureDefaults, saveInstanceTime, saveUser,
       setTest: writeMotionTest,
     }),
-    [instance, user, effective, test, isAdmin, saveInstance, instanceTimeZone, captureDefaults, saveInstanceTime, saveUser],
+    [instance, user, effective, test, reduced, isAdmin, saveInstance, instanceTimeZone, captureDefaults, saveInstanceTime, saveUser],
   );
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }

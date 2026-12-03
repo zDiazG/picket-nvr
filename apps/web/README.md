@@ -130,8 +130,8 @@ do too. Markers of expired footage are dimmed.
   left as a countdown, such as `-1:30:00`.
 - While recording, the button reads Recording and a click stops it. The menu gives way to the
   countdown. The fill and the REC dot pulse together every 1.6 s, a ring grows from the dot on
-  each pulse, and a sheen crosses the label about every 3 s. The recording animation switch and
-  reduced motion stop the animation; the indicator stays.
+  each pulse, and a sheen crosses the label about every 3 s. With the recording animation switch
+  off the indicator stays, static, and the menu and countdown swap without moving.
 - Stopping keeps the parts already saved, and the note says so. Notes appear in a popup under
   the control for 12 s. A click keeps the note, and a click elsewhere or Escape closes it.
 - Two arrangements exist. `button-first` (the project default) keeps the button on the left
@@ -263,13 +263,19 @@ detection, `system`, or `unknown` for recordings made before the hub kept the na
   its pupil at random (`src/lib/eye/`, a port of `tools/brand/eyegen.py`); requestAnimationFrame
   runs only during an action, and nothing runs while the tab is hidden. With brand motion off the
   eye rests and the tab icon is the `-static` copy.
-- Three categories: `brand` (the eye), `recording` (the REC indicator, which stays visible and
-  static when off) and `interface` (panel and camera-slot transitions). `src/lib/motion.ts`
-  resolves the instance switches, the user's overrides, the OS reduced-motion request and the
-  admin test mode into `data-motion-brand`, `-recording` and `-interface` on the root element; the
-  CSS follows those attributes. The order is in [docs/design.md](../../docs/design.md#animation-settings).
-- Settings, Appearance: admins set the switches for everyone and whether users may change them;
-  each user may override what is on (Default, On, Off). Admins also get a test panel for this
+- Three categories: `brand` (the eye), `recording` (the REC indicator and the record control's
+  swap; the indicator stays visible and static when off) and `interface` (panel transitions).
+  `src/lib/motion.ts` resolves the instance switches, the user's overrides, the
+  `prefers-reduced-motion` media query and the admin test mode into `data-motion-brand`,
+  `-recording` and `-interface` on the root element; the CSS follows those attributes only. The
+  media query turns a switch off only for the categories set to follow it (`follow_system`, none
+  by default), and only while the user left the switch on Default. Before the attributes are set,
+  the media query alone decides. The order is in
+  [docs/design.md](../../docs/design.md#animation-settings).
+- Settings, Appearance: admins set the switches for everyone, the categories that follow the
+  system's reduced-motion setting and whether users may change them; each user may override what
+  is on (Default, On, Off) and choose whether to follow their system (Default, Yes, No). The card
+  notes when the browser reports a reduced-motion request. Admins also get a test panel for this
   browser only (`localStorage` key `picket.motion.test`, cleared on sign-out): force switches on,
   shorten the pauses between eye actions, and play an action now. A banner shows while it is on.
 

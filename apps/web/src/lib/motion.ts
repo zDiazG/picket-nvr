@@ -3,7 +3,8 @@ import type { Motion, MotionOverride } from '../api/types.ts';
 /**
  * Animation switches. The hub stores the instance switches (appearance.motion) and each
  * user's overrides (me/settings.motion); this browser resolves them, together with the
- * OS reduced-motion request and the admin test mode, into one on/off value per switch.
+ * reduced-motion media query and the admin test mode, into one on/off value per switch.
+ * The media query only counts for the categories set to follow it (follow_system).
  */
 export type MotionCategory = 'brand' | 'recording' | 'interface';
 export type BrandAction = 'glance' | 'blink' | 'pupil';
@@ -16,12 +17,14 @@ export const DEFAULT_MOTION: Motion = {
   categories: { brand: true, recording: true, interface: true },
   brand: { glance: true, blink: true, pupil: true },
   users_may_change: true,
+  follow_system: { brand: false, recording: false, interface: false },
 };
 
 export const EMPTY_OVERRIDE: MotionOverride = {
   enabled: null,
   categories: { brand: null, recording: null, interface: null },
   brand: { glance: null, blink: null, pupil: null },
+  follow_system: null,
 };
 
 /** Admin test mode, kept in this browser only. */
@@ -60,11 +63,18 @@ function chain(...values: (boolean | null | undefined)[]): boolean | null {
   return explicit;
 }
 
+/** Whether the reduced-motion media query applies to a category: the user's choice, else the instance's. */
+export function followsSystem(instance: Motion, user: MotionOverride | null | undefined, c: MotionCategory): boolean {
+  return user?.follow_system ?? instance.follow_system?.[c] ?? false;
+}
+
 /**
  * Resolution order per switch:
  * 1. The instance (master, category, brand action). Off there is off for everyone.
  * 2. With users_may_change, the user's explicit value applies.
- * 3. Without an explicit user value, an OS reduced-motion request turns the switch off.
+ * 3. Without an explicit user value, a reduced-motion request turns the switch off when the
+ *    category follows the system: the user's follow_system if set, else the instance's.
+ *    By default no category follows it, so the switches alone decide.
  * 4. Otherwise on.
  * 5. An active test mode (admin, this browser) forces its switches on.
  * A brand action runs only while the brand category is on.
@@ -77,16 +87,17 @@ export function effectiveMotion(
 ): EffectiveMotion {
   const inst = instance ?? DEFAULT_MOTION;
   const own = inst.users_may_change ? user : null;
-  const resolve = (admin: boolean, explicit: boolean | null) => (admin ? (explicit ?? !prefersReduced) : false);
+  const quiet = (c: MotionCategory) => prefersReduced && followsSystem(inst, own, c);
+  const resolve = (c: MotionCategory, admin: boolean, explicit: boolean | null) => (admin ? (explicit ?? !quiet(c)) : false);
 
   const categories = {} as Record<MotionCategory, boolean>;
   for (const c of CATEGORIES) {
-    categories[c] = resolve(inst.enabled && inst.categories[c], chain(own?.enabled, own?.categories[c]));
+    categories[c] = resolve(c, inst.enabled && inst.categories[c], chain(own?.enabled, own?.categories[c]));
   }
   const brand = {} as Record<BrandAction, boolean>;
   for (const a of BRAND_ACTIONS) {
     const admin = inst.enabled && inst.categories.brand && inst.brand[a];
-    brand[a] = categories.brand && resolve(admin, chain(own?.enabled, own?.categories.brand, own?.brand[a]));
+    brand[a] = categories.brand && resolve('brand', admin, chain(own?.enabled, own?.categories.brand, own?.brand[a]));
   }
 
   const testing = test?.active === true;

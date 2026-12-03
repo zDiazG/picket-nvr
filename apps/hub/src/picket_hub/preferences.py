@@ -6,7 +6,10 @@ the report with the document. A user's preferences are one row in `user_settings
 
 `motion` holds animation switches. The hub only stores them; the browser resolves and runs the
 animations. A document stored before the switches existed reads as every switch on (instance) or
-null (user, follow the instance).
+null (user, follow the instance). `follow_system` (instance: per category; user: true, false or
+null) says whether the browser's reduced-motion request turns off what the user left unset; a
+document without it reads as false for the instance and null for a user, and a write without it
+keeps the stored value.
 
 `time_zone` is the IANA zone the browser shows times in, checked against the system time zone
 database on write. `capture` holds the length and part length a manual capture uses when the request
@@ -43,8 +46,13 @@ THEME_BACKGROUNDS = {
 FOREGROUNDS = ("text", "muted", "accent", "danger", "ok")
 BACKGROUNDS = ("bg", "surface", "raised")
 
+# follow_system: the categories that obey the browser's reduced-motion request when the user set
+# nothing. No category does by default: the switches decide, so a reduced-motion request does not
+# hide the recording indicator.
+DEFAULT_FOLLOW_SYSTEM = {"brand": False, "recording": False, "interface": False}
 DEFAULT_MOTION = {"enabled": True, "categories": {"brand": True, "recording": True, "interface": True},
-                  "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True}
+                  "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True,
+                  "follow_system": DEFAULT_FOLLOW_SYSTEM}
 # Capture bounds. The length matches what a request may ask; the storage node takes parts of 5 to 60 minutes.
 MIN_DURATION_SECONDS, MAX_DURATION_SECONDS = 5, 28800
 MIN_PART_SECONDS, MAX_PART_SECONDS = 300, 3600
@@ -109,6 +117,8 @@ class MotionIn(Strict):
     categories: MotionCategories
     brand: BrandMotion
     users_may_change: StrictBool
+    # Omitted keeps the stored value.
+    follow_system: MotionCategories = None  # type: ignore[assignment]
 
 
 class MotionCategoriesOverride(Strict):
@@ -128,6 +138,8 @@ class MotionOverrideIn(Strict):
     enabled: StrictBool | None
     categories: MotionCategoriesOverride
     brand: BrandMotionOverride
+    # Omitted keeps the stored value; null follows the instance.
+    follow_system: StrictBool | None = None
 
 
 class CaptureDefaultsIn(Strict):
@@ -204,6 +216,7 @@ class Preferences:
             row = conn.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()
         document = json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_APPEARANCE))
         document.setdefault("motion", json.loads(json.dumps(DEFAULT_MOTION)))
+        document["motion"].setdefault("follow_system", dict(DEFAULT_FOLLOW_SYSTEM))
         document.setdefault("time_zone", DEFAULT_TIME_ZONE)
         document.setdefault("capture", dict(DEFAULT_CAPTURE))
         return document
@@ -261,6 +274,8 @@ class Preferences:
             row = conn.execute("SELECT value FROM user_settings WHERE user_id=?", (user_id,)).fetchone()
         document = json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_USER))
         document.setdefault("motion", None)
+        if document["motion"] is not None:
+            document["motion"].setdefault("follow_system", None)
         theme = document["theme"]
         if theme and theme.startswith("palette:") and theme[8:] not in {p["id"] for p in self.appearance()["palettes"]}:
             document["theme"] = None
@@ -296,6 +311,8 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
         for key in ("motion", "time_zone", "capture"):
             if key not in body.model_fields_set:
                 document[key] = current[key]
+        if "motion" in body.model_fields_set and "follow_system" not in body.motion.model_fields_set:
+            document["motion"]["follow_system"] = current["motion"]["follow_system"]
         stored, violations, code = hub.preferences.check_appearance(document)
         if violations:
             hub.accounts.audit("settings.appearance", "denied", actor=admin.user, address=client_key(request),
@@ -315,8 +332,11 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
         preferences = hub_ref().preferences
         appearance = preferences.appearance()
         document = body.model_dump()
+        stored = preferences.user(session.user.id)["motion"]
         if "motion" not in body.model_fields_set:
-            document["motion"] = preferences.user(session.user.id)["motion"]
+            document["motion"] = stored
+        elif body.motion is not None and "follow_system" not in body.motion.model_fields_set:
+            document["motion"]["follow_system"] = stored["follow_system"] if stored else None
         if appearance["locked"] and (document["theme"] is not None or document["scale"] is not None):
             raise ApiError(403, "appearance_locked", "an administrator locked the theme and scale")
         theme = document["theme"]

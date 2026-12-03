@@ -9,6 +9,10 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub `Motion.follow_system` (`brand`, `recording`, `interface`, all false by default) and
+  `MotionOverride.follow_system` (boolean or null) decide whether the browser's
+  `prefers-reduced-motion` request turns off the animation switches a user left unset.
+  Both are optional in writes; an omitted value keeps the stored one.
 - Hub `Appearance` carries `time_zone` (an IANA name, default UTC, refused with 422
   `invalid_settings` when the hub's time zone database does not know it) and `capture` with
   `default_part_seconds` (300 to 3600, default 900) and `default_duration_seconds` (5 to 28800,
