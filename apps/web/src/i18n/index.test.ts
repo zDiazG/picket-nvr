@@ -9,6 +9,7 @@ import {
   interpolate,
   setLocale,
   t,
+  tp,
   translate,
   type Catalogs,
 } from './index.ts';
@@ -122,6 +123,54 @@ describe('catalogs', () => {
     for (const [key, english] of Object.entries(en)) {
       const portuguese = ptBR[key as keyof typeof en] ?? '';
       expect(placeholders(portuguese), key).toEqual(placeholders(english));
+    }
+  });
+});
+
+describe('tp', () => {
+  it('uses the one form for a count of one and the other form for every other count', () => {
+    setLocale('en');
+    expect(tp('clip.gaps', 1)).toBe('1 gap');
+    expect(tp('clip.gaps', 2)).toBe('2 gaps');
+    expect(tp('clip.gaps', 0)).toBe('0 gaps');
+  });
+
+  it('fills the count into the text, so a count of one no longer reads "1 alerts"', () => {
+    setLocale('en');
+    expect(tp('notify.nodeAlerts.body', 1)).toBe('1 open alert. See System.');
+    expect(tp('notify.nodeAlerts.body', 3)).toBe('3 open alerts. See System.');
+  });
+
+  it('chooses the Brazilian Portuguese forms in that locale', () => {
+    setLocale('pt-BR');
+    expect(tp('clip.gaps', 1)).toBe('1 lacuna');
+    expect(tp('clip.gaps', 2)).toBe('2 lacunas');
+    expect(tp('shell.pendingBadge', 4)).toBe('4 aguardando aprovação');
+  });
+
+  it('fills other placeholders alongside the count', () => {
+    setLocale('en');
+    expect(tp('coverage.groupCount', 1, { at: '10:00' })).toBe('1 clip or event from 10:00');
+    expect(tp('coverage.groupCount', 5, { at: '10:00' })).toBe('5 clips and events from 10:00');
+  });
+
+  it('takes the locale as an argument, for code that is not in a component', () => {
+    expect(tp('clip.gaps', 2, undefined, 'pt-BR')).toBe('2 lacunas');
+    expect(tp('clip.gaps', 2, undefined, 'en')).toBe('2 gaps');
+  });
+});
+
+describe('plural keys', () => {
+  it('has a one and an other form in both catalogs for every count message', () => {
+    const bases = Object.keys(en)
+      .filter((k) => k.endsWith('.one'))
+      .map((k) => k.slice(0, -'.one'.length));
+    expect(bases.length).toBeGreaterThan(0);
+    for (const base of bases) {
+      for (const [name, catalog] of [['en', en], ['pt-BR', ptBR]] as const) {
+        expect(catalog[`${base}.one` as keyof typeof en], `${name} ${base}.one`).toBeTruthy();
+        expect(catalog[`${base}.other` as keyof typeof en], `${name} ${base}.other`).toBeTruthy();
+      }
     }
   });
 });

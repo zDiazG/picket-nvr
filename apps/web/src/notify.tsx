@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { getMyNotifications, putMyNotifications } from './api/client.ts';
 import type { UserNotifySettings, UserNotifySettingsWrite } from './api/types.ts';
 import { useAuth } from './auth.tsx';
-import { t, useT } from './i18n/index.ts';
+import { t, tp, useT } from './i18n/index.ts';
 import {
   deviceState,
   enabledFor,
@@ -147,7 +147,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
       const chosen = wanted(notices, { categories: cats, cameraIds: d?.camera_ids ?? [], quietHours: d?.quiet_hours ?? null, isAdmin: admin }, new Date(), shownDown.current);
       for (const n of chosen) {
         const title = t(n.titleKey, n.vars);
-        const body = t(n.bodyKey, n.vars);
+        const body = n.count === undefined ? t(n.bodyKey, n.vars) : tp(n.bodyKey, n.count, n.vars);
         const front = document.visibilityState === 'visible' && document.hasFocus();
         if (front && (d?.browser.toast ?? true)) toast(title, body, n.url);
         else void showSystem(title, body, n.tag, n.url, go);

@@ -2,7 +2,7 @@ import { useCallback, useEffect } from 'react';
 import { HubError, exportDownloadUrl, listCameraClips, listEvents, listExports, mediaUrl } from '../api/client.ts';
 import type { ExportJob, HubEvent, NodeClip } from '../api/types.ts';
 import { formatDuration, zonedParts } from './time.ts';
-import { t } from '../i18n/index.ts';
+import { t, tp } from '../i18n/index.ts';
 import { formatUtc, parseUtc } from './time.ts';
 import { useResource, type Resource } from './resource.ts';
 
@@ -327,7 +327,7 @@ export function clipDetail(c: ClipItem): string {
   if (c.kind === 'continuous') {
     const minutes = Math.max(1, Math.round((c.coveredMs ?? 0) / 60_000));
     const parts = [`${minutes} min`, kindText(c)];
-    if (c.gaps) parts.push(t(c.gaps === 1 ? 'clip.gap' : 'clip.gaps', { n: c.gaps }));
+    if (c.gaps) parts.push(tp('clip.gaps', c.gaps));
     return parts.join(' · ');
   }
   const seconds = c.endMs === null ? null : Math.max(1, Math.round((c.endMs - c.startMs) / 1000));

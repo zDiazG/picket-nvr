@@ -83,6 +83,23 @@ export function t(key: MessageKey, vars?: Vars): string {
   return translate(key, vars);
 }
 
+/**
+ * A count message: a base whose `.one` and `.other` keys both exist in English. `tp` chooses
+ * between them, so the base is the only name a caller needs.
+ */
+export type PluralBase = {
+  [K in MessageKey]: K extends `${infer B}.one` ? (`${B}.other` extends MessageKey ? B : never) : never;
+}[MessageKey];
+
+/**
+ * Translates a count message. `Intl.PluralRules` decides the form for the locale: the `one`
+ * category uses `.one`, every other category uses `.other`. `{count}` is always filled in.
+ */
+export function tp(base: PluralBase, count: number, vars?: Vars, locale: Locale = current): string {
+  const form = new Intl.PluralRules(locale).select(count) === 'one' ? 'one' : 'other';
+  return translate(`${base}.${form}` as MessageKey, { ...vars, count }, locale);
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

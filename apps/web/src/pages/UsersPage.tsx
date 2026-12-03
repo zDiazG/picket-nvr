@@ -15,7 +15,7 @@ import {
 import type { Camera, Grant, GrantAction, Role, User, UserStatus } from '../api/types.ts';
 import { useAuth } from '../auth.tsx';
 import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
-import { t, useT, type MessageKey } from '../i18n/index.ts';
+import { t, tp, useT, type MessageKey } from '../i18n/index.ts';
 import { formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { Field, MIN_NEW_PASSWORD, NEW_USER_NAME_PATTERN, useSubmit } from './AuthForm.tsx';
@@ -90,7 +90,7 @@ export function UsersPage() {
         </label>
         {pendingCount > 0 && (
           <button type="button" className="btn" onClick={() => setStatus('pending')}>
-            {tr('users.waiting')} <span className="badge" aria-label={tr('users.waitingCount', { count: pendingCount })}>{pendingCount}</span>
+            {tr('users.waiting')} <span className="badge" aria-label={tp('users.waitingCount', pendingCount)}>{pendingCount}</span>
           </button>
         )}
       </div>

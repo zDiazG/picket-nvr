@@ -9,7 +9,7 @@ import { useMotion } from '../motion.tsx';
 import { Brand } from './Brand.tsx';
 import { Icon } from './Icon.tsx';
 import { NotifyMenu } from './NotifyMenu.tsx';
-import { useT } from '../i18n/index.ts';
+import { tp, useT } from '../i18n/index.ts';
 
 /**
  * One nav element, restyled by width: a bottom bar on phones, an icon rail from 768 px
@@ -102,9 +102,9 @@ export function Shell({ children }: { children: ReactNode }) {
                 <Icon name={n.id} />
                 <span className={mode === 'rail' ? 'md:sr-only' : 'md:sr-only lg:not-sr-only'}>{label}</span>
                 {n.id === 'users' && pending > 0 && (
-                  <span className={`badge ${mode === 'rail' ? '' : 'lg:ml-auto'}`} title={t('shell.pendingBadge', { count: pending })}>
+                  <span className={`badge ${mode === 'rail' ? '' : 'lg:ml-auto'}`} title={tp('shell.pendingBadge', pending)}>
                     <span aria-hidden="true">{pending}</span>
-                    <span className="sr-only">{t('shell.pendingSr', { count: pending })}</span>
+                    <span className="sr-only">{tp('shell.pendingSr', pending)}</span>
                   </span>
                 )}
               </Link>
