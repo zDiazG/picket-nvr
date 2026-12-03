@@ -103,6 +103,8 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState<{ id: string; value: Prefs } | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextToast = useRef(1);
+  // Outages whose notice was shown, so their recovery is shown too.
+  const shownDown = useRef(new Set<string>());
 
   const enabled = useSyncExternalStore(subscribe, () => enabledFor(userId), () => false);
   const permission = useSyncExternalStore(subscribe, readPermission, () => 'unsupported' as Permission);
@@ -142,7 +144,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const deliver = useCallback(
     (notices: Notice[]) => {
       const { categories: cats, doc: d, isAdmin: admin } = live.current;
-      const chosen = wanted(notices, { categories: cats, cameraIds: d?.camera_ids ?? [], quietHours: d?.quiet_hours ?? null, isAdmin: admin }, new Date());
+      const chosen = wanted(notices, { categories: cats, cameraIds: d?.camera_ids ?? [], quietHours: d?.quiet_hours ?? null, isAdmin: admin }, new Date(), shownDown.current);
       for (const n of chosen) {
         const title = t(n.titleKey, n.vars);
         const body = t(n.bodyKey, n.vars);
@@ -171,7 +173,11 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
     if (device !== 'on' || !userId) return;
     void registration();
     return startEngine({
-      watch: () => ({ captures: live.current.categories.capture_activity, admin: live.current.isAdmin }),
+      watch: () => {
+        const { categories: c, isAdmin: admin } = live.current;
+        // Admin routes are read only while an admin category is on.
+        return { captures: c.capture_activity, admin: admin && (c.node_health || c.account_pending) };
+      },
       deliver,
     });
     // watchCaptures restarts the engine so the new category starts from a fresh baseline.

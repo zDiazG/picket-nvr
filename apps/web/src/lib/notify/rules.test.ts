@@ -322,3 +322,32 @@ describe('inQuietHours', () => {
     expect(inQuietHours(sao, at('11:59'))).toBe(false);
   });
 });
+
+describe('wanted, recovery after a silenced outage', () => {
+  const all = { camera_offline: true, recording_stopped: true, capture_activity: false, node_health: true, account_pending: true };
+  const down: Notice = { category: 'camera_offline', tag: 'camera:cam01', titleKey: 'notify.cameraDown.title', bodyKey: 'notify.cameraDown.body', vars: { camera: 'Front' }, url: '/camera/cam01', cameraId: 'cam01', phase: 'down' };
+  const up: Notice = { ...down, titleKey: 'notify.cameraUp.title', bodyKey: 'notify.cameraUp.body', phase: 'up' };
+  const noon = new Date('2026-12-03T12:00:00Z');
+  const quiet = { enabled: true, start: '11:00', end: '13:00', timezone: 'UTC' };
+
+  it('shows the recovery of an outage that was shown, once', () => {
+    const shown = new Set<string>();
+    const f = { categories: all, cameraIds: [], quietHours: null, isAdmin: false };
+    expect(wanted([down], f, noon, shown)).toEqual([down]);
+    expect(wanted([up], f, noon, shown)).toEqual([up]);
+    expect(wanted([up], f, noon, shown)).toEqual([]);
+  });
+
+  it('drops the recovery when the outage fell in quiet hours', () => {
+    const shown = new Set<string>();
+    expect(wanted([down], { categories: all, cameraIds: [], quietHours: quiet, isAdmin: false }, noon, shown)).toEqual([]);
+    const later = new Date('2026-12-03T14:00:00Z');
+    expect(wanted([up], { categories: all, cameraIds: [], quietHours: quiet, isAdmin: false }, later, shown)).toEqual([]);
+  });
+
+  it('drops the recovery when the category was off during the outage', () => {
+    const shown = new Set<string>();
+    expect(wanted([down], { categories: { ...all, camera_offline: false }, cameraIds: [], quietHours: null, isAdmin: false }, noon, shown)).toEqual([]);
+    expect(wanted([up], { categories: all, cameraIds: [], quietHours: null, isAdmin: false }, noon, shown)).toEqual([]);
+  });
+});

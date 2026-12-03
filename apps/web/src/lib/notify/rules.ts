@@ -71,6 +71,8 @@ export interface Notice {
   /** Page to open on click. */
   url: string;
   cameraId?: string;
+  /** A condition going down or coming back; events have neither. */
+  phase?: 'down' | 'up';
 }
 
 /** A down state must hold for this many polls before it is reported. */
@@ -108,14 +110,14 @@ function track(
     mem.down[key] = baseline ? Math.max(count, CONFIRM_POLLS + 1) : count;
     if (!baseline && count === CONFIRM_POLLS) {
       mem.told[key] = true;
-      out.push(onDown());
+      out.push({ ...onDown(), phase: 'down' });
     }
     return;
   }
   delete mem.down[key];
   if (mem.told[key]) {
     delete mem.told[key];
-    out.push(onUp());
+    out.push({ ...onUp(), phase: 'up' });
   }
 }
 
@@ -242,13 +244,24 @@ export interface Filter {
   isAdmin: boolean;
 }
 
-/** The notices the user asked for, now. */
-export function wanted(notices: Notice[], f: Filter, at: Date): Notice[] {
-  if (f.quietHours && inQuietHours(f.quietHours, at)) return [];
-  return notices.filter((n) => {
+/**
+ * The notices the user asked for, now. `shown` holds the tags whose "down" notice was delivered:
+ * a recovery is shown only after its outage was, so a silenced outage (quiet hours, a category
+ * that was off) does not end with a lone "back" notice. The set is updated here.
+ */
+export function wanted(notices: Notice[], f: Filter, at: Date, shown: Set<string> = new Set()): Notice[] {
+  const quiet = f.quietHours !== null && inQuietHours(f.quietHours, at);
+  const out = quiet ? [] : notices.filter((n) => {
     if (!f.categories[n.category]) return false;
     if (CATEGORIES.find((c) => c.key === n.category)?.adminOnly && !f.isAdmin) return false;
     if (n.cameraId && f.cameraIds.length > 0 && !f.cameraIds.includes(n.cameraId)) return false;
-    return true;
+    return n.phase !== 'up' || shown.has(n.tag);
   });
+  for (const n of notices) {
+    if (n.phase === 'up') shown.delete(n.tag);
+  }
+  for (const n of out) {
+    if (n.phase === 'down') shown.add(n.tag);
+  }
+  return out;
 }

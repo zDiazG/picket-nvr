@@ -499,7 +499,8 @@ A notification arrives while Picket is open in a tab of that browser, also in a 
 which the browser checks about once a minute. A camera or node must stay down for two checks
 (30 seconds to about two minutes) before you hear about it, so a short drop does not notify.
 Nothing is sent about what was already down when you opened the page, and nothing about your own
-recordings. Selecting a notification opens the camera, the System page or the Users page.
+recordings. You hear that something is back only if you heard that it went down: an outage during
+quiet hours, or while its category was off, ends without a notification. Selecting a notification opens the camera, the System page or the Users page.
 
 On iPhone and iPad, web notifications need the site added to the Home Screen, which Picket does
 not support yet. Phone push through ntfy is **not available yet**.
