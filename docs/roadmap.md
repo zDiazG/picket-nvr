@@ -16,9 +16,13 @@ behavior; the guides describe only what is built.
 
 ## Before the first release
 
-- Security fixes from the [2026-11 review](reviews/security-review-2026-11.md) that are still open.
 - A 72-hour coverage run and a restore drill on real footage.
-- Install pages for the vision and hub roles, and a release bundle to install from.
+- A backup command for the vision and hub roles, so that their upgrade and rollback work on a
+  host that already has state.
+- A release bundle to install from, and a quick start that uses it.
+
+The findings of the [2026-11 security review](reviews/security-review-2026-11.md) are resolved;
+the review lists how each one was closed.
 
 ## Planned
 
