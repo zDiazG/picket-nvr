@@ -283,6 +283,17 @@ export function mockHub(): Plugin {
         });
         return send(res, 200, fx.appearance);
       }
+      if (path === '/me/notifications' && method === 'PUT') {
+        const b = (await readJson(req)) as { ntfy?: { enabled?: boolean }; browser?: object; categories?: object };
+        if (b.ntfy?.enabled) return err(res, 422, 'channel_unavailable', 'This hub has no ntfy server.');
+        Object.assign(fx.myNotifications, {
+          ...b,
+          categories: { ...fx.myNotifications.categories, ...(b.categories ?? {}) },
+          ntfy: { ...fx.myNotifications.ntfy, ...b.ntfy },
+          browser: { ...fx.myNotifications.browser, ...b.browser },
+        });
+        return send(res, 200, fx.myNotifications);
+      }
       if (path === '/me/settings') {
         const current = fx.mySettings.get(user.id) ?? fx.defaultSettings();
         if (method === 'PUT') {

@@ -9,6 +9,11 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub `UserNotifySettings.categories` (`NotifyCategories`: `camera_offline`, `recording_stopped`,
+  `capture_activity`, `node_health`, `account_pending`) says what the user wants to hear about.
+  In a write it is optional (`NotifyCategoriesWrite`); an omitted category keeps its stored value.
+  A write with `ntfy.enabled` true is refused with 422 `channel_unavailable` while the hub has no
+  ntfy server.
 - Hub `Motion.follow_system` (`brand`, `recording`, `interface`, all false by default) and
   `MotionOverride.follow_system` (boolean or null) decide whether the browser's
   `prefers-reduced-motion` request turns off the animation switches a user left unset.
@@ -106,6 +111,11 @@ whole; each schema also carries its major version in its `$id`.
 - Vision OpenAPI `PtzCommand` requires `lease_id` and `sequence`, so a command without
   them no longer validates. The vision document stays at version 0.3.0 in this
   unreleased set.
+
+### Removed
+
+- Hub `UserNotifySettings.browser.system_notification`. Whether a browser shows notifications is
+  chosen on each device, because the permission belongs to the browser.
 
 ## [0.8.0] - 2026-11-15
 

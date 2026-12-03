@@ -110,7 +110,8 @@ describe('role gating of direct links', () => {
     mount('#/settings');
     const sub = await screen.findByRole('navigation', { name: 'Settings' });
     expect(within(sub).getAllByRole('link').map((a) => a.textContent)).toEqual(['Notifications', 'Appearance', 'Account']);
-    expect(await screen.findByText('Not available yet')).toBeInTheDocument();
+    // An older hub answers 501: the controls stay, the choices cannot be stored.
+    expect(await screen.findByText(/cannot store notification choices/)).toBeInTheDocument();
   });
 
   it('gives an admin every settings section', async () => {

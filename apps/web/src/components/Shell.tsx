@@ -8,6 +8,7 @@ import { currentTheme, setTheme, type Theme } from '../lib/theme.ts';
 import { useMotion } from '../motion.tsx';
 import { Brand } from './Brand.tsx';
 import { Icon } from './Icon.tsx';
+import { NotifyMenu } from './NotifyMenu.tsx';
 import { useT } from '../i18n/index.ts';
 
 /**
@@ -53,6 +54,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Brand />
         </Link>
         <div className="ml-auto flex items-center gap-2">
+          <NotifyMenu />
           <button type="button" className="btn" onClick={toggle} aria-label={t('shell.switchTheme')} title={t('shell.switchTheme')}>
             {theme === 'dark' ? t('shell.themeLight') : t('shell.themeDark')}
           </button>

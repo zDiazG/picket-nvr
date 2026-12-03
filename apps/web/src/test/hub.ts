@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import type { UserNotifySettings, UserNotifySettingsWrite } from '../api/types.ts';
 
 export type Handler = (req: { url: URL; method: string; headers: Headers; body: unknown }) => Response | Promise<Response>;
 
@@ -124,5 +125,46 @@ export function exportJob(id: string, over: Record<string, unknown> = {}) {
     created_by_user_id: ME.id,
     failure_code: null,
     ...over,
+  };
+}
+
+const CHANNEL = { last_delivery_utc: null, last_failure_utc: null, last_failure_code: null };
+
+/** What the hub stores for a user who has not changed notification settings. */
+export function notifySettings(over: Partial<UserNotifySettings> = {}): UserNotifySettings {
+  return {
+    ntfy: { enabled: false, thumbnails: false, server: null, topic_set: false, status: CHANNEL },
+    browser: { toast: true, thumbnails: false, status: CHANNEL },
+    categories: { camera_offline: true, recording_stopped: true, capture_activity: false, node_health: true, account_pending: true },
+    camera_ids: [],
+    labels: [],
+    zones: [],
+    quiet_hours: { enabled: false, start: '22:00', end: '07:00', timezone: 'UTC' },
+    ...over,
+  };
+}
+
+/**
+ * GET and PUT /me/notifications over one stored copy, as the hub keeps it: a PUT replaces the
+ * fields it sends and changes only the categories it names.
+ */
+export function notifyRoutes(initial: UserNotifySettings = notifySettings()): Record<string, Handler> {
+  let doc = initial;
+  return {
+    'GET /me/notifications': () => json(200, doc),
+    'PUT /me/notifications': ({ body }) => {
+      const w = body as UserNotifySettingsWrite;
+      doc = {
+        ...doc,
+        ntfy: { ...doc.ntfy, enabled: w.ntfy.enabled, thumbnails: w.ntfy.thumbnails },
+        browser: { ...doc.browser, toast: w.browser.toast, thumbnails: w.browser.thumbnails },
+        categories: { ...doc.categories, ...w.categories },
+        camera_ids: w.camera_ids,
+        labels: w.labels,
+        zones: w.zones,
+        quiet_hours: w.quiet_hours,
+      };
+      return json(200, doc);
+    },
   };
 }

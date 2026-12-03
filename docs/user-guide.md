@@ -215,7 +215,7 @@ The **Events** page lists events for the cameras you may see. Use the filters to
 camera and severity. The severities are **alert**, **detection** and **motion**. An event may say
 **Footage expired** when the recording is gone.
 
-Motion and object detection are not built yet. Notifications about events are not available yet.
+Motion and object detection are not built yet, so there are no motion or detection notifications.
 
 ## PTZ controls and presets
 
@@ -476,8 +476,34 @@ sees times in that zone. The default is UTC. The same card sets the default reco
 
 ### Notifications
 
-The page shows your notification settings. It is read-only. Sending notifications to users is
-**not available yet**.
+Notifications are off until you turn them on, separately in each browser. Use the bell at the top
+of every page, or this page.
+
+- **Show notifications in this browser**: the first time, the browser asks for permission. If you
+  refuse, the bell shows a crossed-out bell and the switch stays off; allow notifications for this
+  site in the browser's site settings, then turn the switch on again. Later changes do not ask
+  again unless you reset the permission in the browser.
+- **Notify me about**: **Camera offline** (and back), **24/7 recording stopped** (and resumed) and
+  **Manual recordings** started or ended by someone else or from another browser. Admins also see
+  **Storage node health** (unreachable, a new alert, free space below the reserve) and **Accounts
+  waiting for approval**. All are on except manual recordings. These choices belong to your
+  account, so every browser where you turned notifications on uses them.
+- **Cameras**: every camera you may see, or only the ones you tick.
+- **Quiet hours**: no notifications between two times, in the time zone of the browser where you
+  set them.
+- **Show a message in the page while it is in front**: while you look at Picket, a message appears
+  in the corner of the page instead of a system notification.
+- **Send a test notification** shows one system notification at once.
+
+A notification arrives while Picket is open in a tab of that browser, also in a background tab,
+which the browser checks about once a minute. A camera or node must stay down for two checks
+(30 seconds to about two minutes) before you hear about it, so a short drop does not notify.
+Nothing is sent about what was already down when you opened the page, and nothing about your own
+recordings. You hear that something is back only if you heard that it went down: an outage during
+quiet hours, or while its category was off, ends without a notification. Selecting a notification opens the camera, the System page or the Users page.
+
+On iPhone and iPad, web notifications need the site added to the Home Screen, which Picket does
+not support yet. Phone push through ntfy is **not available yet**.
 
 ### General (admin and operator)
 

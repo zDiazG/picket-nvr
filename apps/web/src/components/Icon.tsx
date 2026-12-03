@@ -9,6 +9,8 @@ const PATHS: Record<string, string> = {
   settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.600 5.600l2.100 2.100 M16.300 16.300l2.100 2.100 M5.600 18.400l2.100-2.100 M16.300 7.700l2.100-2.100',
   menu: 'M3 5h18v14H3z M9 5v14',
   system: 'M3 12h4l3-8 4 16 3-8h4',
+  bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z M10 20.500a2 2 0 0 0 4 0',
+  'bell-off': 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z M10 20.500a2 2 0 0 0 4 0 M4 4l16 16',
 };
 
 export function Icon({ name }: { name: string }) {

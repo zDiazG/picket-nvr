@@ -1777,17 +1777,41 @@ export interface components {
             /** @description IANA time zone name. */
             timezone: string;
         };
+        /** @description What the user wants to hear about. Admin categories are stored for any user and apply only while the user is an admin. */
+        NotifyCategories: {
+            /** @description A camera stops delivering video, and when it is back. Default true. */
+            camera_offline: boolean;
+            /** @description 24/7 recording of a camera stops, and when it resumes. Default true. */
+            recording_stopped: boolean;
+            /** @description Another user starts or ends a manual recording. Default false. */
+            capture_activity: boolean;
+            /** @description Admin. A storage node is unreachable, raises an alert, or runs below its free-space reserve. Default true. */
+            node_health: boolean;
+            /** @description Admin. A new account waits for approval. Default true. */
+            account_pending: boolean;
+        };
+        /** @description Any category left out keeps its stored value. */
+        NotifyCategoriesWrite: {
+            camera_offline?: boolean;
+            recording_stopped?: boolean;
+            capture_activity?: boolean;
+            node_health?: boolean;
+            account_pending?: boolean;
+        };
+        /** @description A write without `categories` keeps the stored ones. `ntfy.enabled` true is refused with 422 `channel_unavailable` while the hub has no ntfy server. */
         UserNotifySettingsWrite: {
             ntfy: {
                 enabled: boolean;
                 /** @description Attach a thumbnail. Off by default; a notification never carries a stream URL. */
                 thumbnails: boolean;
             };
+            /** @description Whether a browser shows notifications at all is chosen on each device, because the permission belongs to the browser. */
             browser: {
+                /** @description Show an in-page message instead of a system notification while the page is in front. */
                 toast: boolean;
-                system_notification: boolean;
                 thumbnails: boolean;
             };
+            categories?: components["schemas"]["NotifyCategoriesWrite"];
             /** @description Cameras to hear about. Empty means every camera the user holds a grant for. */
             camera_ids: components["schemas"]["Identifier"][];
             /** @description Empty means every label. */
@@ -1806,10 +1830,10 @@ export interface components {
             };
             browser: {
                 toast: boolean;
-                system_notification: boolean;
                 thumbnails: boolean;
                 status: components["schemas"]["ChannelStatus"];
             };
+            categories: components["schemas"]["NotifyCategories"];
             camera_ids: components["schemas"]["Identifier"][];
             labels: components["schemas"]["Label"][];
             zones: components["schemas"]["Identifier"][];
