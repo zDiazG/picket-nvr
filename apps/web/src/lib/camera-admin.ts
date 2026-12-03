@@ -10,10 +10,6 @@ export const IDENTIFIER = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** The two 24/7 profiles. The hub also accepts primary and secondary as aliases. */
 export type Profile = 'main' | 'sub';
 
-export const PROFILE_LABEL: Record<Profile, string> = {
-  sub: 'Sub, the low profile (about 360p)',
-  main: 'Main, the full profile (about 1080p)',
-};
 
 export function canonicalProfile(p: StorageProfile | undefined): Profile | null {
   if (p === 'main' || p === 'primary') return 'main';

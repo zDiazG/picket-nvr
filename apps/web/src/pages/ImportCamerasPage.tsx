@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { listCameras, listNodes } from '../api/client.ts';
 import { ApplyResult } from '../components/ApplyResult.tsx';
 import { Card, PageTitle } from '../components/ResourceView.tsx';
+import { tp, useT, type MessageKey } from '../i18n/index.ts';
 import { canonicalProfile } from '../lib/camera-admin.ts';
 import {
   MAX_TEXT_BYTES,
@@ -35,19 +36,19 @@ onvif = "192.0.2.11:5000"
 use_login_of = "front-door"
 `;
 
-const ACTION_TEXT: Record<PlanAction, string> = {
-  create: 'Add',
-  update: 'Update',
-  unchanged: 'No change',
-  remove: 'Remove',
-  invalid: 'Not applied',
+const ACTION_TEXT: Record<PlanAction, MessageKey> = {
+  create: 'import.action.create',
+  update: 'import.action.update',
+  unchanged: 'import.action.unchanged',
+  remove: 'import.action.remove',
+  invalid: 'import.action.invalid',
 };
 
-const STATUS_TEXT: Record<ImportOutcome['status'], string> = {
-  done: 'Done',
-  partial: 'Partly done',
-  failed: 'Failed',
-  'not-attempted': 'Not attempted',
+const STATUS_TEXT: Record<ImportOutcome['status'], MessageKey> = {
+  done: 'import.status.done',
+  partial: 'import.status.partial',
+  failed: 'import.status.failed',
+  'not-attempted': 'import.status.notAttempted',
 };
 
 type SharedMode = 'none' | 'enter' | 'reuse';
@@ -58,6 +59,7 @@ type SharedMode = 'none' | 'enter' | 'reuse';
  * time. Passwords from the text or the form are sent once and then dropped.
  */
 export function ImportCamerasPage() {
+  const t = useT();
   const [text, setText] = useState('');
   const [fileNote, setFileNote] = useState<string | null>(null);
   const [mode, setMode] = useState<ImportMode>('merge');
@@ -107,10 +109,10 @@ export function ImportCamerasPage() {
     e.target.value = '';
     if (!file) return;
     if (file.size > MAX_TEXT_BYTES) {
-      setFileNote(`${file.name} is larger than ${MAX_TEXT_BYTES / 1024} KiB. Pick a smaller file.`);
+      setFileNote(t('import.tooLarge', { name: file.name, size: MAX_TEXT_BYTES / 1024 }));
       return;
     }
-    setFileNote(`Loaded ${file.name}.`);
+    setFileNote(t('import.loaded', { name: file.name }));
     setText(await file.text());
     setOutcomes(null);
     setCleared(false);
@@ -137,13 +139,13 @@ export function ImportCamerasPage() {
 
   return (
     <>
-      <PageTitle actions={<Link to="/cameras" className="btn">{outcomes ? 'Back to cameras' : 'Cancel'}</Link>}>Import configuration</PageTitle>
+      <PageTitle actions={<Link to="/cameras" className="btn">{outcomes ? t('import.backToCameras') : t('common.cancel')}</Link>}>{t('cameras.import')}</PageTitle>
 
       <div className="max-w-4xl space-y-3">
-        <Card title="1. The text">
+        <Card title={t('import.step1')}>
           <div className="space-y-2">
             <label className="block space-y-1">
-              <span className="text-muted">Paste a whole configuration or only [[camera]] tables (TOML)</span>
+              <span className="text-muted">{t('import.paste')}</span>
               <textarea
                 className="field !h-auto font-mono text-xs"
                 rows={12}
@@ -160,32 +162,31 @@ export function ImportCamerasPage() {
             </label>
             <div className="flex flex-wrap items-center gap-3">
               <label className="btn cursor-pointer">
-                Choose a .toml file
+                {t('import.chooseFile')}
                 <input type="file" accept=".toml,text/plain,application/toml" className="sr-only" onChange={(e) => void loadFile(e)} />
               </label>
               {fileNote && <span role="status" className="text-muted">{fileNote}</span>}
               {text !== '' && (
-                <button type="button" className="btn" onClick={() => { setText(''); setFileNote(null); setOutcomes(null); }}>Clear text</button>
+                <button type="button" className="btn" onClick={() => { setText(''); setFileNote(null); setOutcomes(null); }}>{t('import.clearText')}</button>
               )}
             </div>
             <details>
-              <summary className="cursor-pointer text-accent">Example</summary>
+              <summary className="cursor-pointer text-accent">{t('import.example')}</summary>
               <pre className="mt-1 overflow-x-auto rounded border border-line bg-panel2 p-2 text-xs">{EXAMPLE}</pre>
             </details>
             <p className="text-xs text-muted">
-              A password in the text is sent once to the hub and the text is cleared afterwards. Prefer the login fields below
-              for several cameras that share one.
+              {t('import.passwordNote')}
             </p>
           </div>
         </Card>
 
         {cleared && (
-          <p role="status" className="text-muted">The passwords were sent and dropped. If something failed, paste the text again to retry.</p>
+          <p role="status" className="text-muted">{t('import.sentDropped')}</p>
         )}
 
         {parsed.syntax && (
           <p role="alert" className="text-danger">
-            Not valid TOML at line {parsed.syntax.line}, column {parsed.syntax.column}: {parsed.syntax.message}
+            {t('import.syntax', { line: parsed.syntax.line, column: parsed.syntax.column, message: parsed.syntax.message })}
           </p>
         )}
         {parsed.fileErrors.map((m) => (
@@ -193,45 +194,45 @@ export function ImportCamerasPage() {
         ))}
         {parsed.ignoredSections.length > 0 && parsed.cameras.length > 0 && (
           <p className="text-muted" role="status">
-            Only the [[camera]] tables are read. Not read: {parsed.ignoredSections.join(', ')}.
+            {t('import.ignored', { sections: parsed.ignoredSections.join(', ') })}
           </p>
         )}
 
         {parsed.cameras.length > 0 && (
           <>
-            <Card title="2. Options">
+            <Card title={t('import.step2')}>
               <div className="space-y-3">
-                {cameras.status === 'loading' && <p className="text-muted">Loading the cameras the hub has</p>}
+                {cameras.status === 'loading' && <p className="text-muted">{t('import.loadingCameras')}</p>}
                 {cameras.status !== 'ready' && cameras.status !== 'loading' && (
-                  <p role="alert" className="text-danger">The cameras on the hub could not be read, so nothing can be applied safely.</p>
+                  <p role="alert" className="text-danger">{t('import.cameraReadFail')}</p>
                 )}
                 {hasExisting && (
                   <fieldset className="space-y-2">
-                    <legend className="mb-1 text-muted">The hub already has {existing.length} camera{existing.length === 1 ? '' : 's'}</legend>
+                    <legend className="mb-1 text-muted">{tp('import.hubHas', existing.length)}</legend>
                     <label className="flex items-start gap-2">
                       <input type="radio" name="import-mode" checked={mode === 'merge'} onChange={() => setMode('merge')} />
                       <span>
-                        Merge with the existing cameras <span className="rounded bg-panel2 px-1.5 py-0.5 text-xs">Recommended</span>
-                        <span className="block text-xs text-muted">Adds cameras that are new and updates the ones with the same ID. Cameras that are not in the text stay as they are.</span>
+                        {t('import.merge')} <span className="rounded bg-panel2 px-1.5 py-0.5 text-xs">{t('import.recommended')}</span>
+                        <span className="block text-xs text-muted">{t('import.mergeHint')}</span>
                       </span>
                     </label>
                     <label className="flex items-start gap-2">
                       <input type="radio" name="import-mode" checked={mode === 'replace'} onChange={() => setMode('replace')} />
                       <span>
-                        Replace the existing cameras
-                        <span className="block text-xs text-muted">Cameras that are not in the text are removed from the hub and the storage node.</span>
+                        {t('import.replace')}
+                        <span className="block text-xs text-muted">{t('import.replaceHint')}</span>
                       </span>
                     </label>
                     {mode === 'replace' && (
                       <div role="alert" className="space-y-2 rounded border border-danger p-2">
-                        <p className="font-semibold text-danger">This removes {removals.length === 0 ? 'no camera' : `${removals.length} camera${removals.length === 1 ? '' : 's'}`}.</p>
+                        <p className="font-semibold text-danger">{t('import.removes', { what: removals.length === 0 ? t('import.noCamera') : tp('import.removeCount', removals.length) })}</p>
                         {removals.length > 0 && (
                           <>
                             <p>{removals.map((r) => `${r.name} (${r.id})`).join(', ')}</p>
-                            <p className="text-muted">Their live view, grants and settings go. Footage already recorded stays under retention.</p>
+                            <p className="text-muted">{t('import.removeNote')}</p>
                             <label className="flex items-center gap-2">
                               <input type="checkbox" checked={confirmReplace} onChange={(e) => setConfirmReplace(e.target.checked)} />
-                              I understand these cameras will be removed
+                              {t('import.confirmRemove')}
                             </label>
                           </>
                         )}
@@ -242,9 +243,9 @@ export function ImportCamerasPage() {
 
                 {needsNode && (
                   <label className="block space-y-1">
-                    <span className="text-muted">Storage node for cameras that name none</span>
+                    <span className="text-muted">{t('import.storageNode')}</span>
                     <select className="field" value={defaultNode} onChange={(e) => setNodeChoice(e.target.value)}>
-                      {storageNodes.length === 0 && <option value="">No storage node</option>}
+                      {storageNodes.length === 0 && <option value="">{t('import.noStorageNode')}</option>}
                       {storageNodes.map((n) => <option key={n.node_id} value={n.node_id}>{n.node_id}</option>)}
                     </select>
                   </label>
@@ -252,21 +253,21 @@ export function ImportCamerasPage() {
 
                 {needsLogin && (
                   <fieldset className="space-y-2">
-                    <legend className="mb-1 text-muted">Login for new cameras whose text has none</legend>
-                    <label className="flex items-center gap-2"><input type="radio" name="shared" checked={sharedMode === 'none'} onChange={() => setSharedMode('none')} />None</label>
-                    <label className="flex items-center gap-2"><input type="radio" name="shared" checked={sharedMode === 'enter'} onChange={() => setSharedMode('enter')} />Enter one login</label>
-                    <label className="flex items-center gap-2"><input type="radio" name="shared" checked={sharedMode === 'reuse'} onChange={() => setSharedMode('reuse')} />Use the login of a camera that exists</label>
+                    <legend className="mb-1 text-muted">{t('import.loginNew')}</legend>
+                    <label className="flex items-center gap-2"><input type="radio" name="shared" checked={sharedMode === 'none'} onChange={() => setSharedMode('none')} />{t('import.loginNone')}</label>
+                    <label className="flex items-center gap-2"><input type="radio" name="shared" checked={sharedMode === 'enter'} onChange={() => setSharedMode('enter')} />{t('import.loginEnter')}</label>
+                    <label className="flex items-center gap-2"><input type="radio" name="shared" checked={sharedMode === 'reuse'} onChange={() => setSharedMode('reuse')} />{t('import.loginReuse')}</label>
                     {sharedMode === 'enter' && (
                       <div className="grid gap-2 sm:grid-cols-2">
-                        <label className="block space-y-1"><span className="text-muted">User name</span>
+                        <label className="block space-y-1"><span className="text-muted">{t('field.userName')}</span>
                           <input className="field" value={sharedUser} onChange={(e) => setSharedUser(e.target.value)} autoComplete="off" /></label>
-                        <label className="block space-y-1"><span className="text-muted">Password</span>
+                        <label className="block space-y-1"><span className="text-muted">{t('field.password')}</span>
                           <input className="field" type="password" value={sharedPass} onChange={(e) => setSharedPass(e.target.value)} autoComplete="new-password" /></label>
                       </div>
                     )}
                     {sharedMode === 'reuse' && (
-                      <select className="field" aria-label="Camera whose login to use" value={sharedReuse} onChange={(e) => setSharedReuse(e.target.value)}>
-                        <option value="">Choose a camera</option>
+                      <select className="field" aria-label={t('import.reuseAria')} value={sharedReuse} onChange={(e) => setSharedReuse(e.target.value)}>
+                        <option value="">{t('camera.login.choose')}</option>
                         {existing.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                       </select>
                     )}
@@ -277,26 +278,25 @@ export function ImportCamerasPage() {
                   <label className="flex items-start gap-2">
                     <input type="checkbox" checked={updateAddresses} onChange={(e) => setUpdateAddresses(e.target.checked)} />
                     <span>
-                      Also update the address of cameras that already exist
-                      <span className="block text-xs text-muted">The hub does not show addresses, so a difference cannot be seen. A changed address restarts the storage node's stream relay for a few seconds.</span>
+                      {t('import.updateAddress')}
+                      <span className="block text-xs text-muted">{t('import.updateAddressHint')}</span>
                     </span>
                   </label>
                 )}
               </div>
             </Card>
 
-            <Card title="3. Preview">
+            <Card title={t('import.step3')}>
               <p className="mb-2 text-xs text-muted">
-                A parsed view of the text, not the file a node will hold. The hub sends the node what it needs and the node
-                writes its own managed file.
+                {t('import.previewNote')}
               </p>
               <div className="overflow-x-auto rounded-lg border border-line">
                 <table className="w-full text-left">
-                  <caption className="sr-only">Cameras in the text and what applying it would do</caption>
+                  <caption className="sr-only">{t('import.previewCaption')}</caption>
                   <thead className="text-xs uppercase text-muted">
                     <tr>
-                      <th className="p-2">Camera</th><th className="p-2">Address</th><th className="p-2">24/7 profile</th>
-                      <th className="p-2">Login</th><th className="p-2">Action</th><th className="p-2">Notes</th>
+                      <th className="p-2">{t('camera.login.camera')}</th><th className="p-2">{t('import.address')}</th><th className="p-2">{t('import.profile247')}</th>
+                      <th className="p-2">{t('import.login')}</th><th className="p-2">{t('import.action')}</th><th className="p-2">{t('import.notes')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -305,39 +305,38 @@ export function ImportCamerasPage() {
                 </table>
               </div>
               <p className="mt-2" role="status">
-                {countOf('create')} to add, {countOf('update')} to update, {countOf('unchanged')} unchanged, {countOf('remove')} to remove
-                {countOf('invalid') > 0 && `, ${countOf('invalid')} with errors`}.
+                {t('import.summary', { add: countOf('create'), update: countOf('update'), same: countOf('unchanged'), remove: countOf('remove'), errors: countOf('invalid') > 0 ? t('import.summaryErrors', { count: countOf('invalid') }) : '' })}
               </p>
-              {blocked && <p className="text-danger">Fix the errors above to apply. Nothing is sent while any camera has an error.</p>}
+              {blocked && <p className="text-danger">{t('import.blocked')}</p>}
             </Card>
 
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="btn btn-primary" disabled={!readyToApply} onClick={() => void apply()}>
-                {busy ? 'Applying' : `Apply ${todo.length} change${todo.length === 1 ? '' : 's'}`}
+                {busy ? t('import.applying') : tp('import.apply', todo.length)}
               </button>
-              {effectiveMode === 'replace' && removals.length > 0 && !confirmReplace && <span className="text-muted">Tick the box to confirm the removals.</span>}
-              {todo.length === 0 && !blocked && <span className="text-muted">Nothing to change.</span>}
+              {effectiveMode === 'replace' && removals.length > 0 && !confirmReplace && <span className="text-muted">{t('import.tickRemovals')}</span>}
+              {todo.length === 0 && !blocked && <span className="text-muted">{t('import.nothing')}</span>}
             </div>
           </>
         )}
 
         {outcomes && outcomes.length > 0 && (
-          <Card title="Result">
-            <ul aria-label="Results" className="space-y-2">
+          <Card title={t('import.result')}>
+            <ul aria-label={t('import.resultsAria')} className="space-y-2">
               {outcomes.map((r) => (
                 <li key={`${r.action}-${r.id}`} className="rounded border border-line p-2">
                   <p>
-                    <span className="font-medium">{r.name || r.id}</span> <span className="text-muted">({ACTION_TEXT[r.action]})</span>:{' '}
-                    <span className={r.status === 'done' ? 'text-ok' : 'text-danger'}>{STATUS_TEXT[r.status]}</span>
+                    <span className="font-medium">{r.name || r.id}</span> <span className="text-muted">({t(ACTION_TEXT[r.action])})</span>:{' '}
+                    <span className={r.status === 'done' ? 'text-ok' : 'text-danger'}>{t(STATUS_TEXT[r.status])}</span>
                     {r.message && <span className="text-muted"> {r.message}</span>}
                   </p>
-                  {r.result && r.status !== 'done' && <ApplyResult result={r.result} doing={`${ACTION_TEXT[r.action]} ${r.name || r.id}`} />}
+                  {r.result && r.status !== 'done' && <ApplyResult result={r.result} doing={`${t(ACTION_TEXT[r.action])} ${r.name || r.id}`} />}
                 </li>
               ))}
             </ul>
             {!busy && (
               <p className="mt-2" role="status">
-                {outcomes.filter((r) => r.status === 'done').length} of {outcomes.length} applied.
+                {t('import.applied', { done: outcomes.filter((r) => r.status === 'done').length, total: outcomes.length })}
               </p>
             )}
           </Card>
@@ -348,27 +347,28 @@ export function ImportCamerasPage() {
 }
 
 function PreviewRow({ item, sharedLogin }: { item: PlanItem; sharedLogin: boolean }) {
+  const t = useT();
   const c = item.camera;
   const login = !c
     ? '-'
     : c.login.kind === 'own'
-      ? 'Username and password in the text'
+      ? t('import.loginOwn')
       : c.login.kind === 'reuse'
-        ? `Login of ${c.login.from}`
+        ? t('import.loginFrom', { name: c.login.from })
         : sharedLogin
-          ? 'The login entered above'
-          : 'None';
+          ? t('import.loginAbove')
+          : t('import.loginNone');
   return (
     <tr className="border-t border-line align-top">
       <td className="p-2">
-        <span className="font-medium">{item.name || '(no name)'}</span>
+        <span className="font-medium">{item.name || t('import.noName')}</span>
         <span className="block font-mono text-xs text-muted">{item.id}</span>
       </td>
       <td className="p-2 font-mono text-xs">{c?.address || '-'}</td>
-      <td className="p-2">{c ? (c.profile ?? 'sub (default)') : '-'}</td>
+      <td className="p-2">{c ? (c.profile ?? t('import.profileDefault')) : '-'}</td>
       <td className="p-2">{login}</td>
       <td className="p-2">
-        <span className={item.action === 'invalid' ? 'text-danger' : item.action === 'remove' ? 'text-danger' : ''}>{ACTION_TEXT[item.action]}</span>
+        <span className={item.action === 'invalid' ? 'text-danger' : item.action === 'remove' ? 'text-danger' : ''}>{t(ACTION_TEXT[item.action])}</span>
         {item.changes.length > 0 && <span className="block text-xs text-muted">{item.changes.join(', ')}</span>}
       </td>
       <td className="p-2">
@@ -376,8 +376,8 @@ function PreviewRow({ item, sharedLogin }: { item: PlanItem; sharedLogin: boolea
           <span className="text-muted">-</span>
         ) : (
           <ul className="space-y-1 text-xs">
-            {item.errors.map((m) => <li key={m} className="text-danger"><strong>Error:</strong> {m}</li>)}
-            {item.warnings.map((m) => <li key={m} className="text-muted"><strong>Warning:</strong> {m}</li>)}
+            {item.errors.map((m) => <li key={m} className="text-danger"><strong>{t('import.error')}</strong> {m}</li>)}
+            {item.warnings.map((m) => <li key={m} className="text-muted"><strong>{t('import.warning')}</strong> {m}</li>)}
           </ul>
         )}
       </td>

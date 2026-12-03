@@ -5,10 +5,18 @@ import type { Severity } from '../api/types.ts';
 import { formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { PageTitle, ResourceView } from '../components/ResourceView.tsx';
+import { useT, type MessageKey } from '../i18n/index.ts';
 
 const SEVERITIES: Severity[] = ['alert', 'detection', 'motion'];
 
+const SEVERITY_LABEL: Record<Severity, MessageKey> = {
+  alert: 'severity.alert',
+  detection: 'severity.detection',
+  motion: 'severity.motion',
+};
+
 export function EventsPage() {
+  const t = useT();
   const [cameraId, setCameraId] = useState('');
   const [severity, setSeverity] = useState<'' | Severity>('');
   const load = useCallback(
@@ -22,34 +30,34 @@ export function EventsPage() {
 
   return (
     <>
-      <PageTitle>Events</PageTitle>
+      <PageTitle>{t('nav.events')}</PageTitle>
       <div className="mb-3 flex flex-wrap gap-2">
         <label className="flex items-center gap-2 text-muted">
-          Camera
+          {t('camera.login.camera')}
           <select className="field !w-auto" value={cameraId} onChange={(e) => setCameraId(e.target.value)}>
-            <option value="">All cameras</option>
+            <option value="">{t('events.allCameras')}</option>
             {[...names].map(([id, name]) => (
               <option key={id} value={id}>{name}</option>
             ))}
           </select>
         </label>
         <label className="flex items-center gap-2 text-muted">
-          Severity
+          {t('events.severity')}
           <select className="field !w-auto" value={severity} onChange={(e) => setSeverity(e.target.value as '' | Severity)}>
-            <option value="">All</option>
+            <option value="">{t('recentClips.kind.all')}</option>
             {SEVERITIES.map((s) => (
-              <option key={s} value={s}>{s}</option>
+              <option key={s} value={s}>{t(SEVERITY_LABEL[s])}</option>
             ))}
           </select>
         </label>
       </div>
-      <ResourceView resource={events} title="events" what="list detections and alerts for the cameras you may review, newest first.">
+      <ResourceView resource={events} title={t('events.resourceTitle')} what={t('events.what')}>
         {(page) =>
           page.events.length === 0 ? (
-            <p className="text-muted">No events match.</p>
+            <p className="text-muted">{t('events.none')}</p>
           ) : (
             <>
-              <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]" aria-label="Events">
+              <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]" aria-label={t('nav.events')}>
                 {page.events.map((e) => (
                   <li key={e.id} className={`overflow-hidden rounded-lg border border-line bg-panel ${e.reviewed ? 'opacity-60' : ''}`}>
                     {e.has_thumbnail ? (
@@ -59,22 +67,22 @@ export function EventsPage() {
                     )}
                     <div className="space-y-0.5 px-3 py-2">
                       <p className="font-medium">
-                        <span className={e.severity === 'alert' ? 'text-unc' : 'text-muted'}>{e.severity}</span> · {e.label}
+                        <span className={e.severity === 'alert' ? 'text-unc' : 'text-muted'}>{t(SEVERITY_LABEL[e.severity])}</span> · {e.label}
                       </p>
                       <p className="text-muted">
                         {names.get(e.camera_id) ?? e.camera_id} · {formatDateTime(e.start_utc)}
                       </p>
-                      {e.footage.state === 'expired' && <p className="text-xs text-muted">Footage expired</p>}
+                      {e.footage.state === 'expired' && <p className="text-xs text-muted">{t('events.footageExpired')}</p>}
                       {e.footage.state === 'available' && (
                         <Link to={`/camera/${encodeURIComponent(e.camera_id)}`} className="text-xs text-accent hover:underline">
-                          Open recordings
+                          {t('events.openRecordings')}
                         </Link>
                       )}
                     </div>
                   </li>
                 ))}
               </ul>
-              {page.next_cursor && <p className="mt-3 text-muted">Showing the newest {page.events.length}. Narrow the filters to see older ones.</p>}
+              {page.next_cursor && <p className="mt-3 text-muted">{t('events.showingNewest', { count: page.events.length })}</p>}
             </>
           )
         }

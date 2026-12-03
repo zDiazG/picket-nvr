@@ -7,21 +7,21 @@ import { MiniSelect } from '../components/MiniSelect.tsx';
 import { PageTitle, ResourceView } from '../components/ResourceView.tsx';
 import { loadNodeClips, type ClipItem, type ClipKind } from '../lib/clips.ts';
 import { loadContinuousHours } from '../lib/continuous.ts';
-import { useT } from '../i18n/index.ts';
+import { tp, useT, type MessageKey } from '../i18n/index.ts';
 import { useResource } from '../lib/resource.ts';
 import { addDays, nowMs, useTimeZone, ymdOf } from '../lib/time.ts';
 
 const PERIODS = [
-  { id: '24h', label: 'Last 24 hours', days: 1 },
-  { id: '7d', label: 'Last 7 days', days: 7 },
-  { id: '30d', label: 'Last 30 days', days: 30 },
+  { id: '24h', labelKey: 'media.period.24h', days: 1 },
+  { id: '7d', labelKey: 'media.period.7d', days: 7 },
+  { id: '30d', labelKey: 'media.period.30d', days: 30 },
 ] as const;
 type PeriodId = (typeof PERIODS)[number]['id'];
-const KINDS: ReadonlyArray<{ id: 'all' | ClipKind; label: string }> = [
-  { id: 'all', label: 'All types' },
-  { id: 'manual', label: 'Manual' },
-  { id: 'motion', label: 'Motion' },
-  { id: 'continuous', label: '24/7 recording' },
+const KINDS: ReadonlyArray<{ id: 'all' | ClipKind; labelKey: MessageKey }> = [
+  { id: 'all', labelKey: 'media.kind.all' },
+  { id: 'manual', labelKey: 'recentClips.kind.manual' },
+  { id: 'motion', labelKey: 'recentClips.kind.motion' },
+  { id: 'continuous', labelKey: 'clip.kind.continuous' },
 ];
 
 /**
@@ -69,11 +69,12 @@ const fullAccess = (c: Camera) => c.actions.includes('view_archive');
  * clips and the live grant only the last 24 hours; the hub enforces both, the page just says so.
  */
 export function MediaPage() {
+  const t = useT();
   const cameras = useResource(listCameras);
   return (
     <>
-      <PageTitle>Media</PageTitle>
-      <ResourceView resource={cameras} title="media" what="list the clips of your cameras.">
+      <PageTitle>{t('nav.media')}</PageTitle>
+      <ResourceView resource={cameras} title={t('media.resourceTitle')} what={t('media.what')}>
         {(list) => <Browser cameras={mediaCameras(list)} />}
       </ResourceView>
     </>
@@ -125,7 +126,7 @@ function Browser({ cameras }: { cameras: Camera[] }) {
   const found = useResource(load);
   const names = useMemo(() => new Map(cameras.map((c) => [c.id, c.name])), [cameras]);
 
-  if (cameras.length === 0) return <p className="text-muted">No camera has media shared with you yet.</p>;
+  if (cameras.length === 0) return <p className="text-muted">{t('media.noCameras')}</p>;
 
   const limited = selected.filter((c) => !fullAccess(c));
   const toggle = (id: string) => {
@@ -139,7 +140,7 @@ function Browser({ cameras }: { cameras: Camera[] }) {
   return (
     <div className="space-y-3">
       {layout === 'tab' && (
-        <div role="tablist" aria-label="Media" className="flex gap-1 border-b border-line">
+        <div role="tablist" aria-label={t('nav.media')} className="flex gap-1 border-b border-line">
           {(['clips', 'continuous'] as const).map((id) => (
             <button
               key={id}
@@ -154,15 +155,15 @@ function Browser({ cameras }: { cameras: Camera[] }) {
           ))}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filters">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('media.filters')}>
         <details className="relative">
-          <summary className="btn !min-h-7 cursor-pointer list-none !px-2 text-sm" aria-label="Cameras filter">
-            {chosen === null ? 'All cameras' : selected.length === 1 ? (selected[0]?.name ?? '1 camera') : `${selected.length} cameras`}
+          <summary className="btn !min-h-7 cursor-pointer list-none !px-2 text-sm" aria-label={t('media.camerasFilter')}>
+            {chosen === null ? t('camera.allCameras') : selected.length === 1 && selected[0] ? selected[0].name : tp('media.cameras', selected.length)}
           </summary>
           <div className="reveal absolute left-0 top-full z-20 mt-1 w-56 rounded-lg border border-line bg-panel p-2 shadow-lg">
             <div className="mb-1 flex gap-1">
-              <button type="button" className="btn !min-h-6 !px-2 text-xs" onClick={() => { setChosen(null); setShown(PAGE); }}>All</button>
-              <button type="button" className="btn !min-h-6 !px-2 text-xs" onClick={() => { setChosen(new Set()); setShown(PAGE); }}>None</button>
+              <button type="button" className="btn !min-h-6 !px-2 text-xs" onClick={() => { setChosen(null); setShown(PAGE); }}>{t('media.selectAll')}</button>
+              <button type="button" className="btn !min-h-6 !px-2 text-xs" onClick={() => { setChosen(new Set()); setShown(PAGE); }}>{t('media.selectNone')}</button>
             </div>
             <ul className="max-h-60 space-y-0.5 overflow-y-auto">
               {cameras.map((c) => (
@@ -170,15 +171,15 @@ function Browser({ cameras }: { cameras: Camera[] }) {
                   <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-panel2">
                     <input type="checkbox" checked={!chosen || chosen.has(c.id)} onChange={() => toggle(c.id)} aria-label={c.name} />
                     <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                    {!fullAccess(c) && <span className="text-[10px] text-muted" title="Your account sees the last 24 hours of this camera">24 h</span>}
+                    {!fullAccess(c) && <span className="text-[10px] text-muted" title={t('media.limitedTitle')}>{t('media.h24')}</span>}
                   </label>
                 </li>
               ))}
             </ul>
           </div>
         </details>
-        <MiniSelect aria-label="Type" value={kind} onChange={(e) => { setKind(e.target.value as 'all' | ClipKind); setShown(PAGE); }}>
-          {KINDS.filter((k) => layout === 'section' || k.id !== 'continuous').map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+        <MiniSelect aria-label={t('media.typeAria')} value={kind} onChange={(e) => { setKind(e.target.value as 'all' | ClipKind); setShown(PAGE); }}>
+          {KINDS.filter((k) => layout === 'section' || k.id !== 'continuous').map((k) => <option key={k.id} value={k.id}>{t(k.labelKey)}</option>)}
         </MiniSelect>
         {layout === 'section' && (
           <label className="flex cursor-pointer items-center gap-1.5 text-sm">
@@ -190,26 +191,26 @@ function Browser({ cameras }: { cameras: Camera[] }) {
             {t('media.show247')}
           </label>
         )}
-        <MiniSelect aria-label="Period" value={period} onChange={(e) => { setPeriod(e.target.value as PeriodId); setShown(PAGE); }}>
-          {PERIODS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        <MiniSelect aria-label={t('media.periodAria')} value={period} onChange={(e) => { setPeriod(e.target.value as PeriodId); setShown(PAGE); }}>
+          {PERIODS.map((p) => <option key={p.id} value={p.id}>{t(p.labelKey)}</option>)}
         </MiniSelect>
       </div>
       {limited.length > 0 && (
         <p className="text-xs text-muted">
-          {limited.map((c) => c.name).join(', ')}: your account sees the last 24 hours of {limited.length === 1 ? 'this camera' : 'these cameras'}.
+          {t('media.limited', { names: limited.map((c) => c.name).join(', '), scope: limited.length === 1 ? t('media.scopeOne') : t('media.scopeMany') })}
         </p>
       )}
 
       {selected.length === 0 ? (
-        <p className="text-muted">Pick at least one camera.</p>
+        <p className="text-muted">{t('media.pickOne')}</p>
       ) : found.status === 'loading' ? (
-        <p className="text-muted">Loading</p>
+        <p className="text-muted">{t('common.loading')}</p>
       ) : found.status === 'ready' ? (
         <Results found={found.data} kind={kind} layout={layout} tab={tab} show247={show247} names={names} timeZone={timeZone} today={today} openId={openId} onOpen={setOpenId} shown={shown} onMore={() => setShown((n) => n + PAGE)} />
       ) : found.status === 'error' ? (
         <p role="alert" className="text-danger">{found.message}</p>
       ) : (
-        <p className="text-muted">Your account may not open the media of these cameras.</p>
+        <p className="text-muted">{t('media.forbidden')}</p>
       )}
     </div>
   );
@@ -228,8 +229,8 @@ function groupByDay(items: ClipItem[], timeZone: string, today: string): { day: 
 
 function dayName(ms: number, timeZone: string, today: string): string {
   const day = ymdOf(ms, timeZone);
-  if (day === today) return 'Today';
-  if (day === addDays(today, -1)) return 'Yesterday';
+  if (day === today) return 'today';
+  if (day === addDays(today, -1)) return 'yesterday';
   return day;
 }
 
@@ -238,6 +239,8 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
   openId: string | null; onOpen: (id: string | null) => void; shown: number; onMore: () => void;
 }) {
   const t = useT();
+  // Day groups carry 'today' and 'yesterday' as tokens; other days are dates and show as they are.
+  const dayLabel = (day: string) => (day === 'today' ? t('camera.today') : day === 'yesterday' ? t('media.yesterday') : day);
   const card = (c: ClipItem) => (
     <ClipCard clip={c} cameraName={names.get(c.cameraId) ?? c.cameraId} timeZone={timeZone} active={openId === c.id} onToggle={() => onOpen(openId === c.id ? null : c.id)} />
   );
@@ -249,7 +252,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
       <>
         {days.map((g) => (
           <section key={g.day} aria-label={g.day} className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{g.day}</h2>
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{dayLabel(g.day)}</h2>
             <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
               {g.items.map((c) => <li key={c.id} className="reveal">{card(c)}</li>)}
             </ul>
@@ -270,14 +273,14 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
   return (
     <>
       {found.failed.length > 0 && (
-        <p role="alert" className="text-sm text-danger">Could not read the clips of {found.failed.map((id) => names.get(id) ?? id).join(', ')}.</p>
+        <p role="alert" className="text-sm text-danger">{t('media.failedRead', { cameras: found.failed.map((id) => names.get(id) ?? id).join(', ') })}</p>
       )}
       {all.length === 0 && hourDays.length === 0 ? (
-        <p className="text-muted">No clips in this period. Manual recordings and detections appear here as they are saved. <Link to="/recordings" className="text-accent hover:underline">Open a camera</Link> to record one.</p>
+        <p className="text-muted">{t('media.noClips')} <Link to="/recordings" className="text-accent hover:underline">{t('media.openCamera')}</Link>{t('media.toRecord')}</p>
       ) : (
         groups.map((g) => (
-          <section key={g.day} aria-label={g.day} className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{g.day}</h2>
+          <section key={g.day} aria-label={dayLabel(g.day)} className="space-y-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{dayLabel(g.day)}</h2>
             <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
               {g.items.map((c) => <li key={c.id} className="reveal">{card(c)}</li>)}
             </ul>
@@ -287,7 +290,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
                   <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-teal-500 align-middle" aria-hidden="true" />
                   {t('media.section247')} · {hoursOf(g.day).length} h
                 </summary>
-                <ul className="flex snap-x gap-3 overflow-x-auto pb-2 pt-1" aria-label={`${t('media.section247')} ${g.day}`}>
+                <ul className="flex snap-x gap-3 overflow-x-auto pb-2 pt-1" aria-label={`${t('media.section247')} ${dayLabel(g.day)}`}>
                   {hoursOf(g.day).map((c) => <li key={c.id} className="w-64 shrink-0 snap-start">{card(c)}</li>)}
                 </ul>
               </details>
@@ -296,7 +299,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
         ))
       )}
       {all.length > shown && (
-        <button type="button" className="btn" onClick={onMore}>Show more ({all.length - shown})</button>
+        <button type="button" className="btn" onClick={onMore}>{t('media.showMore', { count: all.length - shown })}</button>
       )}
     </>
   );

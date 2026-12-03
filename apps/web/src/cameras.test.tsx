@@ -114,7 +114,7 @@ describe('add camera wizard', () => {
 
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     await u.click(screen.getByRole('button', { name: 'Probe camera' }));
-    expect(await screen.findByText(/2 stream\(s\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 streams/)).toBeInTheDocument();
     expect(screen.getByText(/Main: h264, 1920x1080/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Sub, the low profile/ })).toBeChecked();
     expect(h.find('POST', '/cameras/probe')[0]?.body).toEqual({
@@ -159,7 +159,7 @@ describe('add camera wizard', () => {
     await u.selectOptions(select, 'cam02');
     await u.click(screen.getByRole('button', { name: 'Next' }));
     await u.click(screen.getByRole('button', { name: 'Probe camera' }));
-    await screen.findByText(/2 stream\(s\)/);
+    await screen.findByText(/2 streams/);
     expect(h.find('POST', '/cameras/probe')[0]?.body).toEqual({ connection: { address: '192.0.2.10:554', use_login_of: 'cam02' } });
   });
 
@@ -302,7 +302,7 @@ describe('add camera wizard', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Confirm your password' });
     await u.type(within(dialog).getByLabelText('Password'), 'account password');
     await u.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByText(/2 stream\(s\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 streams/)).toBeInTheDocument();
     expect(h.find('POST', '/cameras/probe')).toHaveLength(2);
   });
 
@@ -677,7 +677,7 @@ describe('recent addresses in the add-camera wizard', () => {
     await fillCamera(u);
     await fillLogin(u);
     await u.click(screen.getByRole('button', { name: 'Probe camera' }));
-    await screen.findByText(/2 stream\(s\)/);
+    await screen.findByText(/2 streams/);
     await u.click(screen.getByRole('button', { name: 'Test this stream' }));
     await screen.findByText(/works:/);
     await u.click(screen.getByRole('button', { name: 'Next' }));
@@ -720,7 +720,7 @@ describe('recent addresses in the add-camera wizard', () => {
     await u.click(screen.getByRole('button', { name: 'Next' }));
     await fillLogin(u);
     await u.click(screen.getByRole('button', { name: 'Probe camera' }));
-    await screen.findByText(/2 stream\(s\)/);
+    await screen.findByText(/2 streams/);
     expect(localStorage.getItem('picket.cameraAddresses')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Recent addresses' })).not.toBeInTheDocument();
   });

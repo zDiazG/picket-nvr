@@ -303,7 +303,7 @@ export function clipHeading(c: ClipItem, cameraName: string, timeZone: string): 
 export function recorderText(r: RecordedBy | null): string {
   switch (r?.kind) {
     case 'user': return r.name ?? t('clip.removedUser');
-    case 'vision': return 'Vision';
+    case 'vision': return t('clip.recorder.vision');
     case 'system': return t('clip.system');
     default: return t('clip.unknown');
   }

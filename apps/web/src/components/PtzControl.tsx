@@ -202,7 +202,7 @@ export function PtzControl({ camera }: { camera: Camera }) {
     try {
       const saved = await createPtzPreset(camera.id, { name });
       setPresetName('');
-      setNote(`Saved preset ${saved.name}.`);
+      setNote(t('ptz.savedPreset', { name: saved.name }));
       presets.reload();
     } catch (err) {
       if (err instanceof HubError && err.status === 501) setUnavailable(true);
@@ -218,7 +218,7 @@ export function PtzControl({ camera }: { camera: Camera }) {
     setPresetBusy(true);
     try {
       await deletePtzPreset(camera.id, p.id);
-      setNote(`Deleted preset ${p.name || p.id}.`);
+      setNote(t('ptz.deletedPreset', { name: p.name || p.id }));
       presets.reload();
     } catch (err) {
       if (err instanceof HubError && err.status === 501) setUnavailable(true);
@@ -350,12 +350,12 @@ export function PtzControl({ camera }: { camera: Camera }) {
                         <button
                           type="button"
                           className="btn !min-h-7 !px-1.5 text-xs"
-                          aria-label={`Delete preset ${p.name || p.id}`}
-                          title="Delete preset"
+                          aria-label={tr('ptz.deletePresetNamed', { name: p.name || p.id })}
+                          title={tr('ptz.deletePreset')}
                           disabled={presetBusy}
                           onClick={() => void removePreset(p)}
                         >
-                          Delete
+                          {tr('common.delete')}
                         </button>
                       )}
                     </li>
@@ -363,19 +363,19 @@ export function PtzControl({ camera }: { camera: Camera }) {
                 </ul>
               ))}
             {canManage && (
-              <form className="flex flex-wrap items-center gap-1" aria-label="Save current position" onSubmit={(e) => void savePreset(e)}>
-                <label className="sr-only" htmlFor={`ptz-preset-name-${camera.id}`}>Preset name</label>
+              <form className="flex flex-wrap items-center gap-1" aria-label={tr('ptz.savePosition')} onSubmit={(e) => void savePreset(e)}>
+                <label className="sr-only" htmlFor={`ptz-preset-name-${camera.id}`}>{tr('ptz.presetName')}</label>
                 <input
                   id={`ptz-preset-name-${camera.id}`}
                   className="field !min-h-7 min-w-0 flex-1 !py-0.5 text-xs"
                   value={presetName}
                   maxLength={100}
-                  placeholder="Preset name"
+                  placeholder={tr('ptz.presetName')}
                   autoComplete="off"
                   onChange={(e) => setPresetName(e.target.value)}
                 />
                 <button type="submit" className="btn !min-h-7 !px-2 text-xs" disabled={presetBusy || presetName.trim() === ''}>
-                  Save current position
+                  {tr('ptz.savePosition')}
                 </button>
               </form>
             )}
