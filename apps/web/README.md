@@ -256,7 +256,8 @@ without a prompt, and a reset permission is asked for again.
 While the switch is on, `src/lib/notify/engine.ts` polls every 30 s (browsers stretch this to
 about a minute in a background tab): `GET /cameras`, plus `GET /cameras/{id}/capture` for up to
 16 cameras when manual recordings are watched, and, for an admin with an admin category on,
-`GET /health/overview` and `GET /users?status=pending`. One tab per browser polls, chosen with the Web Locks API.
+`GET /health/overview` and `GET /users?status=pending`. One tab per browser polls, chosen with
+the Web Locks API.
 `src/lib/notify/rules.ts` compares each answer with the previous one: the first answer is a
 baseline, a down state must hold for two polls, a "back" notice follows only a shown "down",
 and sessions this browser started are not announced. The account's categories, camera filter
