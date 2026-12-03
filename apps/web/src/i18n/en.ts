@@ -134,6 +134,8 @@ export const en = {
   'clip.playAria': 'Play {heading}',
   'clip.expired': 'Footage expired',
   'clip.download': 'Download',
+  'clip.timeline': 'Open in timeline',
+  'clip.timelineAria': 'Open {heading} in the camera timeline',
   'clip.downloadAria': 'Download {heading}',
   'transport.group': 'Playback controls',
   'transport.backAria': 'Back {step}',

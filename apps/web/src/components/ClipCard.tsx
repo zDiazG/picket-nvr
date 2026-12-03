@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { clipDetail, clipHeading, type ClipItem } from '../lib/clips.ts';
 import { useT } from '../i18n/index.ts';
 import { ClipIcon } from './ClipIcon.tsx';
@@ -65,6 +66,15 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
           <p className="line-clamp-2 break-words font-medium" title={heading}>{heading}</p>
           <p className="truncate text-xs text-muted">{detail}</p>
         </div>
+        {continuous && (
+          <Link
+            className="btn !min-h-7 !px-2 text-xs"
+            to={`/camera/${encodeURIComponent(clip.cameraId)}?at=${encodeURIComponent(new Date(clip.startMs).toISOString())}`}
+            aria-label={t('clip.timelineAria', { heading })}
+          >
+            {t('clip.timeline')}
+          </Link>
+        )}
         {clip.downloadUrl && (
           <a className="btn !min-h-7 !px-2 text-xs" href={clip.downloadUrl} download aria-label={t('clip.downloadAria', { heading })}>
             {t('clip.download')}

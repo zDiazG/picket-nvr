@@ -230,7 +230,9 @@ detection, `system`, or `unknown` for recordings made before the hub kept the na
 - 24/7 recording (`src/lib/continuous.ts`): one coverage request per camera with `view_archive`,
   cut into hours of the instance time zone. An hour card plays the hub's HLS playlist for that
   hour and takes its picture from the hour's first segment. It is marked `24/7 · SD` and the type
-  filter has a `24/7 recording` entry.
+  filter has a `24/7 recording` entry. Its `Open in timeline` link goes to
+  `/camera/{id}?at=<hour start, UTC>`; the camera page plays the recording from there once its
+  clip markers are loaded, and ignores a time in the future.
 - Layout: under each day's clips, in a folding row, with a `Show 24/7` toggle kept in
   `localStorage` (`picket.media.show247`). Setting `localStorage['picket.dev.continuousLayout']`
   to `tab` moves the hours to a tab of their own instead, for comparison during development.
