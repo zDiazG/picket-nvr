@@ -236,6 +236,84 @@ class UpgradeRefusalTests(Base):
         self.assertEqual(c.log, [])
 
 
+class HubVenvUpgradeTests(unittest.TestCase):
+    """python = "venv" for the hub: each release gets its own venv before the switch. A failed build
+    leaves the previous release running, and rollback refuses a previous release without a venv."""
+
+    LOCK = "fastapi==0.163.0 \\\n    --hash=sha256:" + "a" * 64 + "\n"
+
+    def setUp(self) -> None:
+        self.sb = fakes.Sandbox()
+        self.addCleanup(self.sb.close)
+        self.host = self.sb.host
+        self.desc = fakes.make_descriptor(fakes.HUB_TEXT + 'python = "venv"\n')
+        root = self.host.root
+        source = root / "work/picket-hub"
+        (source / "src/picket_hub").mkdir(parents=True)
+        (source / "src/picket_hub/__init__.py").write_text("NEW = 1\n")
+        (source / "requirements.lock").write_text(self.LOCK)
+        (root / "opt/picket/hub/0.0.9/picket_hub").mkdir(parents=True)
+        (root / "opt/picket/hub/0.0.9/picket_hub/__init__.py").write_text("OLD = 1\n")
+        (root / "opt/picket/hub/current").symlink_to("/opt/picket/hub/0.0.9")
+        (root / "etc/systemd/system").mkdir(parents=True, exist_ok=True)
+        (root / "etc/systemd/system/picket-hub.service").write_text("[Service]\n")
+        self.host.units["picket-hub.service"] = {"active": "active", "enabled": "enabled"}
+        self.host.sleep = lambda seconds: None
+        self.log: list[str] = []
+
+    def component(self, **kwargs) -> fakes.FakeComponent:
+        # The fake's start writes status.json to a storage state directory; hub has none here.
+        return fakes.FakeComponent(self.host, self.desc, silent_start=(1, 2, 3), **kwargs)
+
+    def go(self, c) -> int:
+        return upgrade.upgrade(self.desc, self.host, c, self.sb.state, health_timeout=0, out=self.log.append)
+
+    def current(self) -> str | None:
+        return self.host.readlink("/opt/picket/hub/current")
+
+    def test_the_venv_is_built_for_the_new_release_before_the_switch(self) -> None:
+        c = self.component()
+        self.assertEqual(self.go(c), EXIT_OK)
+        self.assertEqual(c.log, ["systemctl:stop", "install-tree", "install-file", "make-venv", "set-symlink",
+                                 "systemctl:start"])
+        self.assertEqual(self.current(), "/opt/picket/hub/0.1.0")
+        self.assertTrue((self.host.real("/opt/picket/hub/0.1.0/venv/pyvenv.cfg")).exists())
+        self.assertTrue((self.host.real("/opt/picket/hub/0.0.9/picket_hub")).is_dir())
+        self.assertFalse((self.host.real("/opt/picket/hub/0.0.9/venv")).exists())
+        self.assertEqual(self.host.units["picket-hub.service"]["active"], "active")
+
+    def test_a_failed_venv_build_leaves_the_previous_release_running(self) -> None:
+        c = self.component(fail={"make-venv": (1,)})
+        self.assertEqual(self.go(c), EXIT_FAILED)
+        self.assertEqual(c.log, ["systemctl:stop", "install-tree", "install-file", "make-venv", "systemctl:stop",
+                                 "systemctl:start"])
+        self.assertEqual(self.current(), "/opt/picket/hub/0.0.9")
+        self.assertEqual(self.host.units["picket-hub.service"]["active"], "active")
+        self.assertEqual(self.history()[-1]["outcome"], "rolled-back")
+
+    def test_a_missing_lock_is_refused_before_the_unit_stops(self) -> None:
+        (self.host.root / "work/picket-hub/requirements.lock").unlink()
+        c = self.component()
+        self.assertEqual(self.go(c), EXIT_REFUSED)
+        self.assertEqual(c.log, [])
+        self.assertIn("no requirements.lock", " ".join(self.log))
+        self.assertEqual(self.current(), "/opt/picket/hub/0.0.9")
+
+    def test_rollback_refuses_a_previous_release_without_a_venv(self) -> None:
+        self.assertEqual(self.go(self.component()), EXIT_OK)
+        records.update_component(self.sb.state, "hub", previous="0.0.9", pre_upgrade_backup={
+            "path": "/var/lib/picket/deploy/backups/x.tar", "from": "0.0.9", "to": "0.1.0", "time": "t"})
+        (self.host.root / "opt/picket/hub/0.0.9/venv").mkdir(exist_ok=True)
+        c = self.component()
+        self.assertEqual(upgrade.rollback(self.desc, self.host, c, self.sb.state, yes=True, health_timeout=0,
+                                          out=self.log.append), EXIT_REFUSED)
+        self.assertIn("has no venv", " ".join(self.log))
+        self.assertEqual(c.log, [])
+
+    def history(self) -> list[dict]:
+        return [json.loads(line) for line in (self.sb.state / "history.jsonl").read_text().splitlines()]
+
+
 class RollbackTests(Base):
     def upgraded(self):
         c = self.component()

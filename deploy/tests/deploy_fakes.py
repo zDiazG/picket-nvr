@@ -315,6 +315,19 @@ class FakeComponent(RootRunner):
             (target / ".tree-sha256").write_text(tree_digest(target) + "\n")
         return ""
 
+    def do_install_file(self, dest, src, owner, group, mode, *flags):
+        target = self.real(dest)
+        if "--create-only" in flags and target.exists():
+            return "kept existing file"
+        target.write_text(self.real(src).read_text())
+        return "written"
+
+    def do_make_venv(self, release, user):
+        venv = self.real(release) / "venv"
+        (venv / "bin").mkdir(parents=True)
+        (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
+        return "created"
+
     def do_set_symlink(self, link, target):
         path = self.real(link)
         if path.is_symlink():

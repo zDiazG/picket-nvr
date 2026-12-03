@@ -10,7 +10,7 @@ import unittest
 
 import deploy_fakes as fakes
 from picket_deploy import apply as apply_module
-from picket_deploy import cli, plan, status
+from picket_deploy import cli, plan, preflight, status
 from picket_deploy.runner import PrintRunner
 
 MARKER = ".picket-media.toml"
@@ -66,6 +66,73 @@ class PlanTests(Base):
         (self.media() / "photos").mkdir()
         items = plan.build(self.desc, self.host, None)
         self.assertEqual([i.state for i in items if "marker" in i.description], ["blocked"])
+
+
+class VenvPlanTests(unittest.TestCase):
+    """python = "venv" for the hub: the order of the venv steps and what the plan refuses or keeps."""
+
+    LOCK = "fastapi==0.163.0 \\\n    --hash=sha256:" + "a" * 64 + "\n"
+
+    def setUp(self) -> None:
+        self.sb = fakes.Sandbox()
+        self.addCleanup(self.sb.close)
+        self.host = self.sb.host
+        source = self.host.real("/work/picket-hub")
+        (source / "src/picket_hub").mkdir(parents=True)
+        (source / "src/picket_hub/__init__.py").write_text("")
+        (source / "requirements.lock").write_text(self.LOCK)
+        self.desc = fakes.make_descriptor(fakes.HUB_TEXT + 'python = "venv"\n')
+
+    def descriptions(self, items=None) -> list[str]:
+        return [i.description for i in (items if items is not None else plan.build(self.desc, self.host, None))]
+
+    def test_the_venv_comes_after_the_tree_and_before_the_switch_and_the_unit(self) -> None:
+        items = plan.build(self.desc, self.host, None)
+        descs = self.descriptions(items)
+        def at(prefix: str) -> int:
+            return next(k for k, text in enumerate(descs) if text.startswith(prefix))
+        self.assertLess(at("install release 0.1.0"), at("install requirements.lock"))
+        self.assertLess(at("install requirements.lock"), at("create virtual environment"))
+        self.assertLess(at("create virtual environment"), at("point /opt/picket/hub/current"))
+        self.assertLess(at("create virtual environment"), at("write unit"))
+        lock = next(i.steps[0] for i in items if i.description.startswith("install requirements.lock"))
+        self.assertEqual((lock.verb, lock.args), ("install-file", (
+            "/opt/picket/hub/0.1.0/requirements.lock", "/work/picket-hub/requirements.lock",
+            "root", "root", "0644", "--create-only")))
+        venv = next(i.steps[0] for i in items if i.description.startswith("create virtual environment"))
+        self.assertEqual((venv.verb, venv.args), ("make-venv", ("/opt/picket/hub/0.1.0", "picket-hub")))
+        self.assertTrue(any(d.startswith("install python3-venv") for d in descs))
+
+    def test_the_system_python_plans_no_venv(self) -> None:
+        descs = self.descriptions(plan.build(fakes.make_descriptor(fakes.HUB_TEXT), self.host, None))
+        self.assertFalse([d for d in descs if "venv" in d or "requirements.lock" in d])
+
+    def test_a_missing_lock_blocks_the_plan_and_preflight(self) -> None:
+        (self.host.real("/work/picket-hub") / "requirements.lock").unlink()
+        items = plan.build(self.desc, self.host, None)
+        self.assertEqual([i.state for i in items if "requirements.lock" in i.description], ["blocked"])
+        checks = {c.name: c for c in preflight.run(self.desc, self.host)}
+        self.assertEqual(checks["requirements lock"].level, "error")
+
+    def test_an_installed_venv_is_kept(self) -> None:
+        release = self.host.real("/opt/picket/hub/0.1.0")
+        (release / "venv").mkdir(parents=True)
+        (release / "venv/pyvenv.cfg").write_text("home = /usr/bin\n")
+        (release / "requirements.lock").write_text(self.LOCK)
+        items = plan.build(self.desc, self.host, None)
+        self.assertEqual([i.state for i in items if "virtual environment" in i.description], ["keep"])
+        self.assertFalse([i for i in items if i.description.startswith("create virtual environment")])
+        self.assertFalse([d for d in self.descriptions(items) if "python3-venv" in d])
+        checks = {c.name: c for c in preflight.run(self.desc, self.host)}
+        self.assertNotIn("python3-venv", checks)
+
+    def test_python3_venv_is_checked_by_preflight_and_planned_as_a_package(self) -> None:
+        checks = {c.name: c for c in preflight.run(self.desc, self.host)}
+        self.assertEqual(checks["python3-venv"].level, "error")
+        checks = {c.name: c for c in preflight.run(self.desc, self.host, install_missing=True)}
+        self.assertEqual(checks["python3-venv"].level, "warn")
+        self.host.installed_packages.add("python3-venv")
+        self.assertFalse([d for d in self.descriptions() if "python3-venv" in d])
 
 
 class ApplyTests(Base):

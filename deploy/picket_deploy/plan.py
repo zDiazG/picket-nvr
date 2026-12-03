@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import packages, preflight
+from . import component, packages, preflight
 from . import restreamer as restreamer_module
 from .descriptor import Descriptor
 from .host import Host
@@ -93,10 +93,15 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
     items: list[Item] = []
 
     gaps = preflight.missing_commands(host)
-    pkgs = packages.missing_packages(packages.family(host.os_release()), gaps)
+    fam = packages.family(host.os_release())
+    pkgs = packages.missing_packages(fam, gaps)
     if pkgs:
         items.append(Item("change", f"install essential packages: {', '.join(pkgs)}",
                           (Step("install packages", "install-packages", tuple(pkgs)),)))
+    venv_built = host.exists(f"{desc.install_dir}/venv/pyvenv.cfg")
+    if desc.uses_venv and not venv_built and fam == "debian" and not host.package_installed("python3-venv", fam):
+        items.append(Item("change", "install python3-venv (the release venv needs ensurepip)",
+                          (Step("install packages", "install-packages", ("python3-venv",)),)))
 
     if desc.read_group:  # storage only: the group that may read media
         if host.group_exists(desc.read_group):
@@ -141,6 +146,8 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
         items.append(Item("change", f"install release {desc.release_version} into {desc.install_dir}",
                           (Step("install release tree", "install-tree",
                                 (f"{desc.release_source}/src", desc.install_dir)),)))
+    if desc.uses_venv:
+        items.extend(_venv_items(desc, host))
     if host.readlink(desc.current_link) == desc.install_dir:
         items.append(Item("keep", f"{desc.current_link} -> {desc.install_dir}"))
     else:
@@ -180,6 +187,24 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
         items.append(Item("keep", f"{desc.unit_name} active"))
     else:
         items.append(Item("keep", f"{desc.unit_name} not started (pass --start once TLS material and credentials exist)"))
+    return items
+
+
+def _venv_items(desc: Descriptor, host: Host) -> list[Item]:
+    """python = "venv": the lock file and the venv of the release directory. Both come after the
+    release tree and before the switch and the unit, so a failed build leaves the unit as it was."""
+    release = desc.install_dir
+    if host.exists(f"{release}/venv/pyvenv.cfg"):
+        return [Item("keep", f"virtual environment {release}/venv")]
+    if not host.exists(component.lock_source(desc)) and not host.exists(f"{release}/requirements.lock"):
+        return [Item("blocked", f"no requirements.lock in {desc.release_source}; python = \"venv\" needs the role's lock")]
+    steps = component.venv_steps(desc, release)
+    items = []
+    if host.exists(f"{release}/requirements.lock"):
+        items.append(Item("keep", f"requirements.lock in {release}"))
+    else:
+        items.append(Item("change", f"install requirements.lock into {release}", (steps[0],)))
+    items.append(Item("change", f"create virtual environment {release}/venv (hashed wheels from the lock)", (steps[1],)))
     return items
 
 
