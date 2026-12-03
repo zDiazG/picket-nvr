@@ -443,7 +443,8 @@ the panel transitions.
 Admins see **Animations for everyone**. They can turn animations on or off for all users. They can
 choose three categories: **Logo eye**, **Recording indicator and control** and **Panel
 transitions**. They can also choose the three logo eye actions: **Glances**, **Blinks** and
-**Pupil changes**. Under **Follow the system's reduced-motion setting**, they choose the categories
+**Pupil changes**. **Logo eye pace** sets how often the logo eye moves: **Calm** about every 40
+seconds, **Normal** about every 15 seconds (the default), or **Lively** about every 7 seconds. Under **Follow the system's reduced-motion setting**, they choose the categories
 that turn off when the viewer's system asks for reduced motion and the user chose nothing. None
 does by default. The option **Users may change their own animations** lets each user change them.
 
