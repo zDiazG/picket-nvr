@@ -112,10 +112,11 @@ export const mySettings = new Map<string, Record<string, unknown>>();
 export const defaultSettings = () => ({ theme: null, scale: null, camera_layout: { group_id: null, columns: null }, motion: null });
 
 export const myNotifications = {
-  ntfy: { enabled: true, thumbnails: false, server: 'https://ntfy.example.invalid', topic_set: true, status: { last_delivery_utc: ago(25), last_failure_utc: null, last_failure_code: null } },
-  browser: { toast: true, system_notification: false, thumbnails: false, status: { last_delivery_utc: null, last_failure_utc: null, last_failure_code: null } },
-  camera_ids: [],
+  ntfy: { enabled: false, thumbnails: false, server: null, topic_set: false, status: { last_delivery_utc: null, last_failure_utc: null, last_failure_code: null } },
+  browser: { toast: true, thumbnails: false, status: { last_delivery_utc: null, last_failure_utc: null, last_failure_code: null } },
+  categories: { camera_offline: true, recording_stopped: true, capture_activity: false, node_health: true, account_pending: true },
+  camera_ids: [] as string[],
   labels: ['person', 'car'],
-  zones: [],
-  quiet_hours: null,
+  zones: [] as string[],
+  quiet_hours: { enabled: false, start: '22:00', end: '07:00', timezone: 'UTC' },
 };

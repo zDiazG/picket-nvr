@@ -20,6 +20,7 @@ import { SignInPage } from './pages/SignInPage.tsx';
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx';
 import { ReauthDialog } from './components/ReauthDialog.tsx';
 import { MotionProvider } from './motion.tsx';
+import { NotifyProvider } from './notify.tsx';
 import { useT } from './i18n/index.ts';
 
 const STAFF = ['admin', 'operator'] as const;
@@ -70,6 +71,7 @@ function Screens() {
     case 'ready':
       return (
         <HashRouter>
+          <NotifyProvider>
           <Shell>
             <Routes>
               <Route path="/" element={<LivePage />} />
@@ -88,6 +90,7 @@ function Screens() {
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </Shell>
+          </NotifyProvider>
           <ReauthDialog />
         </HashRouter>
       );

@@ -244,6 +244,26 @@ detection, `system`, or `unknown` for recordings made before the hub kept the na
 - `/exports`: export jobs with their state, size and the quota in use, and a download link for
   ready jobs. Starting an export is not built, and the page says so.
 
+### Notifications
+
+Off by default, switched on per browser from the bell in the header or Settings, Notifications.
+The switch is stored in `localStorage` per user (`picket.notify.<user id>`); the browser
+permission is read live from `Notification.permission` and the Permissions API, so a reset in
+the browser's site settings is seen at once. The first turn-on calls
+`Notification.requestPermission()` from the click; later turn-ons reuse a granted permission
+without a prompt, and a reset permission is asked for again.
+
+While the switch is on, `src/lib/notify/engine.ts` polls every 30 s (browsers stretch this to
+about a minute in a background tab): `GET /cameras`, plus `GET /cameras/{id}/capture` for up to
+16 cameras when manual recordings are watched, and for admins `GET /health/overview` and
+`GET /users?status=pending`. One tab per browser polls, chosen with the Web Locks API.
+`src/lib/notify/rules.ts` compares each answer with the previous one: the first answer is a
+baseline, a down state must hold for two polls, a "back" notice follows only a notified "down",
+and sessions this browser started are not announced. The account's categories, camera filter
+and quiet hours (`/me/notifications`) then choose what is shown. A page in front shows an
+in-page message when `browser.toast` is on; otherwise `public/sw.js`, a service worker that
+caches nothing, shows a system notification and opens the right page on click.
+
 ### Side menu, themes and shell
 
 - A button at the top left collapses the menu to an icon rail, or hides it and brings it back.
@@ -295,7 +315,7 @@ detection, `system`, or `unknown` for recordings made before the hub kept the na
 | `/users` | Users: filters, approval queue, create, role, status, password reset, sessions, grants, delete | admin | `/users`, `/users/{id}/*`, `/grants` |
 | `/settings/general` | Account and version | admin, operator | `GET /about`, `GET /me` |
 | `/settings/storage` | Free space against the reserve | admin, operator | `GET /health/overview` |
-| `/settings/notifications` | Your notification settings, read-only | all | `GET /me/notifications` |
+| `/settings/notifications` | This browser's notification switch, categories, cameras, quiet hours, in-page messages | all | `GET`, `PUT /me/notifications`, `GET /cameras` |
 | `/settings/appearance` | Light and dark toggle, side menu choice, instance default, animations; admins also set the instance animations and test them | all | `GET`, `PUT /settings/appearance`, `GET`, `PUT /me/settings` |
 | `/settings/account` | Change your password | all | `PUT /me/password` |
 | `/settings/sign-up` | Sign-up on (with approval) or off | admin | `GET`, `PUT /settings/registration` |
@@ -451,14 +471,14 @@ files wrongly without saying so.
 - Served by the hub build described in its README: sign-in and accounts, cameras and their
   management, live sessions, coverage, archive playlist, PTZ and presets, manual capture, clip
   files and the media relay, the node list, and the settings routes used above.
-- Answered with 501 by the hub today: events, exports, notification settings (`GET /me/notifications`),
+- Answered with 501 by the hub today: events, exports, the ntfy and test notification routes,
   groups and node settings. The timeline markers and
   the Events and Exports pages show nothing or "Not available yet" until the hub serves them.
   Recent clips and the Media page read clip files and do not need them.
 
 ## Planned, not built
 
-- Notification and retention settings (the pages are read-only or absent).
+- Retention settings (the page is read-only). Notifications with the page closed (Web Push), ntfy.
 - Starting exports from a camera's recordings.
 - Vision-node assignment in the add-camera wizard.
 - The TOTP step. The page explains it and offers sign-out.

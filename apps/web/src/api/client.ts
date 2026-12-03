@@ -1,4 +1,4 @@
-import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LiveSession, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzPresetCreate, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
+import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LiveSession, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzPresetCreate, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserNotifySettingsWrite, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
 
 export const API_BASE = '/api/v1';
 export const CSRF_HEADER = 'X-CSRF-Token';
@@ -294,6 +294,8 @@ export const getMySettings = (signal?: AbortSignal) => request<UserSettings>('/m
 export const putMySettings = (body: UserSettings) => request<UserSettings>('/me/settings', { method: 'PUT', body });
 export const getMyNotifications = (signal?: AbortSignal) =>
   request<UserNotifySettings>('/me/notifications', { signal });
+export const putMyNotifications = (body: UserNotifySettingsWrite) =>
+  request<UserNotifySettings>('/me/notifications', { method: 'PUT', body });
 
 export const probeCamera = (body: CameraProbeRequest, signal?: AbortSignal) =>
   request<CameraProbeResult>('/cameras/probe', { method: 'POST', body, signal });

@@ -3,6 +3,7 @@ import { MiniSelect } from './MiniSelect.tsx';
 import { t, useT } from '../i18n/index.ts';
 import { getCapture, newSessionId, startCapture, stopCapture, HubError } from '../api/client.ts';
 import type { CaptureSession } from '../api/types.ts';
+import { noteOwnCapture } from '../lib/notify/engine.ts';
 import {
   LENGTH_CHOICES, captureError, customSeconds, lengthFor, recordLayout, remainingText, startFor, useCaptureDefault,
   type CustomUnit, type LengthChoice, type LengthStart,
@@ -152,7 +153,9 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
     setBusy(true);
     say(null);
     try {
-      const [created] = await Promise.all([startCapture(cameraId, newSessionId(), seconds), leave()]);
+      const requestId = newSessionId();
+      noteOwnCapture(requestId);
+      const [created] = await Promise.all([startCapture(cameraId, requestId, seconds), leave()]);
       remember();
       setSession(created);
     } catch (error) {

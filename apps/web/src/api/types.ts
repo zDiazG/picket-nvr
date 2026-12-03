@@ -50,6 +50,8 @@ export type UserSettings = S['UserSettings'];
 export type Motion = S['Motion'];
 export type MotionOverride = S['MotionOverride'];
 export type UserNotifySettings = S['UserNotifySettings'];
+export type UserNotifySettingsWrite = S['UserNotifySettingsWrite'];
+export type NotifyCategories = S['NotifyCategories'];
 export type CameraProbeRequest = S['CameraProbeRequest'];
 /** One open port of the discovery answer (storage 0.9.0, unreleased; the schema is not regenerated yet). */
 export interface CameraDiscoveredPort {
