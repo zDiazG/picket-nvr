@@ -54,6 +54,13 @@ appearance (`motion`, admin only) and each user's overrides in `/me/settings`.
 | `recording` | REC indicator and control: fill and dot pulse, dot ring, sheen, the swap between the length menu and the countdown | The indicator stays, static; the swap is instant |
 | `interface` | Panel reveal | Changes are instant |
 
+The logo eye's pace is the instance's `brand_pace`, set once for everyone; users have no pace
+setting. `normal` (the default) pauses 4 to 30 seconds between movements, about 15 on average.
+`lively` pauses 2 to 14 seconds, about 7 on average, and `calm` pauses 10 to 80 seconds, about 40,
+as the generator's icons do. The test-mode pause scale multiplies the pauses on top of the pace.
+The tab icon keeps the timing in its file, so where a browser animates the favicon, it does not
+follow the pace.
+
 Nothing is shown only through animation. A new category (timeline, notifications) joins this
 table, the contract and `src/lib/motion.ts`.
 

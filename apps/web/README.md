@@ -284,7 +284,8 @@ caches nothing, shows a system notification and opens the right page on click.
 ### Animations
 
 - The logo in the top bar is the generated tab icon, inlined. Its eye glances, blinks and changes
-  its pupil at random (`src/lib/eye/`, a port of `tools/brand/eyegen.py`); requestAnimationFrame
+  its pupil at random, at the instance's `brand_pace` (`PACES` in `src/lib/eye/scheduler.ts`; normal
+  by default). The movements are a port of `tools/brand/eyegen.py`. requestAnimationFrame
   runs only during an action, and nothing runs while the tab is hidden. With brand motion off the
   eye rests and the tab icon is the `-static` copy.
 - Three categories: `brand` (the eye), `recording` (the REC indicator and the record control's
@@ -302,6 +303,7 @@ caches nothing, shows a system notification and opens the right page on click.
   notes when the browser reports a reduced-motion request. Admins also get a test panel for this
   browser only (`localStorage` key `picket.motion.test`, cleared on sign-out): force switches on,
   shorten the pauses between eye actions, and play an action now. A banner shows while it is on.
+  Admins also set the logo eye pace (`brand_pace`: calm, normal or lively) in the same card.
 
 ## Pages
 

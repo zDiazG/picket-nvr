@@ -196,6 +196,9 @@ through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollba
   carries the user's `motion` overrides, each nullable (null follows the instance), stored as given,
   including `follow_system` (true, false or null). A write that omits `motion`, or a `motion` without
   `follow_system`, keeps the stored value. The hub only stores the switches; the browser applies them.
+  The instance `motion` also carries `brand_pace` (`calm`, `normal` or `lively`) for the logo eye's rhythm:
+  `normal` by default and for documents stored before the field existed, kept by a write that omits it,
+  and refused with `400` `invalid_request` when it is any other value, as for the other switches.
 - **Instance time and capture defaults.** The appearance also carries `time_zone`, the IANA zone the web
   shows times in (default `UTC`), and `capture` with `default_duration_seconds` (5 to 28800, default 1800)
   and `default_part_seconds` (300 to 3600, default 900). The hub looks the zone up in the system time zone

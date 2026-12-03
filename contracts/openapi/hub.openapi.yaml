@@ -6131,6 +6131,12 @@ components:
           type: boolean
         pupil:
           type: boolean
+    BrandPace:
+      type: string
+      enum: [calm, normal, lively]
+      description: >
+        How often the logo eye moves: calm pauses about 40 seconds between movements,
+        normal about 15 and lively about 7 on average.
     Motion:
       type: object
       required: [enabled, categories, brand, users_may_change]
@@ -6141,8 +6147,9 @@ components:
         themselves. All default to true. follow_system names the categories that also
         obey the browser's reduced-motion media query when the user has set no value of
         their own; it defaults to false for every category, so the switches alone decide
-        and a reduced-motion request does not hide the recording indicator. Animations run
-        in the browser; the hub only stores the switches.
+        and a reduced-motion request does not hide the recording indicator. brand_pace sets
+        the rhythm of the logo eye for everyone. Animations run in the browser; the hub
+        only stores the switches and the pace.
       properties:
         enabled:
           type: boolean
@@ -6159,6 +6166,11 @@ components:
             Per category, whether a reduced-motion request turns an unset switch off. A
             document or request without it keeps the stored value, false for every
             category when nothing is stored.
+        brand_pace:
+          $ref: "#/components/schemas/BrandPace"
+          description: >
+            The logo eye's pace. A document or request without it keeps the stored value,
+            normal when nothing is stored.
     MotionOverride:
       type: object
       required: [enabled, categories, brand]

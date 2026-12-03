@@ -6,7 +6,7 @@ import { AuthProvider } from './auth.tsx';
 import { setCsrfToken } from './api/client.ts';
 import type { Motion } from './api/types.ts';
 import { BrandEye, clearBrandEyeCache } from './components/BrandEye.tsx';
-import { playEye } from './lib/eye/scheduler.ts';
+import { EyeScheduler, playEye } from './lib/eye/scheduler.ts';
 import { DEFAULT_MOTION, EMPTY_OVERRIDE, TEST_KEY } from './lib/motion.ts';
 import { ME, json, stubHub, type Handler } from './test/hub.ts';
 import ICON from '../public/brand/helm-globe/favicon-helm-globe.svg?raw';
@@ -156,6 +156,17 @@ describe('animation settings', () => {
     });
   });
 
+  it('lets an admin choose the logo eye pace and saves it with the instance switches', async () => {
+    const user = userEvent.setup();
+    const stub = hub(['admin'], {}, { 'PUT /settings/appearance': ({ body }) => json(200, body) });
+    mount();
+    const pace = await screen.findByRole('combobox', { name: 'Logo eye pace' });
+    expect(pace).toHaveValue('normal');
+    await user.selectOptions(pace, 'lively');
+    await waitFor(() => expect(stub.find('PUT', '/settings/appearance')).toHaveLength(1));
+    expect((stub.find('PUT', '/settings/appearance')[0]?.body as { motion: Motion }).motion).toEqual({ ...DEFAULT_MOTION, brand_pace: 'lively' });
+  });
+
   it('points the tab icon at the static copy when brand motion is off', async () => {
     hub(['viewer'], { categories: { brand: false, recording: true, interface: true } });
     mount('#/');
@@ -230,6 +241,14 @@ describe('BrandEye', () => {
     await waitFor(() => expect([...seen].some((d) => d !== rest)).toBe(true));
     await waitFor(() => expect(lid.getAttribute('d')).toBe(rest), { timeout: 2000 });
     watch.disconnect();
+  });
+
+  it('gives the logo eye the instance pace', async () => {
+    const setPace = vi.spyOn(EyeScheduler.prototype, 'setPace');
+    hub(['viewer'], { brand_pace: 'lively' }, { 'GET /brand/helm-globe/favicon-helm-globe.svg': () => new Response(ICON, { status: 200 }) });
+    mount('#/');
+    await waitFor(() => expect(setPace).toHaveBeenCalledWith('lively'));
+    setPace.mockRestore();
   });
 
   it('falls back to the static file when the icon cannot load', async () => {

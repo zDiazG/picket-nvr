@@ -257,6 +257,15 @@ class OpenApiConventionTests(unittest.TestCase):
         self.assertEqual(from_openapi, from_schema)
         self.assertEqual(openapi["Scale"]["multipleOf"], 5)
 
+    def test_brand_pace_names_the_three_presets_in_both_documents(self) -> None:
+        import json
+        openapi = self.load("hub")["components"]["schemas"]
+        document = json.loads((ROOT / "schemas/hub/appearance.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual(openapi["BrandPace"]["enum"], ["calm", "normal", "lively"])
+        self.assertEqual(document["$defs"]["brandPace"]["enum"], ["calm", "normal", "lively"])
+        self.assertEqual(openapi["Motion"]["properties"]["brand_pace"]["$ref"], "#/components/schemas/BrandPace")
+        self.assertNotIn("brand_pace", openapi["Motion"]["required"])
+
 
 class OpenApiExampleTests(unittest.TestCase):
     """Example bodies validated against the component schemas of the OpenAPI documents."""

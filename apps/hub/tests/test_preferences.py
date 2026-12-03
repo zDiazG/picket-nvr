@@ -254,7 +254,11 @@ def test_the_stored_document_is_json_the_hub_wrote(admin):
 def motion(**change) -> dict:
     return {"enabled": True, "categories": {"brand": True, "recording": True, "interface": True},
             "brand": {"glance": True, "blink": True, "pupil": True}, "users_may_change": True,
-            "follow_system": {"brand": False, "recording": False, "interface": False}, **change}
+            "follow_system": {"brand": False, "recording": False, "interface": False}, "brand_pace": "normal", **change}
+
+
+def without(document: dict, key: str) -> dict:
+    return {k: v for k, v in document.items() if k != key}
 
 
 def override(enabled=None, categories=None, brand=None, follow_system=None) -> dict:
@@ -332,6 +336,48 @@ def test_a_user_stores_motion_overrides_as_given(admin, viewer):
 def test_malformed_motion_overrides_are_a_400(admin, bad):
     response = put_me(admin, motion=bad)
     assert response.status_code == 400 and response.json()["code"] == "invalid_request", bad
+
+
+@pytest.mark.parametrize("pace", ["calm", "normal", "lively"])
+def test_an_admin_stores_each_brand_pace(admin, viewer, pace):
+    response = put(admin, appearance(motion=motion(brand_pace=pace)))
+    assert response.status_code == 200, response.text
+    assert response.json()["motion"]["brand_pace"] == pace
+    assert viewer.get(f"{API}/settings/appearance").json()["motion"]["brand_pace"] == pace
+
+
+def test_brand_pace_is_normal_until_an_admin_sets_it(admin):
+    assert admin.get(f"{API}/settings/appearance").json()["motion"]["brand_pace"] == "normal"
+
+
+def test_a_write_without_brand_pace_keeps_the_stored_one(admin):
+    assert put(admin, appearance(motion=motion(brand_pace="lively"))).status_code == 200
+    response = put(admin, appearance(motion=without(motion(), "brand_pace")))
+    assert response.status_code == 200, response.text
+    assert response.json()["motion"]["brand_pace"] == "lively"
+    kept = put(admin, appearance(default_scale=110))                            # no motion in the body
+    assert kept.status_code == 200 and kept.json()["motion"]["brand_pace"] == "lively"
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw:
+        value = json.loads(raw.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()[0])
+    assert value["motion"]["brand_pace"] == "lively"
+
+
+def test_a_document_stored_without_brand_pace_reads_as_normal(admin):
+    old = appearance(motion=without(motion(brand_pace="calm"), "brand_pace"))
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw, raw:
+        raw.execute("INSERT INTO settings(key, value) VALUES ('appearance', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(old),))
+    body = admin.get(f"{API}/settings/appearance").json()
+    assert body["motion"]["brand_pace"] == "normal"
+    assert body["motion"] == motion()
+
+
+@pytest.mark.parametrize("bad", ["instant", "Lively", "", 1, None])
+def test_an_unknown_brand_pace_is_refused_and_nothing_changes(admin, bad):
+    assert put(admin, appearance(motion=motion(brand_pace="calm"))).status_code == 200
+    response = put(admin, appearance(motion=motion(brand_pace=bad)))
+    assert response.status_code == 400 and response.json()["code"] == "invalid_request", bad
+    assert admin.get(f"{API}/settings/appearance").json()["motion"]["brand_pace"] == "calm"
 
 
 # -- instance time zone and capture defaults -------------------------------------------------

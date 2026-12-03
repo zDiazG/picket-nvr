@@ -75,6 +75,11 @@ export const ptBR: Record<MessageKey, string> = {
   'shell.pendingBadge.other': '{count} aguardando aprovação',
   'shell.pendingSr.one': ', {count} aguardando aprovação',
   'shell.pendingSr.other': ', {count} aguardando aprovação',
+  'animations.pace.label': 'Ritmo do olho da logo',
+  'animations.pace.calm': 'Calmo',
+  'animations.pace.normal': 'Normal',
+  'animations.pace.lively': 'Animado',
+  'animations.pace.help': 'Tempo médio entre os movimentos do olho da logo: calmo a cada 40 s, normal a cada 15 s, animado a cada 7 s.',
 
   // Navigation
   'nav.live': 'Ao vivo',

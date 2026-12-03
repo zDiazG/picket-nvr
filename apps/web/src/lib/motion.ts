@@ -1,4 +1,5 @@
 import type { Motion, MotionOverride } from '../api/types.ts';
+import { PACES, type Pace } from './eye/scheduler.ts';
 
 /**
  * Animation switches. The hub stores the instance switches (appearance.motion) and each
@@ -18,7 +19,15 @@ export const DEFAULT_MOTION: Motion = {
   brand: { glance: true, blink: true, pupil: true },
   users_may_change: true,
   follow_system: { brand: false, recording: false, interface: false },
+  brand_pace: 'normal',
 };
+
+export const PACE_NAMES = Object.keys(PACES) as Pace[];
+
+/** The instance's logo eye pace. An unknown or missing value reads as normal. */
+export function paceOf(value: unknown): Pace {
+  return PACE_NAMES.includes(value as Pace) ? (value as Pace) : 'normal';
+}
 
 export const EMPTY_OVERRIDE: MotionOverride = {
   enabled: null,
@@ -47,6 +56,8 @@ export const DEFAULT_TEST: MotionTest = {
 export interface EffectiveMotion {
   categories: Record<MotionCategory, boolean>;
   brand: Record<BrandAction, boolean>;
+  /** The logo eye's rhythm, from the instance. */
+  pace: Pace;
   pauseScale: number;
   testing: boolean;
 }
@@ -111,7 +122,7 @@ export function effectiveMotion(
       }
     }
   }
-  return { categories, brand, pauseScale: testing && test ? clampScale(test.pauseScale) : 1, testing };
+  return { categories, brand, pace: paceOf(inst.brand_pace), pauseScale: testing && test ? clampScale(test.pauseScale) : 1, testing };
 }
 
 /** Sets data-motion-brand, data-motion-recording and data-motion-interface on the root element. */

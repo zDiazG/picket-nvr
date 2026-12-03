@@ -73,6 +73,11 @@ export const en = {
   'shell.pendingBadge.other': '{count} waiting for approval',
   'shell.pendingSr.one': ', {count} waiting for approval',
   'shell.pendingSr.other': ', {count} waiting for approval',
+  'animations.pace.label': 'Logo eye pace',
+  'animations.pace.calm': 'Calm',
+  'animations.pace.normal': 'Normal',
+  'animations.pace.lively': 'Lively',
+  'animations.pace.help': 'Time between logo eye movements on average: calm about every 40 s, normal about every 15 s, lively about every 7 s.',
 
   // Navigation
   'nav.live': 'Live',
