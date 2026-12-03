@@ -136,6 +136,8 @@ export const ptBR: Record<MessageKey, string> = {
   'clip.playAria': 'Reproduzir {heading}',
   'clip.expired': 'Gravação expirada',
   'clip.download': 'Baixar',
+  'clip.timeline': 'Abrir na linha do tempo',
+  'clip.timelineAria': 'Abrir {heading} na linha do tempo da câmera',
   'clip.downloadAria': 'Baixar {heading}',
   'transport.group': 'Controles de reprodução',
   'transport.backAria': 'Voltar {step}',

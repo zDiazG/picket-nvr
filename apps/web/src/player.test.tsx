@@ -34,11 +34,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Opens the camera page at 18:00 UTC with a fully recorded day. */
-async function open(routes: Record<string, Handler> = {}) {
-  vi.useFakeTimers({ toFake: ['Date'] });
+/**
+ * Opens the camera page at 18:00 UTC with a fully recorded day. `intervals` also fakes the timers
+ * that poll (the clip markers refresh each minute while the bar follows the present).
+ */
+async function open(routes: Record<string, Handler> = {}, { hash = '#/camera/cam01', intervals = false } = {}) {
+  vi.useFakeTimers({ toFake: intervals ? ['Date', 'setInterval', 'clearInterval'] : ['Date'] });
   vi.setSystemTime(new Date(NOW));
-  window.location.hash = '#/camera/cam01';
+  window.location.hash = hash;
   const hub = stubHub({
     'GET /me': () => json(200, ME),
     'GET /cameras/cam01': () => json(200, camera('cam01', 'Front door')),
@@ -445,5 +448,48 @@ describe('recent clips', () => {
       'GET /exports': () => json(200, { jobs: [], quota: { used_bytes: 0, max_bytes: 100 } }),
     });
     expect(await screen.findByText('No clips or events yet.')).toBeInTheDocument();
+  });
+});
+
+describe('opening at a moment (?at=)', () => {
+  const AT = '2026-11-14T10:00:00.000Z';
+  const NO_CLIPS = { 'GET /cameras/cam01/clips': () => json(200, { clips: [], next_cursor: null }) };
+  /** Lets the answers of the fake hub reach the page. */
+  const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 0)));
+
+  it('starts the recording at that moment once the clip markers are in, and does not start it again when they reload', async () => {
+    const { hub, user } = await open(NO_CLIPS, { hash: `#/camera/cam01?at=${encodeURIComponent(AT)}`, intervals: true });
+    await waitFor(() => expect(position()).toHaveTextContent('2026-11-14 10:00:00'));
+    expect(lastLoaded()).toContain('/cameras/cam01/playlist?');
+    expect(lastLoaded()).toContain('from=2026-11-14T10:00:00Z');
+
+    // Move on by hand, then let the minute refresh of the clip markers run.
+    fireEvent.change(screen.getByLabelText('Go to'), { target: { value: '11:00:00' } });
+    await user.click(screen.getByRole('button', { name: 'Go' }));
+    await waitFor(() => expect(position()).toHaveTextContent('2026-11-14 11:00:00'));
+    const before = hub.find('GET', '/cameras/cam01/clips').length;
+    act(() => void vi.advanceTimersByTime(60_000));
+    await waitFor(() => expect(hub.find('GET', '/cameras/cam01/clips').length).toBeGreaterThan(before));
+    await settle();
+    expect(position()).toHaveTextContent('2026-11-14 11:00:00');
+  });
+
+  it('ignores a moment still to come and stays live', async () => {
+    const future = new Date(Date.parse(NOW) + 3_600_000).toISOString();
+    const { hub } = await open(NO_CLIPS, { hash: `#/camera/cam01?at=${encodeURIComponent(future)}` });
+    await waitFor(() => expect(hub.find('GET', '/cameras/cam01/clips').length).toBeGreaterThan(0));
+    await settle();
+    expect(screen.getByText('LIVE')).toBeInTheDocument();
+    expect(screen.queryByTestId('position-label')).toBeNull();
+    expect(loaded.some((u) => u.includes('/cameras/cam01/playlist'))).toBe(false);
+  });
+
+  it('ignores a value that is not a time and stays live', async () => {
+    const { hub } = await open(NO_CLIPS, { hash: '#/camera/cam01?at=garbage' });
+    await waitFor(() => expect(hub.find('GET', '/cameras/cam01/clips').length).toBeGreaterThan(0));
+    await settle();
+    expect(screen.getByText('LIVE')).toBeInTheDocument();
+    expect(screen.queryByTestId('position-label')).toBeNull();
+    expect(loaded.some((u) => u.includes('/cameras/cam01/playlist'))).toBe(false);
   });
 });

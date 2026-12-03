@@ -192,6 +192,21 @@ describe('Media page, 24/7 recording', () => {
     expect(cards.map((c) => c.getAttribute('data-kind'))).toEqual(['continuous']);
   });
 
+  it('links an hour to its start on the camera page, and a manual clip has no such link', async () => {
+    open([withActions('cam01', 'Front door', FULL)], routes);
+    const cards = await screen.findAllByRole('article');
+    const hour = cards[1] as HTMLElement;
+    const heading = hour.querySelector('p[title]')?.getAttribute('title');
+    expect(heading).toBeTruthy();
+    const link = within(hour).getByRole('link', { name: `Open ${heading} in the camera timeline` });
+    expect(link).toHaveTextContent('Open in timeline');
+    const href = link.getAttribute('href') ?? '';
+    expect(href).toContain('#/camera/cam01?at=');
+    expect(new URLSearchParams(href.split('?')[1]).get('at')).toBe(hourAgoStart().toISOString());
+    expect(within(cards[0] as HTMLElement).queryByRole('link', { name: /in the camera timeline$/ })).toBeNull();
+    expect(within(cards[0] as HTMLElement).queryByText('Open in timeline')).toBeNull();
+  });
+
   it('asks no coverage for a camera with only the live grant', async () => {
     const hub = open([withActions('cam01', 'Front door', ['view_live'])], routes);
     await screen.findAllByRole('article');

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { getCamera, getCoverage } from '../api/client.ts';
 import type { Camera, Interval } from '../api/types.ts';
 import { useHotkeys } from '../lib/keyboard.ts';
@@ -45,10 +45,13 @@ function seekTo(player: HTMLVideoElement, seconds: number): void {
 
 export function CameraRoute() {
   const { id = '' } = useParams();
-  return <CameraPage key={id} id={id} />;
+  const [params] = useSearchParams();
+  const at = Date.parse(params.get('at') ?? '');
+  // ?at=<UTC time> opens the recording at that moment, as the Media page's 24/7 cards link it.
+  return <CameraPage key={id} id={id} startAt={Number.isNaN(at) ? null : at} />;
 }
 
-function CameraPage({ id }: { id: string }) {
+function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   const tr = useT();
   const timeZone = useTimeZone();
   const now = useNow(30_000);
@@ -162,6 +165,24 @@ function CameraPage({ id }: { id: string }) {
     },
     [clipAt, reveal, timeZone],
   );
+
+  // A link with ?at= plays the recording there once, after the clip markers are known (a clip file
+  // covering that moment plays in full HD); a moment in the future is ignored.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || startAt === null || dayClips.status === 'loading') return;
+    if (startAt >= nowMs()) {
+      opened.current = true;
+      return;
+    }
+    // Started from a timer, like a click, not inside the effect. The guard is set when it fires, so
+    // a cleanup before then (Strict Mode, a reload of the markers) leaves the next run to start it.
+    const timer = setTimeout(() => {
+      opened.current = true;
+      play(startAt);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [startAt, dayClips.status, play]);
 
   const goLive = () => {
     setClip(null);

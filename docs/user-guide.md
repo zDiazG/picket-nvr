@@ -193,8 +193,9 @@ Each clip card shows a still picture, a title with the camera, the start time an
 Below the clips of each day, a folded **24/7 recording** row holds the continuous recording, one
 card per hour. These cards carry a **24/7 · SD** mark on the picture and a coloured edge, a title
 such as `cam01 · 26/11/2026 08:00–09:00 · SD · 24/7`, and the recorded minutes with any gaps. An
-hour plays as one piece across the recording's internal joins. Only viewers with archive access see
-24/7 recording.
+hour plays as one piece across the recording's internal joins. **Open in timeline** opens the
+camera page and plays the recording from the start of that hour. 24/7 hours cannot be downloaded
+yet. Only viewers with archive access see 24/7 recording.
 
 ### Play a clip
 
