@@ -9,6 +9,10 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub `UserSettings.language` (`Language`: `en` or `pt-BR`; null follows the instance) and
+  `Appearance.default_language` (null follows the browser's language). Both are optional in
+  writes; an omitted value keeps the stored one. A value outside the list is a 400
+  `invalid_request`.
 - Hub `UserNotifySettings.categories` (`NotifyCategories`: `camera_offline`, `recording_stopped`,
   `capture_activity`, `node_health`, `account_pending`) says what the user wants to hear about.
   In a write it is optional (`NotifyCategoriesWrite`); an omitted category keeps its stored value.
