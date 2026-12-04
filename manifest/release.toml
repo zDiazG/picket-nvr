@@ -2,12 +2,12 @@
 # All components live in this repository. During development each component follows `dev`;
 # a release replaces every `ref` with a tag or a full commit SHA.
 #
-# `path` is the component directory. `replica` is the GitHub replica of the whole repository.
+# `path` is the component directory. `source` is the public URL of the whole repository.
 
 schema = 1
 release = "unreleased"
 repository = "picket-nvr"
-replica = "https://github.com/zDiazG/picket-nvr.git"
+source = "https://github.com/zDiazG/picket-nvr.git"
 
 [components.contracts]
 path = "contracts"

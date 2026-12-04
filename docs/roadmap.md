@@ -31,8 +31,8 @@ In the order they are expected:
    notifications while a page is open are built.
 2. Motion and object detection in the vision node, events and review items, and scheduled
    capture.
-3. Interface languages beyond English and Brazilian Portuguese coverage of every screen, with
-   the language stored on the account.
+3. Interface languages beyond English and Brazilian Portuguese. Both are built, and the choice
+   is stored on the account.
 4. Logs and metrics, node settings, range exports (including 24/7 recording), groups, TOTP, the
    setup checklist, and node enrolment through the hub API.
 

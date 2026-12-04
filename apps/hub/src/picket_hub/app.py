@@ -42,7 +42,7 @@ from .storage_client import StorageClient, StorageStatus, StorageUnavailable
 
 log = logging.getLogger("picket_hub")
 
-SOURCE_URL = "https://github.com/zDiazG/picket-hub"
+SOURCE_URL = "https://github.com/zDiazG/picket-nvr"
 API = "/api/v1"
 TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")
 RANGE = re.compile(r"^bytes=[0-9]+-[0-9]*$")

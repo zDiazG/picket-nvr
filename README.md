@@ -19,6 +19,9 @@ hub is down, and has an emergency viewer of its own.
 - PTZ with control leases and saved positions.
 - Accounts with admin approval, per-camera grants, an audit log, and camera administration
   (add, probe, port discovery, stream test).
+- Browser notifications while a Picket tab is open: camera offline, 24/7 recording stopped,
+  manual recordings, node health and pending accounts. Off until each user turns them on.
+- Interface in English and Brazilian Portuguese, chosen per account or by an instance default.
 - Emergency viewer on the storage node that works without the hub.
 - A deploy tool that installs, upgrades, backs up and rolls back each role through a restricted
   root helper.
