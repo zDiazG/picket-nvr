@@ -94,14 +94,14 @@ export function Shell({ children }: { children: ReactNode }) {
                 to={n.to}
                 aria-current={active ? 'page' : undefined}
                 title={label}
-                className={`flex min-w-[4.5rem] flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] md:min-w-0 md:flex-none md:rounded-md md:p-2.5 ${
+                className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] md:min-w-0 md:flex-none md:rounded-md md:p-2.5 ${
                   mode === 'rail' ? '' : 'lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm'
                 } ${
                   active ? 'bg-panel2 text-accent' : 'text-muted hover:bg-panel2 hover:text-fg'
                 } ${n.id === 'settings' ? 'md:mt-auto' : ''}`}
               >
                 <Icon name={n.id} />
-                <span className={mode === 'rail' ? 'md:sr-only' : 'md:sr-only lg:not-sr-only'}>{label}</span>
+                <span className={mode === 'rail' ? 'sr-only' : 'sr-only lg:not-sr-only'}>{label}</span>
                 {n.id === 'users' && pending > 0 && (
                   <span className={`badge ${mode === 'rail' ? '' : 'lg:ml-auto'}`} title={tp('shell.pendingBadge', pending)}>
                     <span aria-hidden="true">{pending}</span>

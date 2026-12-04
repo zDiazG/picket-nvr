@@ -233,7 +233,8 @@ Each press moves the camera for a short fixed time, then the camera stops.
 
 Pad controls:
 
-- **Float** moves the pad over the page. **Dock** puts it under the timeline.
+- **Float** moves the pad over the page. **Dock** puts it under the timeline. On a phone the pad is
+  always under the timeline, so Float and Dock are not shown there.
 - **Keep open** stops the pad from hiding.
 - **Hide** closes the pad. A small tab stays at the edge of the window so you can open it again.
 

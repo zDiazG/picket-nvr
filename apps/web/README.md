@@ -180,6 +180,9 @@ to the hub use UTC.
 - Shift with the arrow keys pans and tilts. Shift with Page Up and Page Down zooms.
 - The pad floats over the page by default. Dock puts it under the timeline. Float returns it
   to the page. Keep open (pin) stops it from hiding. Hide hides it at once.
+- Below 768 px the pad is always docked, whatever the stored choice, and Float and Dock are not
+  shown, so the pad does not cover the clips or the timeline. The stored choice applies again on a
+  wider screen.
 - A floating pad hides after 12 s when it was not used and 25 s after its last use. It waits
   while the pointer is on it. A hidden pad leaves a PTZ tab on the window edge it sat closest
   to.
@@ -278,9 +281,9 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
   Below 1024 px the menu already is a rail, so the button hides it. The choice is kept per user in
   this browser (`src/lib/sidebar.ts`).
 - Dark and light themes use CSS variables. The theme follows the OS until the user picks one.
-- The shell wraps every page. Phones get a bottom bar, widths from 768 px get an icon rail, and
-  widths from 1024 px get a labelled sidebar. The nav lists only the areas the signed-in role may
-  use.
+- The shell wraps every page. Phones get a bottom bar of icons (the labels stay for screen readers),
+  widths from 768 px get an icon rail, and widths from 1024 px get a labelled sidebar. The nav lists
+  only the areas the signed-in role may use.
 - Usable at phone width.
 
 ### Animations

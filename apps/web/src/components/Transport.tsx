@@ -229,7 +229,7 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
       </form>
       {timeError && <span role="alert" className="text-sm text-danger">{timeError}</span>}
 
-      <div className="flex min-w-0 flex-1 justify-center">{extra}</div>
+      <div className="flex flex-1 justify-center">{extra}</div>
 
       <div className="flex items-center gap-2">
         <button type="button" className="btn !min-h-7 text-sm" onClick={onLive} disabled={live} title={t('transport.goLiveTitle')}>{t('transport.goLive')}</button>
