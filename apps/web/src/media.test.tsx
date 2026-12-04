@@ -133,7 +133,7 @@ describe('Media page', () => {
 
   it('shows the error when every camera fails and a plain note when there is nothing', async () => {
     open([withActions('cam01', 'Front door', FULL)], { 'GET /cameras/cam01/clips': () => apiError(503, 'node_unreachable', 'The node is down.') });
-    expect(await screen.findByRole('alert')).toHaveTextContent('The node is down.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The storage node cannot be reached right now. Nothing was changed.');
   });
 
   it('pages a long list instead of drawing it all', async () => {

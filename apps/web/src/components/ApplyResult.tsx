@@ -1,5 +1,5 @@
 import type { CameraApplyResult } from '../api/types.ts';
-import { describeNodeCode } from '../lib/camera-admin.ts';
+import { describeNodeResult } from '../lib/camera-admin.ts';
 import { t, useT, type MessageKey } from '../i18n/index.ts';
 import { NODE_ROLE, labelFor } from '../i18n/labels.ts';
 
@@ -32,7 +32,7 @@ export function ApplyResult({ result, doing }: { result: CameraApplyResult; doin
       <p className={tone}>{headline}</p>
       <ul aria-label={tr('apply.nodesAria')} className="space-y-1">
         {result.nodes.map((n) => {
-          const detail = describeNodeCode(n.code) ?? n.message;
+          const detail = describeNodeResult(n.code, n.message);
           return (
             <li key={`${n.role}-${n.node_id}`} className="rounded border border-line px-2 py-1">
               <span className="font-medium">{n.node_id}</span> <span className="text-muted">({labelFor(tr, NODE_ROLE, n.role)})</span>:{' '}

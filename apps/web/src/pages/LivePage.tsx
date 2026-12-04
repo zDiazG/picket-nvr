@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { listCameras } from '../api/client.ts';
+import { HubError, listCameras } from '../api/client.ts';
 import type { Camera } from '../api/types.ts';
 import { LiveView } from '../components/LiveView.tsx';
 import { PtzControl, canMove } from '../components/PtzControl.tsx';
+import { describeHubError } from '../lib/errors.ts';
 import { t, useT } from '../i18n/index.ts';
 import { CAPTURE, labelFor } from '../i18n/labels.ts';
 
@@ -32,7 +33,7 @@ export function LivePage() {
     listCameras(ctl.signal)
       .then((c) => setCameras(c.filter((x) => x.actions.includes('view_live'))))
       .catch((e: unknown) => {
-        if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : t('live.loadError'));
+        if (!ctl.signal.aborted) setError(e instanceof HubError ? describeHubError(e) : t('live.loadError'));
       });
     return () => ctl.abort();
   }, []);

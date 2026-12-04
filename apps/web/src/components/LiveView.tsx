@@ -3,6 +3,7 @@ import { HubError, createLiveSession, deleteLiveSession, newSessionId } from '..
 import type { LiveSession } from '../api/types.ts';
 import { HlsPlayer, backoffMs, type PlayerFailure } from './HlsPlayer.tsx';
 import { t, useT } from '../i18n/index.ts';
+import { describeHubError } from '../lib/errors.ts';
 
 /** The manifest the player loads: the HLS path when the hub gives one, else the session path itself. */
 export function liveManifestPath(s: LiveSession): string {
@@ -46,7 +47,7 @@ export function LiveView({ cameraId, className, controls = false, mediaRef }: Pr
           err instanceof HubError
             ? err.code === 'codec_unsupported'
               ? t('live.codecUnsupported')
-              : err.message
+              : describeHubError(err)
             : t('live.hubUnreachable');
         // A refused grant or codec will not fix itself; anything else is worth retrying.
         const permanent = err instanceof HubError && [401, 403, 404, 409].includes(err.status);
