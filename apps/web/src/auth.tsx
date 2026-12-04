@@ -3,6 +3,7 @@ import { HubError, changePassword, getMe, getSetupState, setupAdmin, signIn, sig
 import type { Me, Registration, SetupAdmin } from './api/types.ts';
 import { clearAudioPreference } from './lib/audio.ts';
 import { clearMotionTest } from './lib/motion.ts';
+import { describeHubError } from './lib/errors.ts';
 
 export type AuthState =
   | { status: 'loading' }
@@ -45,7 +46,7 @@ export async function resolveAuth(signal?: AbortSignal): Promise<AuthState> {
     return fromMe(await getMe(signal));
   } catch (err) {
     if (!(err instanceof HubError) || err.status !== 401) {
-      return { status: 'error', message: err instanceof HubError ? err.message : 'The hub cannot be reached.' };
+      return { status: 'error', message: describeHubError(err) };
     }
     // The login session has ended: its sound preference and any animation test end with it.
     clearAudioPreference();

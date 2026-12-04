@@ -468,8 +468,8 @@ This browser keeps the language it showed last, so the sign-in page starts in th
 first visit with no choice on the account follows the browser: Portuguese gives Português (Brasil),
 anything else gives English.
 
-Some text stays in English: the checks on a TOML import, and error text from the hub for cases the
-web does not name.
+Error text from a node for a case the web does not name, and the syntax detail of a TOML parse
+error, stay in English.
 
 ### Time zone
 

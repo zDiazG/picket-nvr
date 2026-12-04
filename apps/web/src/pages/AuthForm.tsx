@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { HubError } from '../api/client.ts';
 import { Brand } from '../components/Brand.tsx';
 import { t, useT } from '../i18n/index.ts';
+import { describeHubError } from '../lib/errors.ts';
 
 /** NewUserName in the contract: 3 to 32 characters, lowercase. */
 export const NEW_USER_NAME_PATTERN = '[a-z0-9][a-z0-9._\\-]{2,31}';
@@ -41,7 +42,7 @@ export function describeAuthError(err: unknown): string {
   if (err.status === 429) {
     return err.retryAfter ? t('auth.err.rateLimitedFor', { seconds: err.retryAfter }) : t('auth.err.rateLimited');
   }
-  return err.message;
+  return describeHubError(err);
 }
 
 /** Runs an async submit with busy and error state. */

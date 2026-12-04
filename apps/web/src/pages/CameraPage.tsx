@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { getCamera, getCoverage } from '../api/client.ts';
+import { HubError, getCamera, getCoverage } from '../api/client.ts';
 import type { Camera, Interval } from '../api/types.ts';
 import { useHotkeys } from '../lib/keyboard.ts';
 import { useClips, type ClipItem } from '../lib/clips.ts';
+import { describeHubError } from '../lib/errors.ts';
 import { ClipPlayer } from '../components/ClipPlayer.tsx';
 import { DAY_MS, clampEnd, edgeForDay, presentEnd, spanEnding } from '../lib/window.ts';
 import { CoverageBar } from '../components/CoverageBar.tsx';
@@ -100,7 +101,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
     getCamera(id, ctl.signal)
       .then(setCamera)
       .catch((e: unknown) => {
-        if (!ctl.signal.aborted) setCameraError(e instanceof Error ? e.message : t('camera.notFound'));
+        if (!ctl.signal.aborted) setCameraError(e instanceof HubError ? describeHubError(e) : t('camera.notFound'));
       });
     return () => ctl.abort();
   }, [id]);
@@ -120,7 +121,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
           setCoverageError(null);
         })
         .catch((e: unknown) => {
-          if (!ctl.signal.aborted) setCoverageError(e instanceof Error ? e.message : t('camera.coverageError'));
+          if (!ctl.signal.aborted) setCoverageError(e instanceof HubError ? describeHubError(e) : t('camera.coverageError'));
         });
     };
     load();

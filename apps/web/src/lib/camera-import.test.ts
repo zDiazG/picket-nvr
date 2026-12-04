@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setCsrfToken } from '../api/client.ts';
+import { setLocale } from '../i18n/index.ts';
 import { apiError, json, stubHub, type Handler } from '../test/hub.ts';
 import {
   MAX_CAMERAS,
@@ -316,5 +317,52 @@ onvif = "192.0.2.41"
   it('never puts a password in an outcome', async () => {
     const { go } = run({ 'POST /cameras': () => apiError(422, 'auth_failed', 'refused') });
     expect(JSON.stringify(await go())).not.toContain(SECRET);
+  });
+});
+
+describe('camera import in pt-BR', () => {
+  beforeEach(() => {
+    setCsrfToken(null);
+    setLocale('pt-BR');
+  });
+  afterEach(() => setLocale('en'));
+
+  const o: PlanOptions = { mode: 'replace', updateAddresses: false, defaultNode: 'storage-1', sharedLogin: null };
+
+  it('translates the file and field checks and keeps the TOML names', () => {
+    expect(parseImport('x = 1\n').fileErrors).toEqual(['Nenhuma tabela [[camera]] encontrada. Cada câmera começa com uma linha [[camera]].']);
+    expect(parseImport('[[camera]]\n').cameras[0]?.errors).toEqual([
+      'id é obrigatório.',
+      'name é obrigatório.',
+      'onvif (o endereço da câmera, host ou host:porta) é obrigatório.',
+    ]);
+    expect(parseImport('[[camera]]\nid = "a"\nname = "A"\nonvif = "192.0.2.1"\nprofile = "high"\n').cameras[0]?.errors).toEqual([
+      'profile deve ser main, sub, primary ou secondary.',
+    ]);
+  });
+
+  it('translates the planned changes and the missing login', () => {
+    const text = '[[camera]]\nid = "cam01"\nname = "Porch"\nonvif = "192.0.2.1"\nprofile = "main"\n[[camera]]\nid = "new1"\nname = "Nova"\nonvif = "192.0.2.2"\n';
+    const plan = buildPlan(parseImport(text).cameras, [{ id: 'cam01', name: 'Front door', profile: 'sub' }], { ...o, mode: 'merge' });
+    expect(plan[0]?.changes).toEqual(['nome para "Porch"', 'perfil 24/7 para main']);
+    expect(plan[1]?.errors).toEqual(['Nenhum login: informe username e password, use_login_of ou escolha um login abaixo.']);
+  });
+
+  it('translates the outcome of a removal', async () => {
+    const plan = buildPlan([], [{ id: 'old', name: 'Old', profile: 'sub' }], o);
+    const h = stubHub({ 'DELETE /cameras/old': () => json(200, { status: 'complete', camera: null, nodes: [] }) });
+    const out = await applyPlan(plan, o, readSecrets('', null), () => undefined);
+    expect(h.calls.map((c) => `${c.method} ${c.path}`)).toEqual(['DELETE /cameras/old']);
+    expect(out[0]?.message).toBe('Removida. As gravações dela continuam sob a política de retenção.');
+  });
+
+  it('translates a refused create and says that the removal was skipped', async () => {
+    const text = '[[camera]]\nid = "new1"\nname = "Nova"\nonvif = "192.0.2.9"\nusername = "u"\npassword = "p"\nstorage_node = "storage-1"\n';
+    const plan = buildPlan(parseImport(text).cameras, [{ id: 'old', name: 'Old', profile: 'sub' }], o);
+    stubHub({ 'POST /cameras': () => apiError(409, 'camera_exists', 'a camera with this id exists') });
+    const out = await applyPlan(plan, o, readSecrets(text, null), () => undefined);
+    expect(out.map((r) => [r.id, r.status])).toEqual([['new1', 'failed'], ['old', 'not-attempted']]);
+    expect(out[0]?.message).toBe('Já existe uma câmera com este ID. Escolha outro ID.');
+    expect(out[1]?.message).toContain('Remoção ignorada');
   });
 });

@@ -3,6 +3,7 @@ import { acquirePtzControl, createPtzPreset, deletePtzPreset, HubError, listPtzP
 import type { Camera, PtzCommand, PtzPreset } from '../api/types.ts';
 import { HIDE_AFTER_USE_MS, HIDE_UNUSED_MS, PRESS_SPEED, createPtzPulse, readPtzView, writePtzView, type PtzPulse, type PtzVector, type PtzView } from '../lib/ptz.ts';
 import { useResource } from '../lib/resource.ts';
+import { describeHubError } from '../lib/errors.ts';
 import { t, useT, type MessageKey } from '../i18n/index.ts';
 import { FloatingBox } from './FloatingBox.tsx';
 import { Unavailable } from './ResourceView.tsx';
@@ -33,11 +34,11 @@ export function describePtzError(err: unknown): string {
       if (err.code === 'ptz_control_held') {
         return t('ptz.err.held', { seconds: err.retryAfter ?? 15 });
       }
-      return t('ptz.err.busy', { detail: err.message });
+      return t('ptz.err.busy', { detail: describeHubError(err) });
     case 503:
       return t('ptz.err.nodeUnreachable');
     default:
-      return err.message;
+      return describeHubError(err);
   }
 }
 

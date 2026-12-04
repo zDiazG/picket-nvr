@@ -1,6 +1,7 @@
 import { HubError } from '../api/client.ts';
 import { t, type MessageKey } from '../i18n/index.ts';
 import type { StorageProfile } from '../api/types.ts';
+import { describeHubCode, describeHubError } from './errors.ts';
 
 /** Same pattern as CameraConnection.address in the hub contract. */
 export const ADDRESS = /^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$/;
@@ -42,6 +43,14 @@ export function describeNodeCode(code: string | undefined): string | undefined {
   return key === undefined ? undefined : t(key);
 }
 
+/**
+ * The words for one node's result: the wizard's own wording, then the hub's wording for the code,
+ * then the node's message. Only the last one is the node's English text.
+ */
+export function describeNodeResult(code: string | undefined, message: string | undefined): string | undefined {
+  return describeNodeCode(code) ?? describeHubCode(code) ?? message;
+}
+
 /** Plain words for the hub's camera-management refusals; the node's own message is appended when it adds detail. */
 export function describeCameraError(err: unknown): string {
   if (!(err instanceof HubError)) return t('camera.err.hubUnreachable');
@@ -73,6 +82,6 @@ export function describeCameraError(err: unknown): string {
     case 'not_found':
       return t('camera.err.notFound');
     default:
-      return err.message;
+      return describeHubError(err);
   }
 }

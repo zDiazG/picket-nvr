@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HubError } from '../api/client.ts';
 import { t } from '../i18n/index.ts';
+import { describeHubError } from './errors.ts';
 
 export type Resource<T> =
   | { status: 'loading' }
@@ -14,7 +15,7 @@ export function toResource<T>(err: unknown): Resource<T> {
   if (err instanceof HubError) {
     if (err.status === 501) return { status: 'unavailable' };
     if (err.status === 403) return { status: 'forbidden' };
-    return { status: 'error', message: err.message };
+    return { status: 'error', message: describeHubError(err) };
   }
   return { status: 'error', message: t('resource.unreachable') };
 }

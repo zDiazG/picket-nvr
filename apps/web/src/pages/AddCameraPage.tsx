@@ -9,6 +9,7 @@ import {
   ADDRESS,
   IDENTIFIER,
   describeCameraError,
+  describeNodeResult,
   suggestId,
   type Profile,
 } from '../lib/camera-admin.ts';
@@ -467,7 +468,7 @@ function CheckStep(p: CheckProps) {
           {t('addCamera.streamFailed', {
             profile: t(PROFILE_WORD[p.profile]),
             node: test.value.node_id,
-            detail: test.value.failure ? `: ${test.value.failure.message || test.value.failure.code} [${test.value.failure.code}]` : '.',
+            detail: test.value.failure ? `: ${describeNodeResult(test.value.failure.code, test.value.failure.message) || test.value.failure.code} [${test.value.failure.code}]` : '.',
           })}
         </p>
       )}
