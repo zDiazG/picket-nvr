@@ -136,7 +136,7 @@ function statusText(u: User, tr: Translate): string {
 function UserTable({ users, selected, onSelect }: { users: User[]; selected: string | null; onSelect: (id: string) => void }) {
   const tr = useT();
   return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-panel">
+    <div className="relative overflow-x-auto rounded-lg border border-line bg-panel">
       <table className="w-full text-left">
         <caption className="sr-only">{tr('nav.users')}</caption>
         <thead className="text-xs uppercase text-muted">

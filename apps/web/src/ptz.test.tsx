@@ -223,6 +223,16 @@ describe('floating pad', () => {
     expect(region()).toHaveClass('fixed');
   });
 
+  it('is docked on a phone whatever was chosen, and offers no float toggle there', () => {
+    localStorage.setItem('picket.ptz.view', JSON.stringify({ floating: true, box: null, pinned: false }));
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    hubFor();
+    mountPad();
+    expect(screen.getByRole('region', { name: 'Camera movement' })).not.toHaveClass('fixed');
+    expect(screen.queryByRole('button', { name: 'Float' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dock' })).not.toBeInTheDocument();
+  });
+
   it('moves freely by its header and keeps the place where it was dropped', async () => {
     hubFor();
     mountPad();

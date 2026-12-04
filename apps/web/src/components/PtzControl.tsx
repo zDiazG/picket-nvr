@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { acquirePtzControl, createPtzPreset, deletePtzPreset, HubError, listPtzPresets, newSessionId, postPtz } from '../api/client.ts';
 import type { Camera, PtzCommand, PtzPreset } from '../api/types.ts';
 import { HIDE_AFTER_USE_MS, HIDE_UNUSED_MS, PRESS_SPEED, createPtzPulse, readPtzView, writePtzView, type PtzPulse, type PtzVector, type PtzView } from '../lib/ptz.ts';
@@ -17,6 +17,22 @@ const SPEED_CONTROL = false;
 /** The hub drops a control lease 30 s after its last command; take a new one a little before that. */
 const LEASE_FRESH_MS = 25_000;
 const RETAKE = new Set(['ptz_control_expired', 'ptz_control_superseded']);
+
+/** Below 768 px the pad is always docked: a floating pad would cover the clips and the timeline. */
+const PHONE = '(max-width: 767px)';
+
+/** True on a phone-width screen. Without matchMedia (tests) the screen is not a phone. */
+function usePhone(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      const m = window.matchMedia?.(PHONE);
+      m?.addEventListener('change', l);
+      return () => m?.removeEventListener('change', l);
+    },
+    () => window.matchMedia?.(PHONE).matches ?? false,
+    () => false,
+  );
+}
 
 /** The pad shows only for a camera that reports PTZ and a user who holds the ptz action. */
 export function canMove(camera: Camera): boolean {
@@ -75,6 +91,7 @@ function typing(t: EventTarget | null): boolean {
 export function PtzControl({ camera }: { camera: Camera }) {
   const tr = useT();
   const [view, setView] = useState<PtzView>(readPtzView);
+  const canFloat = !usePhone();
   const [speed, setSpeed] = useState(PRESS_SPEED);
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -170,7 +187,7 @@ export function PtzControl({ camera }: { camera: Camera }) {
   const presets = useResource(loadPresets);
 
   // A floating pad that is not pinned hides when left alone: sooner when it was not used.
-  const floating = view.floating;
+  const floating = view.floating && canFloat;
   useEffect(() => {
     if (!floating || view.pinned || !open || held) return;
     const t = window.setTimeout(() => setOpen(false), uses === 0 ? HIDE_UNUSED_MS : HIDE_AFTER_USE_MS);
@@ -270,18 +287,20 @@ export function PtzControl({ camera }: { camera: Camera }) {
           </svg>
         </button>
       )}
-      <button
-        type="button"
-        className={tool}
-        aria-pressed={!floating}
-        title={floating ? tr('ptz.dockTitle') : tr('ptz.floatTitle')}
-        onClick={() => {
-          changeView({ ...view, floating: !floating });
-          setOpen(true);
-        }}
-      >
-        {floating ? tr('ptz.dock') : tr('ptz.float')}
-      </button>
+      {canFloat && (
+        <button
+          type="button"
+          className={tool}
+          aria-pressed={!floating}
+          title={floating ? tr('ptz.dockTitle') : tr('ptz.floatTitle')}
+          onClick={() => {
+            changeView({ ...view, floating: !floating });
+            setOpen(true);
+          }}
+        >
+          {floating ? tr('ptz.dock') : tr('ptz.float')}
+        </button>
+      )}
       {floating && (
         <button type="button" className={tool} aria-label={tr('ptz.hide')} title={tr('ptz.hide')} onClick={() => { setOpen(false); setHeld(false); }}>
           <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
