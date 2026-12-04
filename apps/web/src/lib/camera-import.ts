@@ -2,6 +2,7 @@ import { TomlError, parse } from 'smol-toml';
 import { HubError, createCamera, deleteCamera, patchCamera } from '../api/client.ts';
 import type { CameraApplyResult, CameraConnection, CameraCreate, CameraPatch, StorageProfile } from '../api/types.ts';
 import { ADDRESS, IDENTIFIER, canonicalProfile, describeCameraError, type Profile } from './camera-admin.ts';
+import { t, tp, type MessageKey } from '../i18n/index.ts';
 
 /**
  * Reads the `[[camera]]` tables of a TOML text, either the whole configuration of a node or
@@ -48,98 +49,99 @@ export interface ParsedImport {
 
 const KNOWN = new Set(['id', 'name', 'onvif', 'address', 'profile', 'vendor', 'storage_node', 'verify', 'username', 'password', 'use_login_of']);
 /** Fields of the node files that the hub cannot send, and the reason. */
-const NOT_SENT: Record<string, string> = {
-  credential: 'names a login file on the node, which the browser cannot read; give a username and password or use_login_of',
-  main_path: 'is set on the node, not through the hub',
-  sub_path: 'is set on the node, not through the hub',
-  restreamer_source: 'belongs to the vision node configuration',
-  recording: 'belongs to the vision node configuration',
-  motion: 'belongs to the vision node configuration',
-  detection: 'belongs to the vision node configuration',
-  zone: 'belongs to the vision node configuration',
+const NOT_SENT: Record<string, MessageKey> = {
+  credential: 'import.notSent.login',
+  main_path: 'import.notSent.node',
+  sub_path: 'import.notSent.node',
+  restreamer_source: 'import.notSent.vision',
+  recording: 'import.notSent.vision',
+  motion: 'import.notSent.vision',
+  detection: 'import.notSent.vision',
+  zone: 'import.notSent.vision',
 };
 
 const isTable = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Date);
 
-function text(t: Record<string, unknown>, key: string, errors: string[], opts: { required?: boolean; max?: number } = {}): string | null {
-  const v = t[key];
+function text(table: Record<string, unknown>, key: string, errors: string[], opts: { required?: boolean; max?: number } = {}): string | null {
+  const v = table[key];
   if (v === undefined) {
-    if (opts.required) errors.push(`${key} is required.`);
+    if (opts.required) errors.push(t('import.field.required', { key }));
     return null;
   }
   if (typeof v !== 'string') {
-    errors.push(`${key} must be text in quotes.`);
+    errors.push(t('import.field.notText', { key }));
     return null;
   }
   const s = v.trim();
   if (s === '') {
-    errors.push(`${key} must not be empty.`);
+    errors.push(t('import.field.empty', { key }));
     return null;
   }
   if (opts.max && s.length > opts.max) {
-    errors.push(`${key} is longer than ${opts.max} characters.`);
+    errors.push(t('import.field.tooLong', { key, max: opts.max }));
     return null;
   }
   return s;
 }
 
-function readCamera(t: Record<string, unknown>, index: number): ImportCamera {
+function readCamera(table: Record<string, unknown>, index: number): ImportCamera {
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  const idText = text(t, 'id', errors, { required: true });
-  if (idText !== null && !IDENTIFIER.test(idText)) errors.push('id must start with a lower case letter or digit and use only a-z, 0-9 and dashes, 32 characters at most.');
-  const name = text(t, 'name', errors, { required: true, max: 100 });
+  const idText = text(table, 'id', errors, { required: true });
+  if (idText !== null && !IDENTIFIER.test(idText)) errors.push(t('import.id.format'));
+  const name = text(table, 'name', errors, { required: true, max: 100 });
 
-  const onvif = text(t, 'onvif', errors);
-  const alias = text(t, 'address', errors);
-  if (onvif !== null && alias !== null && onvif !== alias) errors.push('onvif and address differ; give only one.');
+  const onvif = text(table, 'onvif', errors);
+  const alias = text(table, 'address', errors);
+  if (onvif !== null && alias !== null && onvif !== alias) errors.push(t('import.onvif.differ'));
   const address = onvif ?? alias;
-  if (address === null && t.onvif === undefined && t.address === undefined) errors.push('onvif (the camera address, host or host:port) is required.');
+  if (address === null && table.onvif === undefined && table.address === undefined) errors.push(t('import.onvif.required'));
   if (address !== null) {
-    if (address.includes('[')) errors.push('address: a bracketed IPv6 address is not accepted by the hub. Use a host name or an IPv4 address.');
-    else if (!ADDRESS.test(address)) errors.push('address must be a host name or IPv4 address with an optional port, with no scheme or path.');
+    if (address.includes('[')) errors.push(t('import.address.ipv6'));
+    else if (!ADDRESS.test(address)) errors.push(t('import.address.format'));
     else {
       const port = address.includes(':') ? Number(address.split(':')[1]) : null;
-      if (port !== null && (port < 1 || port > 65535)) errors.push('address: the port must be from 1 to 65535.');
+      if (port !== null && (port < 1 || port > 65535)) errors.push(t('import.address.port'));
     }
   }
 
   let profile: Profile | null = null;
-  if (t.profile !== undefined) {
-    const p = typeof t.profile === 'string' ? canonicalProfile(t.profile as StorageProfile) : null;
-    if (p === null) errors.push('profile must be main, sub, primary or secondary.');
+  if (table.profile !== undefined) {
+    const p = typeof table.profile === 'string' ? canonicalProfile(table.profile as StorageProfile) : null;
+    if (p === null) errors.push(t('import.profile.invalid'));
     else profile = p;
   }
 
-  const vendor = text(t, 'vendor', errors, { max: 40 });
-  const storageNode = text(t, 'storage_node', errors);
-  if (storageNode !== null && !IDENTIFIER.test(storageNode)) errors.push('storage_node is not a valid node ID.');
+  const vendor = text(table, 'vendor', errors, { max: 40 });
+  const storageNode = text(table, 'storage_node', errors);
+  if (storageNode !== null && !IDENTIFIER.test(storageNode)) errors.push(t('import.storageNode.invalid'));
   let verify: boolean | null = null;
-  if (t.verify !== undefined) {
-    if (typeof t.verify === 'boolean') verify = t.verify;
-    else errors.push('verify must be true or false.');
+  if (table.verify !== undefined) {
+    if (typeof table.verify === 'boolean') verify = table.verify;
+    else errors.push(t('import.verify.invalid'));
   }
 
-  const username = t.username === undefined ? null : text(t, 'username', errors, { max: 128 });
-  const reuse = t.use_login_of === undefined ? null : text(t, 'use_login_of', errors);
-  if (reuse !== null && !IDENTIFIER.test(reuse)) errors.push('use_login_of is not a valid camera ID.');
+  const username = table.username === undefined ? null : text(table, 'username', errors, { max: 128 });
+  const reuse = table.use_login_of === undefined ? null : text(table, 'use_login_of', errors);
+  if (reuse !== null && !IDENTIFIER.test(reuse)) errors.push(t('import.useLogin.invalid'));
   let login: ImportLogin = { kind: 'none' };
-  if (t.password !== undefined) {
-    if (typeof t.password !== 'string' || t.password === '') errors.push('password must be non-empty text in quotes.');
-    else if (t.password.length > 256) errors.push('password is longer than 256 characters.');
-    else if (username === null) errors.push('password needs a username.');
-    else warnings.push('The password is in the text. It is sent once to the hub and the text is cleared afterwards. Do not share this text.');
+  if (table.password !== undefined) {
+    if (typeof table.password !== 'string' || table.password === '') errors.push(t('import.password.empty'));
+    else if (table.password.length > 256) errors.push(t('import.password.tooLong'));
+    else if (username === null) errors.push(t('import.password.needsUser'));
+    else warnings.push(t('import.warn.passwordInText'));
   }
-  if (username !== null && typeof t.password !== 'string') errors.push('username needs a password.');
-  if (reuse !== null && (username !== null || t.password !== undefined)) errors.push('give a username and password, or use_login_of, not both.');
+  if (username !== null && typeof table.password !== 'string') errors.push(t('import.username.needsPassword'));
+  if (reuse !== null && (username !== null || table.password !== undefined)) errors.push(t('import.login.both'));
   if (reuse !== null) login = { kind: 'reuse', from: reuse };
-  else if (username !== null && typeof t.password === 'string' && t.password !== '') login = { kind: 'own' };
+  else if (username !== null && typeof table.password === 'string' && table.password !== '') login = { kind: 'own' };
 
-  for (const key of Object.keys(t)) {
+  for (const key of Object.keys(table)) {
     if (KNOWN.has(key)) continue;
-    if (key in NOT_SENT) warnings.push(`${key} is ignored: it ${NOT_SENT[key]}.`);
-    else warnings.push(`${key} is not a known field and is ignored.`);
+    const reason = Object.hasOwn(NOT_SENT, key) ? NOT_SENT[key] : undefined;
+    if (reason !== undefined) warnings.push(t('import.warn.ignored', { key, reason: t(reason) }));
+    else warnings.push(t('import.warn.unknownField', { key }));
   }
 
   return {
@@ -161,7 +163,7 @@ export function parseImport(source: string): ParsedImport {
   const empty: ParsedImport = { syntax: null, fileErrors: [], ignoredSections: [], cameras: [] };
   if (source.trim() === '') return empty;
   if (new TextEncoder().encode(source).length > MAX_TEXT_BYTES) {
-    return { ...empty, fileErrors: [`The text is longer than ${MAX_TEXT_BYTES / 1024} KiB.`] };
+    return { ...empty, fileErrors: [t('import.file.tooLong', { size: MAX_TEXT_BYTES / 1024 })] };
   }
   let doc: Record<string, unknown>;
   try {
@@ -173,18 +175,18 @@ export function parseImport(source: string): ParsedImport {
 
   const ignoredSections = Object.keys(doc).filter((k) => k !== 'camera');
   const raw = doc.camera;
-  if (raw === undefined) return { ...empty, ignoredSections, fileErrors: ['No [[camera]] table found. Each camera starts with a line [[camera]].'] };
-  if (isTable(raw)) return { ...empty, ignoredSections, fileErrors: ['Found [camera]. Write [[camera]] with double brackets, once for each camera.'] };
-  if (!Array.isArray(raw) || !raw.every(isTable)) return { ...empty, ignoredSections, fileErrors: ['camera must be a list of [[camera]] tables.'] };
-  if (raw.length > MAX_CAMERAS) return { ...empty, ignoredSections, fileErrors: [`The text has ${raw.length} cameras; the most one import takes is ${MAX_CAMERAS}.`] };
-  if (raw.length === 0) return { ...empty, ignoredSections, fileErrors: ['No [[camera]] table found.'] };
+  if (raw === undefined) return { ...empty, ignoredSections, fileErrors: [t('import.file.noTable')] };
+  if (isTable(raw)) return { ...empty, ignoredSections, fileErrors: [t('import.file.singleBracket')] };
+  if (!Array.isArray(raw) || !raw.every(isTable)) return { ...empty, ignoredSections, fileErrors: [t('import.file.notList')] };
+  if (raw.length > MAX_CAMERAS) return { ...empty, ignoredSections, fileErrors: [tp('import.file.tooMany', raw.length, { max: MAX_CAMERAS })] };
+  if (raw.length === 0) return { ...empty, ignoredSections, fileErrors: [t('import.file.empty')] };
 
   const cameras = raw.map((t, i) => readCamera(t, i + 1));
   const seen = new Map<string, number>();
   for (const c of cameras) {
     if (c.id === '') continue;
     const first = seen.get(c.id);
-    if (first !== undefined) c.errors.push(`id "${c.id}" is already used by camera ${first} in this text.`);
+    if (first !== undefined) c.errors.push(t('import.plan.duplicateId', { id: c.id, index: first }));
     else seen.set(c.id, c.index);
   }
   return { syntax: null, fileErrors: [], ignoredSections, cameras };
@@ -240,31 +242,31 @@ export function buildPlan(cameras: readonly ImportCamera[], existing: readonly E
       patch = {};
       if (c.name !== here.name) {
         patch.name = c.name;
-        changes.push(`name to "${c.name}"`);
+        changes.push(t('import.plan.nameTo', { value: c.name }));
       }
       if (c.profile !== null && c.profile !== here.profile) {
         patch.storage_profile = c.profile;
-        changes.push(`24/7 profile to ${c.profile}`);
+        changes.push(t('import.plan.profileTo', { value: c.profile }));
       }
       if (c.vendor !== null) {
         patch.vendor = c.vendor;
-        changes.push(`vendor to ${c.vendor}`);
+        changes.push(t('import.plan.vendorTo', { value: c.vendor }));
       }
       if (o.updateAddresses) {
         patch.address = c.address;
-        changes.push('address');
+        changes.push(t('import.plan.address'));
       }
-      if (c.login.kind !== 'none') warnings.push('The login is not changed for a camera that exists. Use the camera page to change it.');
+      if (c.login.kind !== 'none') warnings.push(t('import.plan.loginKept'));
       action = changes.length > 0 ? 'update' : 'unchanged';
       if (action === 'unchanged') patch = null;
     } else if (errors.length === 0) {
       action = 'create';
-      if (c.vendor !== null) warnings.push('vendor is not sent for a new camera.');
-      if (!(c.storageNode ?? o.defaultNode)) errors.push('No storage node: name one with storage_node or choose one below.');
-      if (c.login.kind === 'none' && o.sharedLogin === null) errors.push('No login: add a username and password, use_login_of, or a login below.');
+      if (c.vendor !== null) warnings.push(t('import.plan.vendorNotSent'));
+      if (!(c.storageNode ?? o.defaultNode)) errors.push(t('import.plan.noNode'));
+      if (c.login.kind === 'none' && o.sharedLogin === null) errors.push(t('import.plan.noLogin'));
       if (errors.length > 0) action = 'invalid';
     }
-    items.push({ id: c.id || `camera ${c.index}`, name: c.name, action: errors.length > 0 ? 'invalid' : action, changes, camera: c, patch, errors, warnings });
+    items.push({ id: c.id || t('import.plan.cameraNumber', { index: c.index }), name: c.name, action: errors.length > 0 ? 'invalid' : action, changes, camera: c, patch, errors, warnings });
   }
   if (o.mode === 'replace' && !items.some((item) => item.action === 'invalid')) {
     const inText = new Set(cameras.map((c) => c.id));
@@ -348,11 +350,11 @@ export async function applyPlan(
       const base = { id: item.id, name: item.name, action };
       let outcome: ImportOutcome;
       if (invalid) {
-        outcome = { ...base, status: 'not-attempted', message: 'Correct the invalid camera entries and preview the import again.', result: null };
+        outcome = { ...base, status: 'not-attempted', message: t('import.outcome.invalid'), result: null };
       } else if (action === 'remove' && incomplete) {
-        outcome = { ...base, status: 'not-attempted', message: 'Removal skipped after a failed or partial change. Refresh cameras and reconcile the results before replacing again.', result: null };
+        outcome = { ...base, status: 'not-attempted', message: t('import.outcome.removalSkipped'), result: null };
       } else if (stopped) {
-        outcome = { ...base, status: 'not-attempted', message: 'Not attempted after the sign-in confirmation was refused.', result: null };
+        outcome = { ...base, status: 'not-attempted', message: t('import.outcome.notAttempted'), result: null };
       } else {
         try {
           let result: CameraApplyResult | null = null;
@@ -377,7 +379,7 @@ export async function applyPlan(
           outcome = {
             ...base,
             status: done ? 'done' : result?.status === 'partial' ? 'partial' : 'failed',
-            message: done ? { create: 'Added.', update: 'Updated.', remove: 'Removed. Its footage stays under retention.' }[action] : '',
+            message: done ? { create: t('import.outcome.added'), update: t('import.outcome.updated'), remove: t('import.outcome.removed') }[action] : '',
             result,
           };
         } catch (e) {
