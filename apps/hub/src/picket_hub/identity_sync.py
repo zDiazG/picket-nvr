@@ -24,8 +24,10 @@ def _key() -> bytes:
         raise OSError("systemd service credentials are not configured")
     path = Path(directory) / KEY_NAME
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o077:
-        raise OSError("identity signing credential is not a private regular file")
+    # systemd gives a credential to a non-root service as mode 0440 with an ACL for that user, so the
+    # group may read it. Other users must not.
+    if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o007:
+        raise OSError("identity signing credential is readable by other users")
     value = path.read_bytes().rstrip(b"\n")
     if len(value) < 32 or len(value) > 128:
         raise OSError("identity signing credential has an invalid length")
