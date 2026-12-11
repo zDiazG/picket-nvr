@@ -129,6 +129,22 @@ target without `--replace`, and moves existing state aside rather than deleting 
 0 ok, 3 restored with warnings (missing credentials), 2 refused. The deploy tool runs these
 through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollback`).
 
+### Access journal
+
+The hub appends every change that removes access, and every grant, to `access-journal.jsonl`
+beside `hub.sqlite3`. Each line is one JSON object with `at` (UTC time), `kind` and the fields
+below. The file is written before the change is committed and fsynced.
+
+- `{"kind": "grant", "user_id", "camera_id", "action", "granted": false|true}`: a grant removed
+  or given, including grants removed when a camera is deleted.
+- `{"kind": "user", "user_id", "role", "status"}`: an account's role or status after a change,
+  or `{"kind": "user", "user_id", "deleted": true}` for a deleted or rejected account.
+- `{"kind": "sessions", "user_id"}`: an administrator ended the account's sessions.
+
+A restore never overwrites this file. It merges the copy in the archive with the host's copy,
+replays the entries in order on the restored database (the last entry for a grant or account
+decides), and ends every session, so each browser signs in again. Sessions are not replayed.
+
 ## How it works
 
 - **Accounts.** Argon2id hashes, sessions, settings and the audit log in SQLite under `data_dir`. A

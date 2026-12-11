@@ -308,8 +308,8 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
 
     def forget(camera_id: str) -> None:
         with hub().db.connect() as db:
+            hub().accounts.revoke_camera_grants(db, camera_id)
             db.execute("DELETE FROM cameras WHERE id=?", (camera_id,))
-            db.execute("DELETE FROM grants WHERE camera_id=?", (camera_id,))
 
     @api.delete("/cameras/{camera_id}")
     async def delete_camera(camera_id: str, keep_footage: bool, request: Request, response: Response,

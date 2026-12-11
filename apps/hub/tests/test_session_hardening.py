@@ -1,9 +1,11 @@
-"""A stranger cannot extend a live session, and the owner's requests do."""
+"""Session and access hardening: a stream's background check does not renew an idle session, a stranger
+cannot extend a live session, and access removed before a backup stays removed after its restore."""
 
 import uuid
 
 from fastapi.testclient import TestClient
 
+from picket_hub import backup
 from picket_hub.live import LiveSession
 from tests.conftest import ORIGIN, Browser, make_config, running
 
@@ -84,3 +86,39 @@ def test_a_stranger_cannot_extend_a_live_session(tmp_path, pki):
 
         assert owner.get(f"{API}/live-sessions/{session_id}").status_code == 200
         assert hub.live.sessions[session_id].last_seen > before, "the owner's request renews the session"
+
+
+def test_a_restore_keeps_revocations_and_ends_every_session(tmp_path, pki):
+    config = make_config(tmp_path, pki)
+    config_file = tmp_path / "hub.toml"
+    config_file.write_text(f'data_dir = "{config.data_dir}"\n', encoding="utf-8")
+    archive = tmp_path / "backup" / "hub.tar"
+    with running(config) as (app, admin):
+        assert admin.setup(config).status_code == 201
+        hub = app.state.hub
+        viewer_id = hub.accounts.create_user("viewer1", VIEWER, "viewer").id
+        hub.accounts.grant("viewer1", "cam01", ("view_live", "view_archive"))
+        viewer = signed_in(app, "viewer1")
+        token = viewer.client.cookies[config.session.cookie_name]
+        assert viewer.get(f"{API}/me").status_code == 200
+        backup.create(config_path=config_file, state_dir=config.data_dir, output=archive)
+
+        # after the backup: both grants are removed, one is given back, and the session is ended
+        hub.accounts.replace_grants(viewer_id, [])
+        hub.accounts.replace_grants(viewer_id, [("cam01", ["view_archive"])])
+        assert admin.delete(f"{API}/users/{viewer_id}/sessions").status_code == 204
+
+    report = backup.restore(archive, state_dir=config.data_dir, config_dir=tmp_path / "etc-restored", replace=True)
+    assert report["restored"]["journal_entries"] >= 6
+    journal = (config.data_dir / "access-journal.jsonl").read_text(encoding="utf-8")
+    assert '"granted": false' in journal and '"kind": "sessions"' in journal
+
+    with running(config) as (app, _admin):
+        hub = app.state.hub
+        assert hub.accounts.list_grants(viewer_id, None) == [
+            {"user_id": viewer_id, "camera_id": "cam01", "actions": ["view_archive"]}]
+        # the session from before the restore does not work, and the account signs in again
+        stale = Browser(TestClient(app, base_url=ORIGIN))
+        stale.client.cookies.set(config.session.cookie_name, token, domain="hub.test", path="/")
+        assert stale.get(f"{API}/me").status_code == 401
+        assert signed_in(app, "viewer1").get(f"{API}/me").status_code == 200
