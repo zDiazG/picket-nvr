@@ -17,12 +17,14 @@ names another camera on the same node, which the node resolves. The hub keeps on
 ID, name, group, storage node and the 24/7 profile the node reported, in the ``cameras`` table.
 
 Every route needs the admin role; create, credentials, probe, discover and test also need a recent
-sign-in. Changes are audited with the camera as target and without the body. Discovery holds no
-login: it touches one host the admin names, on the fixed ports the node lists.
+sign-in, and so does a PATCH that changes the address, vendor or verification. Changes are audited
+with the camera as target and without the body. Discovery holds no login: it touches one host the
+admin names, on the fixed ports the node lists.
 """
 
 
 import re
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -38,6 +40,8 @@ Token = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")]
 Profile = Literal["main", "sub", "primary", "secondary"]
 CANONICAL = {"main": "main", "sub": "sub", "primary": "main", "secondary": "sub"}
 CODE = re.compile(r"^[a-z][a-z0-9_]*$")
+# PATCH fields that change where the node connects or how it verifies the connection.
+RECENT_FIELDS = frozenset({"address", "vendor", "verify"})
 
 
 class Strict(BaseModel):
@@ -277,6 +281,9 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
         fields = body.model_fields_set
         if not fields - {"verify"}:
             raise ApiError(400, "invalid_request", "give at least one field to change")
+        # Where the node connects and how it verifies that connection need a fresh password check.
+        if fields & RECENT_FIELDS and session.recent_until <= time.time():
+            raise ApiError(403, "recent_sign_in_required", "confirm your password first")
         node_body = {}
         for key in ("name", "address", "vendor"):
             if key in fields and getattr(body, key) is not None:
