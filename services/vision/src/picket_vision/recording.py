@@ -6,7 +6,8 @@ events) to what it holds. This node therefore uploads everything it captured for
 profile and tells storage where activity was. It holds two things, both bounded:
 
 * the **cache**: closed main-profile segments (keyframe-aligned fragmented MP4) that wait for a
-  local keep or drop decision. Only the local mode fallback below puts segments here, and
+  local keep or drop decision. No path adds to it while detection is not built, so it holds
+  only what an earlier run left, and
 * the **spool**: closed segments waiting for upload as continuous segments, and kept clips.
 
 Normal operation. Every closing segment goes to the spool and drains oldest first through the
@@ -21,14 +22,11 @@ decides what to keep from these windows. A permanent refusal drops the report's 
 them; an unknown camera is retried.
 
 Local mode fallback. When storage has been unreachable for so long that the spool is nearly
-full (bytes or age), uploading everything can no longer be honoured. From then until storage
-answers again, this node applies the camera's recording mode itself: mode ``all`` keeps spooling
-every segment, modes ``motion`` and ``events`` hold segments in the cache and keep one that
-overlaps an active window widened by the camera's pre and post capture, or drop it once no later
-report can widen a window over it (segment end + pre capture + ``decision_grace``). A kept segment
-becomes a whole-segment clip with schema-conformant metadata. This is a last resort that trades
-completeness for not losing the footage that matters; ``local-mode-fallback`` is raised while it
-runs.
+full (bytes or age), uploading everything can no longer be honoured, and ``local-mode-fallback``
+is raised until storage answers again. While detection is not built, every mode keeps every
+segment in the spool during fallback, as mode ``all`` does: the running node creates no activity
+windows to judge a segment by. The mode decision that keeps or drops by activity window (widened by the camera's pre
+and post capture) is kept for when detection exists.
 
 Headroom. When free space on the cache filesystem falls under ``headroom_seconds`` of the
 measured write rate, each tick deletes at most the oldest hour of footage, from the cache, and
@@ -58,7 +56,7 @@ from . import media
 from .config import RecordingPolicy
 from .ids import uuid7, valid_camera_id, valid_uuid
 from .timeutil import format_utc, parse_utc
-from .uploader import Receipt, UploadError, UploadRejected, Uploader
+from .uploader import Receipt, SpoolFileMissing, UploadError, UploadRejected, Uploader
 
 KINDS = ("motion", "object", "event")
 MODE_KINDS = {"motion": ("motion",), "events": ("event", "object")}
@@ -414,6 +412,7 @@ class Stats:
     activity_rejected: int = 0
     activity_dropped: int = 0
     uploaded: int = 0
+    spool_missing: int = 0
     headroom_events: int = 0
     headroom_deleted: int = 0
     headroom_spool_deleted: int = 0
@@ -534,10 +533,9 @@ class RecordingManager:
         with self.lock:
             self.stats.ingested += 1
             self.writes.append((self.clock(), segment.size))
-            if self.local_mode_active and self.policies[camera_id].mode != "all":
-                self.pending.setdefault(camera_id, []).append(segment)
-            else:
-                self._to_spool_segment(segment)
+            # Detection is not built, so no mode can judge a segment yet. Every mode therefore keeps
+            # its footage in the spool, in fallback too, the same as mode all.
+            self._to_spool_segment(segment)
         return segment
 
     # -- triggers -------------------------------------------------------------------------
@@ -808,6 +806,13 @@ class RecordingManager:
                 with self.lock:
                     self.stats.last_error = f"upload refused: {exc}"[:200]
                 continue
+            except SpoolFileMissing:
+                # Nothing was sent and the link is fine: count the loss, drop the record, go on.
+                self.spool.remove(item)
+                with self.lock:
+                    self.stats.spool_missing += 1
+                    self.stats.last_error = "spooled file missing"
+                continue
             except (UploadError, OSError) as exc:
                 with self.lock:
                     self.stats.last_error = f"upload failed: {type(exc).__name__}"
@@ -910,6 +915,7 @@ class RecordingManager:
                 "spool": {"items": len(self.spool.items()), "bytes": self.spool.total_bytes(),
                           "dropped_age": self.spool.dropped_age, "dropped_bytes": self.spool.dropped_bytes,
                           "rejected": self.spool.rejected, "rejected_pruned": self.spool.rejected_pruned,
+                          "missing": stats.spool_missing,
                           "rejected_held": self.spool.rejected_held()[0],
                           "rejected_held_bytes": self.spool.rejected_held()[1]},
                 "ingested": stats.ingested, "kept": stats.kept, "dropped_by_mode": stats.dropped_by_mode,

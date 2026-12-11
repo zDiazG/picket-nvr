@@ -699,5 +699,55 @@ class Ingest(unittest.TestCase):
         self.assertIsNone(self.manager.ingest("cam09", path, T0))
 
 
+class MissingSpoolFile(Base):
+    mode = "all"
+
+    def test_a_missing_first_item_is_skipped_and_the_second_still_uploads(self) -> None:
+        self.segment(0)
+        self.segment(10)
+        first, second = self.spooled()
+        first.path.unlink()
+        self.assertEqual(self.manager.drain(), 1)
+        self.assertEqual(self.spooled(), [], "the missing item's record is dropped with it")
+        self.assertNotIn(first.id, self.fake.store)
+        self.assertEqual(list(self.fake.store), [second.id])
+        state = self.manager.state()
+        self.assertEqual((state["spool"]["missing"], state["uploaded"]), (1, 1))
+        self.assertEqual(state["last_error"], "spooled file missing")
+
+    def test_a_missing_item_is_not_a_link_failure(self) -> None:
+        self.segment(0)
+        self.segment(10)
+        first, _ = self.spooled()
+        first.path.unlink()
+        self.manager.drain()
+        self.assertIsNone(self.manager.down_since, "only a real link error marks storage down")
+        self.assertFalse(self.manager.fallback_active)
+        self.assertNotIn("storage-unreachable", [key for key, _ in self.manager.conditions(self.clock.now)])
+
+
+class FallbackKeepsEveryMode(Base):
+    """Detection is not built. In local fallback no mode can judge a segment, so every mode keeps it."""
+    mode = "motion"
+    local = True
+
+    def test_motion_fallback_with_zero_activity_windows_keeps_every_segment(self) -> None:
+        self.segment(0)
+        self.segment(10)
+        self.assertEqual(self.manager.active, {}, "no activity window exists")
+        self.at(200)    # past end + pre + decision grace: the mode would have dropped both by now
+        self.assertEqual([item.kind for item in self.spooled()], ["segment", "segment"])
+        state = self.manager.state()
+        self.assertEqual((state["dropped_by_mode"], state["cache"]["segments"]), (0, 0))
+        self.assertTrue(state["local_mode_active"], "the fallback itself is still raised")
+
+    def test_events_fallback_with_zero_activity_windows_keeps_every_segment(self) -> None:
+        self.manager.policies["cam01"] = RecordingPolicy("events", 5, 5)
+        self.segment(0)
+        self.at(200)
+        self.assertEqual([item.kind for item in self.spooled()], ["segment"])
+        self.assertEqual(self.manager.state()["dropped_by_mode"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
