@@ -1,28 +1,29 @@
-"""The access journal: every change to who may see what, kept beside the hub database.
+"""The access journal: the changes that took access away since the hub's data was last backed up.
 
-A backup holds the accounts as they were when it was taken. Restoring it would bring back grants,
-roles and accounts that were removed later, so a restore replays this journal on top of the
-restored database. The file is `access-journal.jsonl` in the data directory. It is appended and
-fsynced on each change, and a restore never overwrites it: the copy in the archive and the host's
-copy are merged, keeping every entry.
+A backup holds the accounts as they were when it was taken. A restore would bring back access that
+was removed afterwards, so it replays this journal on top of the restored database. The file is
+`access-journal.jsonl` in the data directory. Each entry is appended and fsynced when it is made,
+and a restore never overwrites it: the copy in the archive and the host's copy are merged.
+
+The journal records revocations only: a grant removed, an account demoted, disabled or deleted, and
+sessions ended by an administrator. It does not record grants. A grant made after a backup is
+therefore not restored. The restored hub gives less access than the host had, never more.
 
 One JSON object per line, in time order. Every object has `at` (UTC) and `kind`:
 
-  {"at": "...", "kind": "grant", "user_id": "...", "camera_id": "cam01", "action": "view_live", "granted": false}
-  {"at": "...", "kind": "user", "user_id": "...", "role": "viewer", "status": "disabled"}   (role, status: any of them)
+  {"at": "...", "kind": "grant", "user_id": "...", "camera_id": "cam01", "action": "view_live"}
+  {"at": "...", "kind": "user", "user_id": "...", "role": "viewer"}      an admin demoted to viewer
+  {"at": "...", "kind": "user", "user_id": "...", "status": "disabled"}  a status other than active
   {"at": "...", "kind": "user", "user_id": "...", "deleted": true}
   {"at": "...", "kind": "sessions", "user_id": "..."}   sessions ended by an administrator
 
-The last entry for a grant or an account decides its state. A grant that was removed and then
-given back is therefore replayed as given back. Sessions are never replayed: a restore ends all
-of them, so every browser signs in again.
+A restore replays the entries in order: a grant entry deletes that grant, a user entry sets the
+role or status it names, and a deleted account goes with its grants. Sessions are not replayed: a
+restore ends all of them, so every browser signs in again.
 
-Entries are written before the database change they describe is committed, for removals and for
-grants alike. If the process stops in between, the journal may hold a change the database never
-made. For a removal that is safe: the restore removes access the host still had, which fails
-closed. For a grant it is not: the restore would give access that the database never granted. That
-window is one commit wide, and it stays open until grants are journaled after their commit. That
-ordering change is not made here.
+Entries are written before the database change they describe is committed. If the process stops in
+between, the journal may hold a revocation the database never made. The restore then removes access
+the host still had, which fails closed.
 """
 
 from __future__ import annotations
@@ -91,7 +92,7 @@ def _check(entry: dict) -> None:
         raise JournalError("not an entry")
     kind = entry["kind"]
     if kind == "grant":
-        if not isinstance(entry["granted"], bool) or entry["action"] not in ACTIONS:
+        if entry.get("action") not in ACTIONS or not isinstance(entry.get("camera_id"), str):
             raise JournalError("bad grant")
     elif kind == "user":
         if "deleted" in entry:
@@ -103,10 +104,8 @@ def _check(entry: dict) -> None:
             raise JournalError("bad user")
     elif kind != "sessions":
         raise JournalError("unknown kind")
-    if not isinstance(entry.get("user_id"), str) and kind != "grant":
+    if not isinstance(entry.get("user_id"), str):
         raise JournalError("no user")
-    if kind == "grant" and (not isinstance(entry.get("user_id"), str) or not isinstance(entry.get("camera_id"), str)):
-        raise JournalError("bad grant")
 
 
 def merge(older: str, newer: str) -> str:
@@ -126,13 +125,8 @@ def replay(db: sqlite3.Connection, entries: list[dict]) -> int:
     for entry in entries:
         kind = entry["kind"]
         if kind == "grant":
-            if entry["granted"]:
-                db.execute("INSERT OR IGNORE INTO grants(user_id, camera_id, action) "
-                           "SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id=?)",
-                           (entry["user_id"], entry["camera_id"], entry["action"], entry["user_id"]))
-            else:
-                db.execute("DELETE FROM grants WHERE user_id=? AND camera_id=? AND action=?",
-                           (entry["user_id"], entry["camera_id"], entry["action"]))
+            db.execute("DELETE FROM grants WHERE user_id=? AND camera_id=? AND action=?",
+                       (entry["user_id"], entry["camera_id"], entry["action"]))
         elif kind == "user":
             if entry.get("deleted"):
                 db.execute("DELETE FROM grants WHERE user_id=?", (entry["user_id"],))

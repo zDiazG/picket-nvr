@@ -21,8 +21,9 @@ restored with warnings, 2 refused.
 
 A restore never overwrites the host's access journal. It merges the journal in the archive with
 the host's copy and replays the result on the restored database, so revoked grants, roles and
-accounts stay revoked. It also ends every session, and the live state is not carried over, so
-each browser signs in again. See access_journal.py.
+accounts stay revoked. A grant made after the backup is not restored: the journal records
+revocations only. It also ends every session, and the live state is not carried over, so each
+browser signs in again. See access_journal.py.
 
 The manifest and its checksums detect damage and partial copies. They are not a signature.
 """

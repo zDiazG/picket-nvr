@@ -155,7 +155,7 @@ class Accounts:
         self.db = db
         self.config = config
         self.now = now
-        # Beside the database: every removal of access and every grant is journaled before it is committed.
+        # Beside the database: every removal of access is journaled before it is committed.
         self.journal = AccessJournal(db.path.parent / JOURNAL_FILE, now)
 
     # -- users -------------------------------------------------------------------------------
@@ -254,8 +254,14 @@ class Accounts:
                 sets, args = sets + ["email=?", "email_verified=0"], args + [email]
             sets += ["role=?", "status=?", "updated_utc=?"]
             args += [new_role, new_status, utc(self.now())]
-            if (new_role, new_status) != (row["role"], row["status"]):
-                self.journal.record("user", user_id=user_id, role=new_role, status=new_status)
+            # Only a change that takes access away is journaled: a demotion from admin, or a status other than active.
+            revoked = {}
+            if row["role"] == "admin" and new_role != "admin":
+                revoked["role"] = new_role
+            if new_status != "active" and new_status != row["status"]:
+                revoked["status"] = new_status
+            if revoked:
+                self.journal.record("user", user_id=user_id, **revoked)
             db.execute(f"UPDATE users SET {', '.join(sets)} WHERE id=?", (*args, user_id))
             if (row["role"] == "admin" and new_role != "admin") or new_status != "active":
                 db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
@@ -275,14 +281,13 @@ class Accounts:
     def approve(self, user_id: str, role: str, grants: list[tuple[str, list[str]]]) -> dict:
         if role not in ROLES:
             raise AccountError("the role must be admin or viewer", "unsupported_role")
-        self._check_grants(grants)   # refused before anything is journaled
+        self._check_grants(grants)   # refused before anything changes
         with self.db.connect() as db:
             row = db.execute("SELECT status FROM users WHERE id=?", (user_id,)).fetchone()
             if row is None:
                 raise NotFound()
             if row["status"] != "pending":
                 raise Conflict("only a pending user can be approved", "not_pending")
-            self.journal.record("user", user_id=user_id, role=role, status="active")
             db.execute("UPDATE users SET status='active', role=?, updated_utc=? WHERE id=?",
                        (role, utc(self.now()), user_id))
             self._replace_grants(db, user_id, grants)
@@ -384,10 +389,9 @@ class Accounts:
         before = {(r["camera_id"], r["action"]) for r in
                   db.execute("SELECT camera_id, action FROM grants WHERE user_id=?", (user_id,))}
         wanted = {(camera_id, action) for camera_id, actions in grants for action in actions}
+        # Only removals are journaled. A grant made after a backup is not restored, which fails closed.
         for camera_id, action in sorted(before - wanted):
-            self.journal.record("grant", user_id=user_id, camera_id=camera_id, action=action, granted=False)
-        for camera_id, action in sorted(wanted - before):
-            self.journal.record("grant", user_id=user_id, camera_id=camera_id, action=action, granted=True)
+            self.journal.record("grant", user_id=user_id, camera_id=camera_id, action=action)
         db.execute("DELETE FROM grants WHERE user_id=?", (user_id,))
         for camera_id, action in sorted(wanted):
             db.execute("INSERT OR IGNORE INTO grants(user_id, camera_id, action) VALUES (?,?,?)",
@@ -397,8 +401,7 @@ class Accounts:
         """Remove every grant on a camera that is being removed, and journal each one as revoked."""
         rows = db.execute("SELECT user_id, action FROM grants WHERE camera_id=?", (camera_id,)).fetchall()
         for row in rows:
-            self.journal.record("grant", user_id=row["user_id"], camera_id=camera_id, action=row["action"],
-                                granted=False)
+            self.journal.record("grant", user_id=row["user_id"], camera_id=camera_id, action=row["action"])
         db.execute("DELETE FROM grants WHERE camera_id=?", (camera_id,))
 
     def replace_grants(self, user_id: str, grants: list[tuple[str, list[str]]]) -> list[dict]:
@@ -432,7 +435,6 @@ class Accounts:
             if row is None:
                 raise AccountError("no such user")
             for action in actions:
-                self.journal.record("grant", user_id=row["id"], camera_id=camera_id, action=action, granted=True)
                 db.execute("INSERT OR IGNORE INTO grants(user_id, camera_id, action) VALUES (?,?,?)",
                            (row["id"], camera_id, action))
 

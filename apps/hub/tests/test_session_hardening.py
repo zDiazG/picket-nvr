@@ -88,7 +88,30 @@ def test_a_stranger_cannot_extend_a_live_session(tmp_path, pki):
         assert hub.live.sessions[session_id].last_seen > before, "the owner's request renews the session"
 
 
-def test_a_restore_keeps_revocations_and_ends_every_session(tmp_path, pki):
+def test_only_revocations_are_journaled(tmp_path, pki):
+    config = make_config(tmp_path, pki)
+    journal = config.data_dir / "access-journal.jsonl"
+    with running(config) as (app, admin):
+        assert admin.setup(config).status_code == 201
+        accounts = app.state.hub.accounts
+        viewer_id = accounts.create_user("viewer1", VIEWER, "viewer").id
+        boss_id = accounts.create_user("boss", VIEWER, "admin").id
+        accounts.grant("viewer1", "cam01", ("view_live", "view_archive"))
+        assert not journal.exists(), "a grant is not journaled"
+        accounts.update_user(viewer_id, role="admin")
+        assert not journal.exists(), "a promotion is not journaled"
+        accounts.update_user(boss_id, role="viewer")
+        accounts.update_user(viewer_id, status="disabled")
+        accounts.replace_grants(viewer_id, [("cam01", ["view_archive"])])
+        lines = journal.read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 3
+        assert '"role": "viewer"' in lines[0] and boss_id in lines[0]
+        assert '"status": "disabled"' in lines[1] and viewer_id in lines[1]
+        assert '"action": "view_live"' in lines[2] and '"kind": "grant"' in lines[2]
+        assert all('"granted"' not in line and '"role": "admin"' not in line for line in lines)
+
+
+def test_a_restore_does_not_restore_a_grant_made_after_the_backup(tmp_path, pki):
     config = make_config(tmp_path, pki)
     config_file = tmp_path / "hub.toml"
     config_file.write_text(f'data_dir = "{config.data_dir}"\n', encoding="utf-8")
@@ -103,20 +126,21 @@ def test_a_restore_keeps_revocations_and_ends_every_session(tmp_path, pki):
         assert viewer.get(f"{API}/me").status_code == 200
         backup.create(config_path=config_file, state_dir=config.data_dir, output=archive)
 
-        # after the backup: both grants are removed, one is given back, and the session is ended
+        # after the backup: both grants are removed, one is given again, and the session is ended
         hub.accounts.replace_grants(viewer_id, [])
         hub.accounts.replace_grants(viewer_id, [("cam01", ["view_archive"])])
         assert admin.delete(f"{API}/users/{viewer_id}/sessions").status_code == 204
 
     report = backup.restore(archive, state_dir=config.data_dir, config_dir=tmp_path / "etc-restored", replace=True)
-    assert report["restored"]["journal_entries"] >= 6
+    # the two removals and the ended sessions are replayed; the grant given after the backup is not journaled
+    assert report["restored"]["journal_entries"] == 3
     journal = (config.data_dir / "access-journal.jsonl").read_text(encoding="utf-8")
-    assert '"granted": false' in journal and '"kind": "sessions"' in journal
+    assert journal.count('"kind": "grant"') == 2 and '"kind": "sessions"' in journal
+    assert journal.count('"action": "view_archive"') == 1 and journal.count('"action": "view_live"') == 1
 
     with running(config) as (app, _admin):
         hub = app.state.hub
-        assert hub.accounts.list_grants(viewer_id, None) == [
-            {"user_id": viewer_id, "camera_id": "cam01", "actions": ["view_archive"]}]
+        assert hub.accounts.list_grants(viewer_id, None) == [], "the grant made after the backup is not restored"
         # the session from before the restore does not work, and the account signs in again
         stale = Browser(TestClient(app, base_url=ORIGIN))
         stale.client.cookies.set(config.session.cookie_name, token, domain="hub.test", path="/")
