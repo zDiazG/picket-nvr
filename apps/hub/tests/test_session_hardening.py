@@ -31,7 +31,7 @@ def test_a_background_check_does_not_extend_an_idle_session(tmp_path, pki):
         assert admin.setup(config).status_code == 201
         accounts = app.state.hub.accounts
         token = admin.client.cookies[config.session.cookie_name]
-        start, idle = 2_000_000_000, config.session.idle_seconds
+        start, idle = int(accounts.now()), config.session.idle_seconds
         with accounts.db.connect() as db:
             db.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (start, accounts._hash(token)))
         accounts.now = lambda: start + idle - 60
@@ -54,7 +54,7 @@ def test_a_renewing_read_still_extends_the_session(tmp_path, pki):
         assert admin.setup(config).status_code == 201
         accounts = app.state.hub.accounts
         token = admin.client.cookies[config.session.cookie_name]
-        start, idle = 2_000_000_000, config.session.idle_seconds
+        start, idle = int(accounts.now()), config.session.idle_seconds
         with accounts.db.connect() as db:
             db.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (start, accounts._hash(token)))
         accounts.now = lambda: start + idle - 60
@@ -76,7 +76,7 @@ def test_a_stranger_cannot_extend_a_live_session(tmp_path, pki):
         owner, stranger = signed_in(app, "viewer1"), signed_in(app, "viewer2")
 
         session_id = str(uuid.uuid4())
-        before = hub.live.clock() - 20
+        before = hub.live.clock() - 5   # inside the live session's TTL (20 s in the test config)
         hub.live.sessions[session_id] = LiveSession(id=session_id, camera_id="cam01", user_id=owner_id,
                                                     codec="h264", last_seen=before)
 
