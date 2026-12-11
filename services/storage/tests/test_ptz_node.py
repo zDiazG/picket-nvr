@@ -361,6 +361,14 @@ class WithoutZoom(PtzCase):
 
 
 class Presets(PtzCase):
+    def test_a_hub_recall_costs_two_camera_calls_the_list_and_the_recall(self) -> None:
+        self.build()
+        self.probe()
+        self.camera.onvif_calls.clear()
+        status, _, _ = self.send({"command_id": COMMAND.format(1), "action": "recall_preset", "preset_id": "2"})
+        self.assertEqual(status, 202)
+        self.assertEqual(self.camera.onvif_calls, ["GetPresets", "GotoPreset"])
+
     def test_presets_are_listed_and_recalled_by_the_camera_token(self) -> None:
         self.build()
         self.probe()
@@ -615,6 +623,7 @@ class CommandLog(PtzCase):
         self.build()
         self.probe()
         with self.assertLogs("picket_storage.emergency.ptz", "DEBUG") as logs:
-            self.move(1)
+            status, _, _ = self.move(1, pan=0.5)
+            self.assertEqual(status, 202)
             self.assertTrue(wait_for(lambda: any("timer stop" in r for r in logs.output)))
         self.assertTrue(any(re.search(r"timer stop camera='cam01' stop=ok soap_ms=\d+$", r) for r in logs.output))

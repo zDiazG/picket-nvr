@@ -603,16 +603,17 @@ class TestCallLog:
         assert "camera='cam01' request=" in line
         assert "outcome=accepted code=-" in line
         assert re.search(r" elapsed_ms=\d+$", line)
-        node_write = [w for w in storage.writes if w["path"] == "/v1/ptz/cam01"][-1]
-        assert node_write["request_id"] == request_id
-        assert node_write["body"]["lease_id"] not in "\n".join(r.getMessage() for r in caplog.records)
+        index = max(i for i, w in enumerate(storage.writes) if w["path"] == "/v1/ptz/cam01")
+        assert storage.write_request_ids[index] == request_id
+        assert storage.writes[index]["body"]["lease_id"] not in "\n".join(r.getMessage() for r in caplog.records)
 
     def test_a_refused_call_logs_its_code_and_sends_nothing(self, ptz, storage, caplog):
         caplog.set_level("INFO", logger="picket_hub.ptz")
+        assert ptz.post(f"{API}/cameras/cam01/ptz", json=command()).status_code == 202   # takes the lease first
         before = len(storage.writes)
         response = ptz.post(f"{API}/cameras/cam01/ptz", json=command(pan=0))
         assert response.status_code == 400
-        (line,) = self.lines(caplog, "move")
+        *_, line = self.lines(caplog, "move")   # the warm-up move logged first
         assert "outcome=refused code=no_movement" in line
         assert len(storage.writes) == before
 

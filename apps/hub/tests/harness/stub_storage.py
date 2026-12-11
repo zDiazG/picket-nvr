@@ -33,6 +33,7 @@ class StubStorage:
         # Camera writes: (method, path) -> (status, body). Received bodies are kept in `writes`.
         self.answers: dict[tuple[str, str], tuple[int, dict]] = {}
         self.writes: list[dict] = []
+        self.write_request_ids: list[str | None] = []   # X-Request-Id of each entry in `writes`, same order
         # Other GET routes: path -> (status, body), for example the node's camera list or PTZ presets.
         self.get_answers: dict[str, tuple[int, dict]] = {}
         self.connections: list[ssl.SSLSocket] = []
@@ -71,8 +72,8 @@ class StubStorage:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"null")
                 path = urlsplit(self.path).path
-                stub.writes.append({"method": method, "path": path, "body": body,
-                                    "request_id": self.headers.get("X-Request-Id")})
+                stub.writes.append({"method": method, "path": path, "body": body})
+                stub.write_request_ids.append(self.headers.get("X-Request-Id"))
                 if not any(u.startswith("urn:picket:node:hub:") for u in uris):
                     return self.send_json(403, {"code": "forbidden", "message": "role", "request_id": "x"})
                 status, answer = stub.answers.get((method, path), (404, {"code": "not_found", "message": "no",

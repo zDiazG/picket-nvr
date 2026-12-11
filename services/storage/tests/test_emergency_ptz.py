@@ -222,6 +222,12 @@ class Timing(PtzCase):
 
 
 class PresetRefusal(PtzCase):
+    def test_a_recall_costs_two_camera_calls_the_list_and_the_recall(self) -> None:
+        # The emergency path lists the presets before the recall, as the hub path already did.
+        self.camera.onvif_calls.clear()
+        self.assertEqual(self.post("preset", {"preset": "2"}).status, 200)
+        self.assertEqual(self.camera.onvif_calls, ["GetPresets", "GotoPreset"])
+
     def test_an_unknown_preset_is_refused_before_the_camera_is_asked(self) -> None:
         self.controller.move("cam01", "ana", IP, 0.25, 0, 0, 0.5)
         response = self.post("preset", {"preset": "no-such-preset"})
