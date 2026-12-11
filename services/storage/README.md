@@ -494,6 +494,11 @@ writes one tar archive. It holds:
 - the configuration file and its drop-ins, including the managed `config.d/`.
 - the clips named with `--clip` and the segments named with `--segment-id`. They are
   copied under pins (`--pin-max-bytes`, `--pin-max-age`).
+- the continuous media of one camera for a time range, given with `--camera`, `--start`
+  and `--end` (UTC with a zone, end exclusive). Every segment that overlaps the range is
+  copied with its sidecar. No pins are written, because pins live in the media root. A
+  selected segment that is removed during the backup, or whose copy does not match its
+  sidecar, refuses the archive and leaves no archive file behind.
 - `manifest.json` with the SHA-256 and size of every file, the instance ID, the creation
   time, the format version, and the names of the credential files.
 

@@ -7,6 +7,9 @@
   * the configuration file and its drop-ins
   * optionally selected clips, copied under durable pins (pins.py), outside any lock,
     and verified against their sidecar checksums
+  * optionally the continuous media of one camera for a time range. These files are copied
+    without pins, because pins are written into the live media root; a selected file that
+    is missing or changes size refuses the archive
   * ``manifest.json``: every file with SHA-256 and size, the instance ID, the creation
     time, the format version and the NAMES of credential files that existed
 
@@ -47,7 +50,8 @@ from typing import Callable
 
 from . import config as config_module, media, pins
 from . import root as root_checks
-from .timeutil import format_utc
+from .ids import valid_camera_id
+from .timeutil import format_utc, parse_utc
 
 FORMAT = 1
 INDEX_NAME = "index.sqlite3"
@@ -170,13 +174,50 @@ def _select_clips(root: Path, instance_id: str, clips: list[str], segment_ids: l
     return items
 
 
+def _select_range(root: Path, instance_id: str, camera: str, start: datetime, end: datetime) -> list[dict]:
+    """The committed continuous segments of one camera that overlap [start, end), oldest first.
+    A selected segment whose media is missing or has another size refuses the backup."""
+    if not valid_camera_id(camera):
+        raise BackupError(f"not a camera ID: {camera!r}")
+    if end <= start:
+        raise BackupError("the media range is empty: the end must be after the start")
+    items = []
+    for sidecar in sorted((root / "continuous" / camera).rglob("*.json")):
+        try:
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+            ok = (data["instance_id"] == instance_id and data["kind"] == "continuous"
+                  and data["camera_id"] == camera and data["segment_id"] == sidecar.stem
+                  and str(data["relative_path"]).endswith(".mp4"))
+            seg_start, seg_end = parse_utc(data["start_utc"]), parse_utc(data["end_utc"])
+            size, digest, relative = int(data["byte_length"]), str(data["sha256"]), str(data["relative_path"])
+        except (OSError, KeyError, TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise BackupError(f"sidecar is not a committed item of this instance: {sidecar.name}")
+        if seg_end <= start or seg_start >= end:
+            continue
+        media_path = _under(root, relative, "media path")
+        if media_path.with_suffix(".json") != sidecar:
+            raise BackupError(f"sidecar and media path disagree: {sidecar.name}")
+        if not media_path.is_file() or media_path.stat().st_size != size:
+            raise BackupError(f"media is missing or has the wrong size: {relative}")
+        items.append({"segment_id": data["segment_id"], "relative": relative, "size": size, "sha256": digest,
+                      "media": media_path, "sidecar": sidecar})
+    if not items:
+        raise BackupError(f"no committed media of camera {camera} overlaps the range")
+    return items
+
+
 def create(*, config_path: Path, state_dir: Path, output: Path, dropin_dir: Path | None = None,
            credentials_dir: Path | None = None, clips: list[str] | None = None,
-           segment_ids: list[str] | None = None, pin_max_bytes: int = pins.DEFAULT_MAX_BYTES,
+           segment_ids: list[str] | None = None, media_range: tuple[str, datetime, datetime] | None = None,
+           pin_max_bytes: int = pins.DEFAULT_MAX_BYTES,
            pin_max_age_seconds: int = pins.DEFAULT_MAX_AGE_SECONDS, now: datetime | None = None,
            on_pinned: Callable[[], None] | None = None) -> dict:
-    """Write the archive and return its manifest. ``on_pinned`` runs after the pins exist
-    and before the copy; tests use it to run retention and recording in that window."""
+    """Write the archive and return its manifest. ``media_range`` is (camera, start, end): the
+    continuous media of that camera overlapping the range, copied without pins. ``on_pinned``
+    runs once the selection is fixed and before the copy; tests use it to run retention and
+    recording in that window."""
     now = now or datetime.now(timezone.utc)
     cfg = config_module.load(config_path, dropin_dir)
     if not state_dir.is_dir():
@@ -184,12 +225,12 @@ def create(*, config_path: Path, state_dir: Path, output: Path, dropin_dir: Path
     if output.exists():
         raise BackupError("the output file already exists")
     output.parent.mkdir(parents=True, exist_ok=True)
-    wanted = bool(clips or segment_ids)
+    wanted = bool(clips or segment_ids or media_range)
     if wanted:
         try:
             root_checks.verify(cfg.media_root, cfg.instance_id)
         except root_checks.RootRefused as exc:
-            raise BackupError(f"clips need a verified media root: {exc}") from exc
+            raise BackupError(f"media needs a verified media root: {exc}") from exc
 
     backup_id = f"backup-{_stamp(now)}-{uuid.uuid4().hex[:8]}"
     staging = Path(tempfile.mkdtemp(prefix=".backup-staging-", dir=output.parent))
@@ -223,7 +264,12 @@ def create(*, config_path: Path, state_dir: Path, output: Path, dropin_dir: Path
         if managed_credentials.is_dir():
             credentials += sorted(f"state/credentials/{p.name}" for p in managed_credentials.iterdir() if p.is_file())
 
-        if wanted:
+        if media_range is not None:
+            # No pins: they would be written into the live media root, which a backup must not touch.
+            items = _select_range(cfg.media_root, cfg.instance_id, *media_range)
+            if on_pinned is not None:
+                on_pinned()
+        elif clips or segment_ids:
             items = _select_clips(cfg.media_root, cfg.instance_id, list(clips or []), list(segment_ids or []))
             pins.add(cfg.media_root, backup_id, [(i["segment_id"], i["relative"], i["size"]) for i in items],
                      max_bytes=pin_max_bytes, max_age_seconds=pin_max_age_seconds, now=now)
@@ -234,14 +280,23 @@ def create(*, config_path: Path, state_dir: Path, output: Path, dropin_dir: Path
                     raise BackupError(f"{item['relative']} was removed before it could be pinned")
             if on_pinned is not None:
                 on_pinned()
-            for item in items:
-                target = staging / "media" / item["relative"]
-                target.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            items = []
+        for item in items:
+            target = staging / "media" / item["relative"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # A file removed after it was selected refuses the archive; it is never copied short.
+            try:
                 with item["media"].open("rb") as source:
                     digest, size = _flush_copy(source, target, 0o600)
-                if digest != item["sha256"] or size != item["size"]:
-                    raise BackupError(f"copy of {item['relative']} does not match its sidecar")
+            except FileNotFoundError:
+                raise BackupError(f"{item['relative']} was removed during the backup") from None
+            if digest != item["sha256"] or size != item["size"]:
+                raise BackupError(f"copy of {item['relative']} does not match its sidecar")
+            try:
                 shutil.copyfile(item["sidecar"], target.with_suffix(".json"))
+            except FileNotFoundError:
+                raise BackupError(f"{item['relative']} lost its sidecar during the backup") from None
 
         files = []
         for path in sorted(p for p in staging.rglob("*") if p.is_file()):
@@ -555,6 +610,18 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, media_root
 
 # ---------------------------------------------------------------- command line
 
+def _media_range(camera: str | None, start: str | None, end: str | None) -> tuple[str, datetime, datetime] | None:
+    given = [camera is not None, start is not None, end is not None]
+    if not any(given):
+        return None
+    if not all(given):
+        raise BackupError("--camera, --start and --end go together")
+    try:
+        return camera, parse_utc(start), parse_utc(end)
+    except ValueError:
+        raise BackupError("--start and --end must be ISO 8601 times with a zone, such as 2026-12-05T10:00:00Z") from None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m picket_storage.backup")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -567,6 +634,9 @@ def main(argv: list[str] | None = None) -> int:
     make.add_argument("--clip", action="append", default=[], metavar="CLIPS/...JSON",
                       help="sidecar path relative to the media root, under clips/")
     make.add_argument("--segment-id", action="append", default=[])
+    make.add_argument("--camera", help="with --start and --end: the continuous media of this camera for the range")
+    make.add_argument("--start", metavar="ISO8601Z", help="range start, with a zone, e.g. 2026-12-05T10:00:00Z")
+    make.add_argument("--end", metavar="ISO8601Z", help="range end, exclusive, with a zone")
     make.add_argument("--pin-max-bytes", type=int, default=pins.DEFAULT_MAX_BYTES)
     make.add_argument("--pin-max-age", type=int, default=pins.DEFAULT_MAX_AGE_SECONDS, metavar="SECONDS")
     check = sub.add_parser("verify", help="check the manifest and every checksum")
@@ -584,8 +654,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "create":
             manifest = create(config_path=args.config, state_dir=args.state_dir, output=args.output,
                               dropin_dir=args.dropin_dir, credentials_dir=args.credentials_dir, clips=args.clip,
-                              segment_ids=args.segment_id, pin_max_bytes=args.pin_max_bytes,
-                              pin_max_age_seconds=args.pin_max_age)
+                              segment_ids=args.segment_id, media_range=_media_range(args.camera, args.start, args.end),
+                              pin_max_bytes=args.pin_max_bytes, pin_max_age_seconds=args.pin_max_age)
             print(json.dumps({"archive": str(args.output), "files": len(manifest["files"]),
                               "backup_id": manifest["backup_id"]}))
             return EXIT_OK

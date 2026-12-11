@@ -115,10 +115,14 @@ COMPONENT_MODULES = {
     "hub": {"backup": "picket_hub.backup", "verify": "picket_hub.backup", "restore": "picket_hub.backup"},
     "vision": {"backup": "picket_vision.backup", "verify": "picket_vision.backup", "restore": "picket_vision.backup"},
 }
-COMPONENT_ARITY = {"backup": (7, 7), "verify": (3, 3), "restore": (7, 8), "migrate": (4, 4)}
+COMPONENT_ARITY = {"backup": (7, 10), "verify": (3, 3), "restore": (7, 8), "migrate": (4, 4)}
 NO_MEDIA_RESTORE_ARITY = (6, 7)
 CONFIG_FILE_MAX = 1024 * 1024
+# verify and restore stage an archive of at most this size. A larger archive is still written by
+# backup, but the helper refuses to verify or restore it. Documented in docs/operations.md.
 ARCHIVE_MAX = 8 * 1024 * 1024 * 1024
+MEDIA_CAMERA = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
+MEDIA_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})\Z")
 CREDENTIAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 CONFIG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 COMPONENT_OUTPUT_MAX = 64 * 1024
@@ -993,7 +997,12 @@ class Helper:
         if not low <= len(args) <= high:
             raise Refused(f"wrong number of arguments for run-component {action}")
         release = self._existing(args[0], f"/opt/picket/{role}", "release directory")
-        user_at = (6 if media_restore else 5) if action == "restore" else -1
+        if action == "restore":
+            user_at = 6 if media_restore else 5
+        elif action == "backup":
+            user_at = 6   # the optional media range follows the service user
+        else:
+            user_at = -1
         user = self.owner_arg(args[user_at], "user")
         if user == "root":
             raise Refused("component commands run as the service user, never as root")
@@ -1011,6 +1020,14 @@ class Helper:
                 raise Refused("output must be a new file in an existing directory under /var/lib/picket")
             creds = self.check_text_path(args[5])
             self.resolve(creds, media_ok=False)
+            media_flags: list[str] = []
+            if len(args) > 7:
+                if role != "storage":
+                    raise Refused("a media range is only for the storage role")
+                if len(args) != 10 or not MEDIA_CAMERA.match(args[7]) or not all(
+                        MEDIA_TIME.match(value) for value in args[8:10]):
+                    raise Refused("media range needs a camera, a start and an end time with a zone")
+                media_flags = ["--camera", args[7], "--start", args[8], "--end", args[9]]
         elif action == "verify":
             archive = self._existing(args[1], "/var/lib/picket", "archive file")
         elif action == "restore":
@@ -1053,7 +1070,7 @@ class Helper:
                 self._give(out_dir, user, 0o700)
                 archive_out = out_dir / "backup.tar"
                 flags = ["--config", str(main), "--state-dir", state, "--output", str(archive_out),
-                         "--credentials-dir", str(names)] + (["--dropin-dir", str(drop)] if drop else [])
+                         "--credentials-dir", str(names)] + (["--dropin-dir", str(drop)] if drop else []) + media_flags
                 argv = ["create"] + flags
                 check = ("backup", output)
             elif action == "verify":

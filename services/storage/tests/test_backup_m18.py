@@ -649,6 +649,101 @@ class RestoreDestination(Node):
         self.assertFalse((self.base / "new").exists())
 
 
+class MediaRange(Node):
+    """S5: the continuous media of one camera for a time range, copied without pins."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        staging = self.root / ".staging" / "cam02"
+        staging.mkdir(parents=True, exist_ok=True)
+        for i in range(12):   # twelve 5 minute segments: one hour, each with its own bytes
+            source = synthetic.make_fragmented_mp4(self.base / f"range-{i}.mp4", seconds=1.0 + i * 0.25)
+            staged = staging / f"s{i:04d}.mp4"
+            shutil.copyfile(source, staged)
+            start = START + timedelta(seconds=300 * i)
+            publish.publish_segment(root=self.root, staged=staged, camera_id="cam02", instance_id=INSTANCE,
+                                    node_id="storage-node", start_utc=start,
+                                    end_utc=start + timedelta(seconds=300))
+
+    def live_media(self) -> list[Path]:
+        return sorted((self.root / "continuous" / "cam02").rglob("*.mp4"))
+
+    def test_a_one_hour_range_restores_with_equal_hashes(self) -> None:
+        archive = self.create(media_range=("cam02", START, START + timedelta(hours=1)))
+        manifest = backup.verify(archive)
+        archived = sorted(f["path"] for f in manifest["files"]
+                          if f["path"].startswith("media/continuous/cam02/") and f["path"].endswith(".mp4"))
+        self.assertEqual(len(archived), 12)
+        scratch = self.scratch_root()
+        code, out, err = self.run_cli(*self.restore_args(archive, credentials_dir=self.credentials,
+                                                         media_root=scratch))
+        self.assertEqual(code, backup.EXIT_OK, err)
+        self.assertEqual(json.loads(out)["restored"]["clips_restored"], 12)
+        hashes = set()
+        for live in self.live_media():
+            relative = live.relative_to(self.root)
+            live_digest = backup.media.sha256_and_size(live)[0]
+            self.assertEqual(backup.media.sha256_and_size(scratch / relative)[0], live_digest)
+            self.assertTrue((scratch / relative.with_suffix(".json")).is_file())
+            hashes.add(live_digest)
+        self.assertEqual(len(hashes), 12, "each segment must carry its own bytes for the check to mean something")
+
+    def test_only_the_segments_that_overlap_the_range_are_archived(self) -> None:
+        # Segments 2, 3 and 4 cover 600 s to 1500 s; segment 5 starts exactly at the exclusive end.
+        archive = self.create(media_range=("cam02", START + timedelta(seconds=600), START + timedelta(seconds=1500)))
+        archived = sorted(f["path"] for f in backup.verify(archive)["files"]
+                          if f["path"].startswith("media/continuous/cam02/") and f["path"].endswith(".mp4"))
+        self.assertEqual(len(archived), 3)
+
+    def test_a_range_writes_nothing_under_the_live_root(self) -> None:
+        before = sorted(str(p) for p in self.root.rglob("*"))
+        self.create(media_range=("cam02", START, START + timedelta(hours=1)))
+        self.assertEqual(sorted(str(p) for p in self.root.rglob("*")), before)
+        self.assertEqual(pins.list_pins(self.root), [])
+
+    def test_a_selected_file_removed_during_the_backup_refuses_the_archive(self) -> None:
+        victim = self.live_media()[3]
+
+        def remove_one() -> None:   # after the selection is fixed, before the copy
+            victim.unlink()
+
+        output = self.base / "out" / "vanish.tar"
+        with self.assertRaises(backup.BackupError):
+            backup.create(config_path=self.config, state_dir=self.state, output=output,
+                          credentials_dir=self.credentials,
+                          media_range=("cam02", START, START + timedelta(hours=1)), on_pinned=remove_one)
+        self.assertFalse(output.exists(), "a refused backup leaves no archive")
+        self.assertEqual(list(output.parent.glob(".backup-staging-*")), [])
+
+    def test_a_selected_file_missing_before_the_selection_refuses_the_archive(self) -> None:
+        self.live_media()[1].unlink()
+        with self.assertRaises(backup.BackupError):
+            self.create(media_range=("cam02", START, START + timedelta(hours=1)))
+
+    def test_an_empty_or_unmatched_range_is_refused(self) -> None:
+        with self.assertRaises(backup.BackupError):
+            self.create(media_range=("cam02", START, START))
+        with self.assertRaises(backup.BackupError):
+            self.create(media_range=("cam02", START + timedelta(days=3), START + timedelta(days=4)))
+
+    def test_the_cli_takes_a_range_and_refuses_partial_or_unzoned_times(self) -> None:
+        output = self.base / "out" / "cli.tar"
+        common = ["create", "--config", str(self.config), "--state-dir", str(self.state),
+                  "--output", str(output), "--credentials-dir", str(self.credentials)]
+        code, _out, err = self.run_cli(*common, "--camera", "cam02")
+        self.assertEqual(code, backup.EXIT_REFUSED)
+        self.assertIn("go together", err)
+        code, _out, err = self.run_cli(*common, "--camera", "cam02", "--start", "2026-11-13T12:00:00",
+                                       "--end", "2026-11-13T13:00:00Z")
+        self.assertEqual(code, backup.EXIT_REFUSED)
+        self.assertIn("zone", err)
+        self.assertFalse(output.exists())
+        code, _out, err = self.run_cli(*common, "--camera", "cam02", "--start", "2026-11-13T12:00:00Z",
+                                       "--end", "2026-11-13T13:00:00Z")
+        self.assertEqual(code, backup.EXIT_OK, err)
+        self.assertTrue(backup.verify(output))
+
+
 if __name__ == "__main__":
     unittest.main()
 

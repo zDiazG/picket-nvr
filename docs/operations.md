@@ -211,9 +211,22 @@ back by hand; a restore lists the missing ones as a warning.
 
 | Role | The archive holds | Left out |
 | --- | --- | --- |
-| storage | state databases except the media index, configuration, clips named with `--clip` or `--segment-id` | media; see [services/storage/README.md](../services/storage/README.md#backup-and-restore) |
+| storage | state databases except the media index, configuration, clips named with `--clip` or `--segment-id`, and the media of one camera for a range when `--media-camera`, `--media-start` and `--media-end` are given | the rest of the media; see [services/storage/README.md](../services/storage/README.md#backup-and-restore) |
 | hub | online copy of `hub.sqlite3`, the one-time setup token while it exists, configuration | `live/` (open live sessions) |
 | vision | `alerts.json`, the layout marker, configuration | clip spool and cache, `status.json`, the restreamer configuration |
+
+A media range is for the storage role only. Its times are UTC with a zone, the end is
+exclusive, and all three options go together. The range copies every segment that overlaps
+it, so the archive can be larger than the range suggests. The backup writes the archive in
+a staging directory under `/var/lib/picket` before it copies it to the backup directory, so
+that filesystem needs room for about two archives.
+
+**Size limit.** The deploy tool stages an archive of at most 8 GiB (8,589,934,592 bytes,
+`ARCHIVE_MAX` in `deploy/picket-root-helper`) for `verify` and `restore`. The limit is not
+raised for media. A backup above it is still written, and the deploy tool then refuses to
+verify or restore it. Keep a media range below the limit. For a larger archive, run
+`python3 -m picket_storage.backup verify` and `restore` directly as the service user, which
+has no such limit.
 
 ## Coverage and restore drills
 
@@ -228,7 +241,7 @@ directory, with a new media root, and rebuilds the media index there. Exit code 
 the drill passes: the archive verifies, the restore finishes with media intact, and the
 rebuilt index has the same row count and segment IDs as the media sidecars inside the
 archive. Exit code 1 prints the reason. The archive must hold at least one segment
-(`--clip` or `--segment-id` at backup time), because the manifest records no index snapshot.
+(`--clip`, `--segment-id` or a media range at backup time), because the manifest records no index snapshot.
 
 ## Soak and drills
 
