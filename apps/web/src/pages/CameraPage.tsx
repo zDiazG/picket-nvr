@@ -3,8 +3,9 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { HubError, getCamera, getCoverage } from '../api/client.ts';
 import type { Camera, Interval } from '../api/types.ts';
 import { useHotkeys } from '../lib/keyboard.ts';
-import { useClips, type ClipItem } from '../lib/clips.ts';
+import { RECENT_DAYS, useClips, type ClipItem } from '../lib/clips.ts';
 import { describeHubError } from '../lib/errors.ts';
+import { useRetained, type Resource } from '../lib/resource.ts';
 import { ClipPlayer } from '../components/ClipPlayer.tsx';
 import { DAY_MS, FUTURE_MS, clampEnd, edgeForDay, presentEnd, spanEnding } from '../lib/window.ts';
 import { CoverageBar } from '../components/CoverageBar.tsx';
@@ -14,7 +15,7 @@ import { CaptureControl } from '../components/CaptureControl.tsx';
 import { PtzControl, canMove } from '../components/PtzControl.tsx';
 import { RecentClips } from '../components/RecentClips.tsx';
 import { Transport, togglePlayback, toggleFullscreen } from '../components/Transport.tsx';
-import { archiveWindow, dayBounds, dayOfEdge, formatClock, formatUtc, nowMs, parseClock, playlistUrl, useTimeZone, ymdOf, type Window } from '../lib/time.ts';
+import { addDays, archiveWindow, dayBounds, dayOfEdge, formatClock, formatUtc, nowMs, parseClock, playlistUrl, useTimeZone, ymdOf, type Window } from '../lib/time.ts';
 import { CaptureBadge } from './LivePage.tsx';
 import { t, useT } from '../i18n/index.ts';
 
@@ -77,8 +78,21 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   const following = pinnedEnd === null;
   const end = pinnedEnd ?? presentEnd(now);
   const bounds = useMemo(() => spanEnding(end, timeZone), [end, timeZone]);
-  const range = useMemo(() => ({ fromMs: bounds.startMs, toMs: bounds.endMs }), [bounds]);
-  const dayClips = useClips(id, range, following ? 60_000 : null);
+  // What the page asks the hub for. While following, the requests run to the end of today, so they
+  // change once a day, not with every move of the bar toward the present edge.
+  const requestStart = bounds.startMs;
+  const requestEnd = following ? dayBounds(today, timeZone).endMs : bounds.endMs;
+  const weekStart = dayBounds(addDays(today, -RECENT_DAYS), timeZone).startMs;
+  const clipRange = useMemo(
+    () => ({ fromMs: Math.min(requestStart, weekStart), toMs: requestEnd }),
+    [requestStart, weekStart, requestEnd],
+  );
+  // One clip load serves the timeline markers and the recent list; the last answer stays while a new range loads.
+  const clips = useRetained(useClips(id, clipRange, 60_000));
+  const clipData = clips.status === 'ready' ? clips.data : null;
+  const markers = useMemo(() => clipData ?? [], [clipData]);
+  const recentData = useMemo(() => clipData?.filter((c) => c.startMs >= weekStart) ?? null, [clipData, weekStart]);
+  const recentClips: Resource<ClipItem[]> = recentData ? { status: 'ready', data: recentData } : clips;
 
   /** Moves the right edge; reaching the present edge again follows the present. */
   const setEnd = useCallback(
@@ -110,12 +124,12 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   useEffect(() => {
     const ctl = new AbortController();
     const load = () => {
-      const to = Math.min(bounds.endMs, nowMs());
-      if (to <= bounds.startMs) {
+      const to = Math.min(requestEnd, nowMs());
+      if (to <= requestStart) {
         setIntervals([]);
         return;
       }
-      getCoverage(id, formatUtc(bounds.startMs), formatUtc(to), ctl.signal)
+      getCoverage(id, formatUtc(requestStart), formatUtc(to), ctl.signal)
         .then((iv) => {
           setIntervals(iv);
           setCoverageError(null);
@@ -130,9 +144,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
       ctl.abort();
       clearInterval(timer);
     };
-  }, [id, bounds, following]);
-
-  const markers = useMemo(() => (dayClips.status === 'ready' ? dayClips.data : []), [dayClips]);
+  }, [id, requestStart, requestEnd, following]);
 
   /** The clip file that covers this moment, the newest when several do. Clips play in full HD. */
   const clipAt = useCallback(
@@ -171,7 +183,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   // covering that moment plays in full HD); a moment in the future is ignored.
   const opened = useRef(false);
   useEffect(() => {
-    if (opened.current || startAt === null || dayClips.status === 'loading') return;
+    if (opened.current || startAt === null || clips.status === 'loading') return;
     if (startAt >= nowMs()) {
       opened.current = true;
       return;
@@ -183,7 +195,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
       play(startAt);
     }, 0);
     return () => clearTimeout(timer);
-  }, [startAt, dayClips.status, play]);
+  }, [startAt, clips.status, play]);
 
   const goLive = () => {
     setClip(null);
@@ -223,6 +235,12 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
 
   // The day the picker shows: the day of the moment playing, else the day of the bar's right edge.
   const shownDay = archive && positionMs !== null ? ymdOf(positionMs, timeZone) : dayOfEdge(end, FUTURE_MS, timeZone);
+
+  // The player reports about four times a second; the page shows whole seconds, so a change inside the
+  // same second keeps the state and the page does not render.
+  const showPosition = useCallback((ms: number) => {
+    setPositionMs((prev) => (prev !== null && Math.floor(prev / 1000) === Math.floor(ms / 1000) ? prev : ms));
+  }, []);
 
   const goTo = (text: string): string | null => {
     const ms = parseClock(text, shownDay, timeZone);
@@ -275,7 +293,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
             at={clip.at}
             mediaRef={setVideo}
             className="aspect-video w-full"
-            onTime={setPositionMs}
+            onTime={showPosition}
             onFailure={() => setPlayError(t('playback.clipFailed'))}
           />
         ) : archive && src ? (
@@ -289,7 +307,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
             // The requested instant: the playlist starts at the segment that holds it, so the player seeks there.
             seekAt={archive.fromMs}
             // Wall clock from the playlist when it has it; otherwise playlist time, which skips gaps.
-            onTime={(sec, wall) => setPositionMs(wall ?? archive.fromMs + sec * 1000)}
+            onTime={(sec, wall) => showPosition(wall ?? archive.fromMs + sec * 1000)}
             onFailure={(f) => setPlayError(failureText(f))}
           />
         ) : (
@@ -365,7 +383,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
 
       {camera && canMove(camera) && <PtzControl camera={camera} />}
 
-      <RecentClips cameraId={id} cameraName={camera?.name ?? id} timeZone={timeZone} onPlay={play} />
+      <RecentClips cameraId={id} clips={recentClips} cameraName={camera?.name ?? id} timeZone={timeZone} onPlay={play} />
     </div>
   );
 }

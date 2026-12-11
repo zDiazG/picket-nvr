@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { HubError } from '../api/client.ts';
 import { t } from '../i18n/index.ts';
 import { describeHubError } from './errors.ts';
@@ -56,3 +56,14 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>): Resou
       : { status: 'loading' };
   return { ...current, reload };
 }
+
+/**
+ * The last ready answer, kept while a newer request loads. A page that refreshes a list when its
+ * range moves keeps showing the previous list (its markers, its rows) instead of blanking it.
+ */
+export function useRetained<T>(res: Resource<T>): Resource<T> {
+  const last = useRef<Resource<T> | null>(null);
+  if (res.status === 'ready') last.current = res;
+  return res.status === 'loading' && last.current ? last.current : res;
+}
+
