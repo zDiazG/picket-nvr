@@ -256,7 +256,7 @@ class RecordedSwitchTests(Base):
         text = "\n".join(self.log)
         self.assertIn("did not finish", text)
         self.assertNotIn("nothing to do", text)
-        self.assertIn("rollback --yes returns to 0.0.9", text)
+        self.assertIn("rollback --yes restores the backup and returns to 0.0.9", text)
 
         back = fakes.FakeComponent(self.host, self.desc)
         self.assertEqual(upgrade.rollback(self.desc, self.host, back, self.sb.state, yes=True, health_timeout=0,
@@ -553,7 +553,7 @@ class HelperComponentTests(unittest.TestCase):
 
     def restore_args(self, *extra):
         return ("restore", self.rel, self.archive, "/var/lib/picket/storage", "/etc/picket",
-                "/srv/picket-media", "/etc/picket/credentials", self.USER, *extra)
+                "/etc/picket/credentials", self.USER, *extra)
 
     @staticmethod
     def value(rest, flag):
@@ -658,6 +658,22 @@ class HelperComponentTests(unittest.TestCase):
         self.assertTrue(list((root / "etc/picket").glob("storage.toml.replaced-*")))
         self.assertFalse(self.stages[0].exists())
 
+    def test_storage_restore_runs_against_an_empty_scratch_media_root(self) -> None:
+        seen = {}
+
+        def effect(rest):
+            scratch = Path(self.value(rest, "--media-root"))
+            seen["path"] = str(scratch)
+            seen["empty"] = scratch.is_dir() and not any(scratch.iterdir())
+        self.effect = effect
+        self.code = 3   # the storage restore reports the missing media as a warning and exits 3
+        self.assertEqual(self.run_c(*self.restore_args("--replace")), "report")
+        self.assertTrue(seen["empty"], "the scratch media root exists and is empty")
+        self.assertNotIn("/srv/picket-media", seen["path"])
+        self.code = 2
+        with self.assertRaises(self.sb.helper_module.Failed):
+            self.run_c(*self.restore_args("--replace"))
+
     def test_restore_without_replace_refuses_before_running_anything(self) -> None:
         with self.assertRaises(self.sb.helper_module.Failed):
             self.run_c(*self.restore_args())
@@ -695,12 +711,12 @@ class HelperComponentTests(unittest.TestCase):
             ("traversal", ("verify", self.rel, "/var/lib/picket/../../etc/passwd", self.USER)),
             ("existing output", self.backup_args(output=archive)),
             ("backup as root", self.backup_args(user="root")),
-            ("unregistered media", ("restore", self.rel, archive, "/var/lib/picket/storage", "/etc/picket",
-                                    "/srv/other", "/etc/picket/credentials", self.USER)),
+            ("caller names a media root", ("restore", self.rel, archive, "/var/lib/picket/storage", "/etc/picket",
+                                           "/srv/picket-media", "/etc/picket/credentials", self.USER)),
             ("config dir outside", ("restore", self.rel, archive, "/var/lib/picket/storage", "/var/lib/picket",
-                                    "/srv/picket-media", "/etc/picket/credentials", self.USER)),
+                                    "/etc/picket/credentials", self.USER)),
             ("bad user", ("restore", self.rel, archive, "/var/lib/picket/storage", "/etc/picket",
-                          "/srv/picket-media", "/etc/picket/credentials", "mallory")),
+                          "/etc/picket/credentials", "mallory")),
             ("bad flag", self.restore_args("--force")),
             ("wrong arity", ("verify", self.rel, archive)),
         ]
