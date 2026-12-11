@@ -75,6 +75,10 @@ describe('CaptureControl', () => {
     vi.useFakeTimers();
     const hub = stubHub({ 'GET /cameras/cam01/capture': () => json(200, ACTIVE) });
     render(<CaptureControl cameraId="cam01" />);
+    // The first answer starts the poll; the effects run inside this step, before the clock moves on.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });

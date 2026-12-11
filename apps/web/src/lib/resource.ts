@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { HubError } from '../api/client.ts';
 import { t } from '../i18n/index.ts';
 import { describeHubError } from './errors.ts';
@@ -62,8 +62,11 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>): Resou
  * range moves keeps showing the previous list (its markers, its rows) instead of blanking it.
  */
 export function useRetained<T>(res: Resource<T>): Resource<T> {
-  const last = useRef<Resource<T> | null>(null);
-  if (res.status === 'ready') last.current = res;
-  return res.status === 'loading' && last.current ? last.current : res;
+  // State, not a ref: React may discard a render, and a ref written during render breaks that rule.
+  // Storing the last ready answer while rendering is the documented pattern for this.
+  // Compared by data: a caller may hand over a new wrapper object on every render with the same data.
+  const [last, setLast] = useState<Extract<Resource<T>, { status: 'ready' }> | null>(null);
+  if (res.status === 'ready' && (last === null || last.data !== res.data)) setLast(res);
+  return res.status === 'loading' && last ? last : res;
 }
 

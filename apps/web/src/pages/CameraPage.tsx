@@ -100,7 +100,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
       const at = nowMs();
       setPinnedEnd(target >= presentEnd(at) ? null : clampEnd(target, at));
     },
-    [],
+    [setPinnedEnd],
   );
   /** Shows the day of a moment when the bar does not already show it. */
   const reveal = useCallback(
@@ -176,7 +176,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
       setPositionMs(w.fromMs);
       setArchive(w);
     },
-    [clipAt, reveal, timeZone],
+    [clipAt, reveal, timeZone, setClip, setPlayError, setPositionMs, setArchive],
   );
 
   // A link with ?at= plays the recording there once, after the clip markers are known (a clip file
@@ -240,7 +240,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   // same second keeps the state and the page does not render.
   const showPosition = useCallback((ms: number) => {
     setPositionMs((prev) => (prev !== null && Math.floor(prev / 1000) === Math.floor(ms / 1000) ? prev : ms));
-  }, []);
+  }, [setPositionMs]);
 
   const goTo = (text: string): string | null => {
     const ms = parseClock(text, shownDay, timeZone);

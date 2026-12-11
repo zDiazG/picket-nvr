@@ -67,6 +67,10 @@ async function openCamera(routes: Record<string, Handler> = {}) {
   );
   const bar = await screen.findByTestId('coverage-bar');
   await waitFor(() => expect(hub.find('GET', '/cameras/cam01/capture')).toHaveLength(1));
+  // Let the effects of the first answers run (their intervals start) before a test moves the clock.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
   vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 1000, top: 0, height: 27, right: 1000, bottom: 27, x: 0, y: 0, toJSON: () => ({}) });
   return { hub, bar };
 }
@@ -87,9 +91,12 @@ describe('camera page requests', () => {
     const { hub } = await openCamera();
     const before = counts(hub);
     // The bar's edge moves every 30 seconds while following; the requests must not.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-    });
+    // A minute per step: a poll's state update renders (and its request starts) when its act ends.
+    for (let minute = 0; minute < 2; minute++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+    }
     const after = counts(hub);
     expect({
       coverage: after.coverage - before.coverage,
@@ -138,12 +145,15 @@ describe('useRetained', () => {
   it('keeps the last ready answer while a newer request loads, and shows failures at once', () => {
     const ready: Resource<number[]> = { status: 'ready', data: [1, 2] };
     const { result, rerender } = renderHook(({ res }: { res: Resource<number[]> }) => useRetained(res), {
-      initialProps: { res: ready },
+      // The annotation on `ready` narrows to the ready variant; widen it so rerender accepts other states.
+      initialProps: { res: ready as Resource<number[]> },
     });
-    rerender({ res: { status: 'loading' } });
+    const loading: Resource<number[]> = { status: 'loading' };
+    const failed: Resource<number[]> = { status: 'error', message: 'down' };
+    rerender({ res: loading });
     expect(result.current).toEqual(ready);
-    rerender({ res: { status: 'error', message: 'down' } });
-    expect(result.current).toEqual({ status: 'error', message: 'down' });
+    rerender({ res: failed });
+    expect(result.current).toEqual(failed);
   });
 
   it('shows loading when nothing was ready before', () => {
