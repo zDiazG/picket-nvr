@@ -582,7 +582,7 @@ class ClipIdentifiers(Node):
         archive = self.create(clips=self.clips)
         self.assertTrue(backup.verify(archive))
         code, _out, err = self.run_cli(*self.restore_args(archive, credentials_dir=self.credentials))
-        self.assertEqual(code, backup.EXIT_WARNINGS, err)   # restored; credentials were not given
+        self.assertEqual(code, backup.EXIT_OK, err)
         scratch = self.base / "scratch"
         for relative in self.clips:
             data = json.loads((scratch / relative).read_text())
@@ -607,7 +607,7 @@ class ClipIdentifiers(Node):
         archive = self.create(clips=[relative])
         self.assertTrue(backup.verify(archive))
         code, _out, err = self.run_cli(*self.restore_args(archive, credentials_dir=self.credentials))
-        self.assertEqual(code, backup.EXIT_WARNINGS, err)
+        self.assertEqual(code, backup.EXIT_OK, err)
         scratch = self.base / "scratch"
         restored = json.loads((scratch / relative).read_text())
         self.assertEqual(backup.media.sha256_and_size(scratch / restored["relative_path"])[0], restored["sha256"])
