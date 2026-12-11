@@ -13,7 +13,9 @@ they see without the grant is 403 capture_grant_required):
 The Hub computes the deadline from the length it accepted (5 to 28800 seconds) and sends it with the
 part length of the instance capture defaults (15 minutes unless an admin changed it). The storage node keeps the deadline as the limit. Node refusals
 pass through with their codes: 404 capture_not_active, 503 capture_source_unavailable (no session
-started). A node that does not answer is 503 node_unreachable.
+started). Other failures have their own codes: 409 node_conflict, 504 node_timeout (no answer in time;
+the request may have been applied), 503 node_unreachable (connection refused, nothing sent), 503
+node_untrusted (identity not proven), and 502 node_error for any other status or an unreadable answer.
 
 Clips: the live grant lists and plays the clips that ended within the last 24 hours, the archive grant
 lists and plays all of them, and an admin holds both. Listing a clip is how the hub learns its camera,
@@ -31,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, StrictInt, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
 from .auth import RECENT_CLIP_SECONDS, Session
-from .storage_client import StorageStatus, StorageUnavailable
+from .storage_client import StorageRefused, StorageStatus, StorageUnavailable
 
 UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 CODE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -72,7 +74,11 @@ def _moment(text: object) -> datetime | None:
 
 
 def node_failure(exc: Exception, ApiError) -> Exception:
-    """The browser-facing error for a capture the node refused or could not serve."""
+    """The browser-facing error for a capture the node refused, could not serve or did not answer.
+
+    Each cause has its own code. `node_unreachable` means the connection was refused, so nothing
+    reached the node. A timeout may have left the request applied, so it is `node_timeout`.
+    """
     if isinstance(exc, StorageStatus):
         code = exc.code if CODE.match(exc.code or "") else "node_error"
         message = (exc.message or "the node refused the request")[:300]
@@ -84,7 +90,18 @@ def node_failure(exc: Exception, ApiError) -> Exception:
             return ApiError(404, "not_found", message)
         if exc.status == 400:
             return ApiError(400, "invalid_request", message)
-    return ApiError(503, "node_unreachable", "the storage node cannot be reached", {"Retry-After": "5"})
+        if exc.status == 409:
+            return ApiError(409, "node_conflict", message)
+        return ApiError(502, "node_error", message)   # a 5xx, or a status the hub does not know
+    if isinstance(exc, StorageRefused):
+        return ApiError(503, "node_untrusted", "the storage node did not prove its identity")
+    if isinstance(exc, StorageUnavailable):
+        if exc.reason == "refused":
+            return ApiError(503, "node_unreachable", "the storage node cannot be reached; nothing was sent",
+                            {"Retry-After": "5"})
+        if exc.reason == "timed_out":
+            return ApiError(504, "node_timeout", "the storage node did not answer in time; the request may have been applied")
+    return ApiError(502, "node_error", "the storage node sent an interrupted or unreadable answer")
 
 
 def capture_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> None:
@@ -181,7 +198,7 @@ def capture_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key)
         except (StorageStatus, StorageUnavailable) as exc:
             raise node_failure(exc, ApiError) from None
         if not isinstance(page, dict) or not isinstance(page.get("clips"), list):
-            raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer", {"Retry-After": "5"})
+            raise ApiError(502, "node_error", "the storage node sent an unreadable answer")
         owners = await run_in_threadpool(
             hub().accounts.capture_owners, [c.get("capture_session_id") for c in page["clips"] if isinstance(c, dict)])
         for clip in page["clips"]:

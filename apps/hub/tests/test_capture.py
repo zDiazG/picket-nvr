@@ -8,7 +8,9 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from tests.conftest import Browser
+from picket_hub.capture import node_failure
+from picket_hub.storage_client import StorageRefused, StorageStatus, StorageUnavailable
+from tests.conftest import Browser, make_config, running
 
 API = "/api/v1"
 REQUEST = str(uuid.uuid4())
@@ -158,6 +160,23 @@ class TestStart:
         response = capture.post(f"{API}/cameras/cam01/capture", json={"request_id": REQUEST, "duration_seconds": 60})
         assert response.status_code == 503 and response.json()["code"] == "capture_source_unavailable"
 
+    @pytest.mark.parametrize("status, code", [(409, "node_conflict"), (500, "node_error"), (502, "node_error")])
+    def test_a_node_error_status_is_not_reported_as_unreachable(self, capture, storage, status, code):
+        storage.answers[("POST", "/v1/capture/cam01")] = (status, {"code": "internal", "message": "boom",
+                                                                   "request_id": "x"})
+        response = capture.post(f"{API}/cameras/cam01/capture", json={"request_id": REQUEST, "duration_seconds": 60})
+        assert response.json()["code"] == code and response.json()["code"] != "node_unreachable"
+        assert response.status_code == (409 if status == 409 else 502)
+        assert audit_entries(capture, "capture.start")[0]["outcome"] == "failure"
+
+    def test_a_refused_connection_is_node_unreachable_and_says_nothing_was_sent(self, tmp_path, pki):
+        config = make_config(tmp_path, pki, "https://127.0.0.1:9")   # nothing listens on the discard port
+        with running(config) as (_app, browser):
+            assert browser.setup(config).status_code == 201
+            response = browser.post(f"{API}/cameras/cam01/capture", json={"request_id": REQUEST, "duration_seconds": 60})
+        assert response.status_code == 503 and response.json()["code"] == "node_unreachable"
+        assert "nothing was sent" in response.json()["message"]
+
     def test_start_is_audited_with_its_outcome(self, capture, storage):
         capture.post(f"{API}/cameras/cam01/capture", json={"request_id": REQUEST, "duration_seconds": 60})
         entries = audit_entries(capture, "capture.start")
@@ -183,10 +202,10 @@ class TestStopAndClips:
         assert query["camera"] == "cam01" and query["category"] == "manual" and query["limit"] == "10"
         assert query["from"] == "2026-11-20T11:00:00Z" and query["cursor"].startswith("2026-11-20T12:00:00.000Z")
 
-    def test_an_unreadable_clip_answer_is_503_node_unreachable(self, capture, storage):
+    def test_an_unreadable_clip_answer_is_502_node_error(self, capture, storage):
         storage.get_answers["/v1/clips"] = (200, {"unexpected": True})
         response = capture.get(f"{API}/cameras/cam01/clips")
-        assert response.status_code == 503 and response.json()["code"] == "node_unreachable"
+        assert response.status_code == 502 and response.json()["code"] == "node_error"
 
 
 def clip(clip_id: str, ended_ago: timedelta, length: timedelta = timedelta(minutes=2)) -> dict:
@@ -313,3 +332,25 @@ class TestRecordedBy:
         response = capture.get(f"{API}/cameras/cam01/clips")
         assert response.status_code == 200
         assert response.json()["clips"][0]["recorded_by"] == {"kind": "unknown", "name": None}
+
+
+class FakeApiError(Exception):
+    def __init__(self, status, code, message="", headers=None):
+        super().__init__(code)
+        self.status, self.code, self.message, self.headers = status, code, message, headers
+
+
+@pytest.mark.parametrize("failure, status, code", [
+    (StorageUnavailable("gone", reason="refused"), 503, "node_unreachable"),
+    (StorageUnavailable("slow", reason="timed_out"), 504, "node_timeout"),
+    (StorageUnavailable("cut off"), 502, "node_error"),
+    (StorageRefused("another node"), 503, "node_untrusted"),
+    (StorageStatus(500, "internal", "boom"), 502, "node_error"),
+    (StorageStatus(409, "busy", "taken"), 409, "node_conflict"),
+    (StorageStatus(418, "teapot", "?"), 502, "node_error"),
+])
+def test_each_node_failure_has_its_own_code(failure, status, code):
+    error = node_failure(failure, FakeApiError)
+    assert (error.status, error.code) == (status, code)
+    if code == "node_unreachable":
+        assert isinstance(failure, StorageUnavailable) and failure.reason == "refused"
