@@ -426,11 +426,11 @@ def post_command(request: Request) -> Response:
 
 def _log_command(request: Request, camera_id: str, action: str, claim: str, outcome: str, trace: dict,
                  stop: str) -> None:
-    """One DEBUG line per command: the claim, the waits the node spent before the camera and the
+    """One INFO line per command: the claim, the waits the node spent before the camera and the
     SOAP time. The request id is the hub's when the hub sent one. No lease, token or address."""
     def ms(key: str) -> int:
         return round(trace.get(key, 0.0) * 1000)
-    LOG.debug("ptz command action=%s camera=%r request=%s claim=%s outcome=%s settle_ms=%d interval_ms=%d "
+    LOG.info("ptz command action=%s camera=%r request=%s claim=%s outcome=%s settle_ms=%d interval_ms=%d "
               "soap_ms=%d stop=%s", action, camera_id, request.request_id, claim, outcome,
               ms("settle"), ms("interval"), ms("soap"), stop)
 

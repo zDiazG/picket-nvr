@@ -574,7 +574,7 @@ if __name__ == "__main__":
 
 
 class CommandLog(PtzCase):
-    """One DEBUG line per command: the claim, the waits before the camera, the SOAP time and the
+    """One INFO line per command: the claim, the waits before the camera, the SOAP time and the
     stop result. The hub's request id is the one on the line, and nothing secret is written."""
 
     def line(self, logs, action: str) -> str:
@@ -587,7 +587,7 @@ class CommandLog(PtzCase):
         self.move(1)
         body = {"command_id": COMMAND.format(2), "lease_id": self._lease_id, "sequence": self._sequence + 1,
                 "action": "move", "pan": 0.25, "duration_ms": 300}
-        with self.assertLogs("picket_storage.ptz_node", "DEBUG") as logs:
+        with self.assertLogs("picket_storage.ptz_node", "INFO") as logs:
             status, _, _ = self.node.call("POST", "/v1/ptz/cam01", "hub", body=json.dumps(body).encode(),
                                           headers={"Content-Type": "application/json",
                                                    "X-Request-Id": "0123456789abcdef"})
@@ -602,7 +602,7 @@ class CommandLog(PtzCase):
         self.build()
         self.probe()
         self.move(1)
-        with self.assertLogs("picket_storage.ptz_node", "DEBUG") as logs:
+        with self.assertLogs("picket_storage.ptz_node", "INFO") as logs:
             status, _, _ = self.send({"command_id": COMMAND.format(2), "action": "stop"})
         self.assertEqual(status, 202)
         self.assertRegex(self.line(logs, "stop"), r"claim=accepted outcome=accepted settle_ms=0 interval_ms=0 "
@@ -611,7 +611,7 @@ class CommandLog(PtzCase):
     def test_a_stop_on_an_idle_camera_that_takes_control_is_logged_as_skipped(self) -> None:
         self.build()
         self.probe()
-        with self.assertLogs("picket_storage.ptz_node", "DEBUG") as logs:
+        with self.assertLogs("picket_storage.ptz_node", "INFO") as logs:
             status, _, _ = self.send({"command_id": COMMAND.format(2), "action": "stop"})
         self.assertEqual(status, 202)
         lines = [r for r in logs.output if "action=stop " in r]

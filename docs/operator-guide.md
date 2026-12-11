@@ -229,8 +229,7 @@ ptz call action=move camera='cam01' request=0c4e9a7b21f85d36 outcome=accepted co
 - `code`: the error code that the caller received, or `-`.
 - `elapsed_ms`: time spent in the hub handler, including the node call.
 
-The storage node writes DEBUG lines on two loggers. The `picket_storage.ptz_node` logger writes
-one line per command:
+The storage node writes one INFO line per command on the `picket_storage.ptz_node` logger:
 
 ```
 ptz command action=move camera='cam01' request=0c4e9a7b21f85d36 claim=accepted outcome=accepted settle_ms=0 interval_ms=0 soap_ms=41 stop=-
@@ -247,16 +246,12 @@ ptz command action=move camera='cam01' request=0c4e9a7b21f85d36 claim=accepted o
 - `stop`: `ok` or `failed` for an explicit stop, `skipped` when a lease started on an idle
   camera, and `-` otherwise.
 
-The `picket_storage.emergency.ptz` logger writes one line when the timer of a move sends its
-stop: `ptz timer stop camera='cam01' stop=ok soap_ms=18`. This line has no request ID.
+The `picket_storage.emergency.ptz` logger writes one DEBUG line when the timer of a move sends
+its stop: `ptz timer stop camera='cam01' stop=ok soap_ms=18`. The line has no request ID. The
+service prints it only when the logger is set to DEBUG, which the default configuration does not do.
 
 The lines never contain a lease ID, a session token, a client or camera address, or a camera
 login. A camera appears only by its configured ID.
-
-**Storage DEBUG lines are not written yet.** The storage service sets up no logging, and Python
-discards DEBUG records that no handler receives. The service has no setting that turns these
-lines on. Until one exists, the hub lines give the call count and elapsed time. The split into
-settle, interval and camera time is not visible in a running service.
 
 ## Status of the roles
 

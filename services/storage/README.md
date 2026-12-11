@@ -84,6 +84,10 @@ camera, then the scrub and the HTTPS API. A maintenance tick runs every 60 secon
 The service stops on SIGTERM or SIGINT, after it has published the open segments.
 A refused start exits with status 78.
 
+The service writes its log to standard error at INFO level. The level has no setting. PTZ
+command lines are INFO. The emergency timer-stop line is DEBUG and does not appear by default.
+The PTZ lines are described in the [operator guide](../../docs/operator-guide.md#ptz).
+
 The HTTPS API starts only when the certificate, the client CA and the key credential
 exist. Otherwise recording continues and the reason is printed. If the listener cannot
 bind `listen.address` and `listen.port` at start, for example because a tailnet address is
