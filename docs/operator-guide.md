@@ -173,7 +173,8 @@ Hub and vision have no migration step.
    the component's migration, switch `current`, start, and wait for a healthy unit. With
    `python = "venv"`, the install step also builds the new release's virtual environment, which
    needs the package index. The wait is
-   `--health-timeout`, 30 seconds by default. A failure after the backup restores the backup when
+   `--health-timeout`, 30 seconds by default. Before the switch, `deploy.json`
+   names the backup and holds an `upgrading` entry. A failure at any step restores the backup when
    the migration had started, switches `current` back and restarts the previous release. The new
    release directory stays installed.
 
@@ -187,6 +188,15 @@ Hub and vision have no migration step.
    release. State written since the upgrade is discarded. The command refuses without `--yes`, when no
    pre-upgrade backup is recorded, when the backup belongs to another upgrade, or when the previous
    release directory is gone.
+
+   The storage restore runs against an empty scratch media root, so it reports the media as missing
+   and exits 3. Rollback accepts exit 3 as a completed restore with a warning. Deploy archives hold no
+   clips.
+
+   If an upgrade stopped before it finished, `upgrade` and `rollback` refuse until the record is
+   resolved. When `current` points at the new release, run `picket-deploy rollback --yes`. Otherwise,
+   check the data against the backup named in `pre_upgrade_backup`, then remove the `upgrading` entry
+   from `deploy.json` in the deploy state directory by hand.
 
 Both commands take the deploy lock and append to the deploy history in the deploy state directory.
 

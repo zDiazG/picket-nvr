@@ -180,9 +180,10 @@ look for the listener on `listen.port` with `ss -ltn` on the storage node.
 Set `release_version` (and `release_source`) in the descriptor to the new release, then run
 `picket-deploy upgrade`. The steps: checks, stop the unit, back up and verify, install the
 new release directory, run the component's migration, switch `current`, start, and wait for
-a healthy unit (`--health-timeout`, 30 seconds by default). A failure after the backup
-restores it when the migration had started, switches `current` back and restarts the
-previous release. The new release directory stays installed.
+a healthy unit (`--health-timeout`, 30 seconds by default). Before the switch, `deploy.json`
+names the backup and holds an `upgrading` entry. A failure at any step restores the backup when
+the migration had started, switches `current` back and restarts the previous release. The new
+release directory stays installed.
 
 With `python = "venv"`, the install step also builds the new release's venv while the unit is
 stopped; see [Release virtual environments](#release-virtual-environments).
@@ -197,6 +198,15 @@ changes it, run `picket-deploy apply` before the upgrade.
 switches back to the previous release. It refuses without `--yes`, when no pre-upgrade
 backup is recorded, when the backup belongs to another upgrade, or when the previous release
 directory is gone. State written since the upgrade is discarded.
+
+The storage restore runs against an empty scratch media root, so it reports the media as missing
+and exits 3. Rollback accepts exit 3 as a completed restore with a warning. Deploy archives hold no
+clips.
+
+If an upgrade stopped before it finished, `upgrade` and `rollback` refuse until the record is
+resolved. When `current` points at the new release, run `picket-deploy rollback --yes`. Otherwise,
+check the data against the backup named in `pre_upgrade_backup`, then remove the `upgrading` entry
+from `deploy.json` in the deploy state directory by hand.
 
 Both commands take the deploy lock and append to the deploy history in the deploy state
 directory.
