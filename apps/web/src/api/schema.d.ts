@@ -974,6 +974,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live-sessions/{session_id}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a file of a live session.
+         * @description The name live.mp4 returns the session's fragmented MP4 stream, which the hub keeps open while the grant is valid. Any other name is a file of the session's HLS playlist, index.m3u8 first. Only the session's own user or an admin can read it. A name the session does not have is 404.
+         */
+        get: operations["getLiveSessionFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cameras/{camera_id}/capture": {
         parameters: {
             query?: never;
@@ -2236,6 +2256,8 @@ export interface components {
             audio_codec?: string;
             expires_utc: components["schemas"]["UtcTimestamp"];
             connect_path: string;
+            /** @description The HLS playlist of the session, for a browser that plays HLS. */
+            playlist_path?: string;
             /**
              * @description How often the hub checks the grant while the stream is open.
              * @constant
@@ -4706,6 +4728,41 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getLiveSessionFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: components["schemas"]["Uuid"];
+                /** @description live.mp4, index.m3u8 or a segment file named by the playlist. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                    "application/vnd.apple.mpegurl": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The camera stream is not available. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getCameraCapture: {

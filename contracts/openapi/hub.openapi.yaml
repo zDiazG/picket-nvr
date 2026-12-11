@@ -5509,6 +5509,10 @@ components:
         connect_path:
           type: string
           pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}$"
+        playlist_path:
+          type: string
+          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/index\\.m3u8$"
+          description: The HLS playlist of the session, for a browser that plays HLS.
         recheck_seconds:
           const: 30
           description: How often the hub checks the grant while the stream is open.
