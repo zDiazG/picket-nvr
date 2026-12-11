@@ -1,7 +1,8 @@
 """Operations of picket-contracts openapi/hub.openapi.yaml 0.9.0 (method, path under /api/v1).
 
-The hub answers 501 for an operation listed here that it does not implement, and 404 for a path
-that is not in the contract. Regenerate the list when the contract version changes.
+OPERATIONS has one entry for each operation the contract declares. The hub answers 501 for an operation listed here that it does not implement, and 404 for
+a path that is not in the contract. INTERNAL lists the routes the hub serves that the contract does
+not declare. A test keeps both lists in step with the hub's routes and the specification.
 """
 
 from __future__ import annotations
@@ -74,7 +75,13 @@ OPERATIONS = (
     ("POST", "/cameras/{camera_id}/live"),
     ("GET", "/live-sessions/{session_id}"),
     ("DELETE", "/live-sessions/{session_id}"),
+    ("GET", "/live-sessions/{session_id}/{name}"),
+    ("POST", "/cameras/{camera_id}/capture"),
+    ("GET", "/cameras/{camera_id}/capture"),
+    ("DELETE", "/cameras/{camera_id}/capture"),
+    ("GET", "/cameras/{camera_id}/clips"),
     ("POST", "/cameras/{camera_id}/ptz"),
+    ("POST", "/cameras/{camera_id}/ptz/control"),
     ("GET", "/cameras/{camera_id}/presets"),
     ("POST", "/cameras/{camera_id}/presets"),
     ("DELETE", "/cameras/{camera_id}/presets/{preset_id}"),
@@ -106,6 +113,11 @@ OPERATIONS = (
     ("GET", "/health"),
     ("GET", "/about"),
 )
+
+# Routes the hub serves that the contract does not declare, with the reason. Clients must not rely on them.
+INTERNAL = {
+    ("GET", "/session"): "an alias of GET /me, which the web client does not call",
+}
 
 _PATTERNS = tuple((method, re.compile("^" + re.sub(r"\{[^/}]+\}", "[^/]+", path) + "$")) for method, path in OPERATIONS)
 

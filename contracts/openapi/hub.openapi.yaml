@@ -2282,6 +2282,51 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /live-sessions/{session_id}/{name}:
+    get:
+      operationId: getLiveSessionFile
+      tags: [cameras]
+      summary: Read a file of a live session.
+      description: >
+        The name live.mp4 returns the session's fragmented MP4 stream, which the hub keeps
+        open while the grant is valid. Any other name is a file of the session's HLS
+        playlist, index.m3u8 first. Only the session's own user or an admin can read it.
+        A name the session does not have is 404.
+      x-access:
+        auth: session
+        grants: [view_live]
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: name
+          in: path
+          required: true
+          description: live.mp4, index.m3u8 or a segment file named by the playlist.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The file.
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+            application/vnd.apple.mpegurl:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: The camera stream is not available.
   /cameras/{camera_id}/capture:
     post:
       operationId: postCameraCapture
