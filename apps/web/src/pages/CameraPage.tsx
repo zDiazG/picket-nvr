@@ -283,6 +283,8 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
             controls={false}
             mediaRef={setVideo}
             className="aspect-video w-full"
+            // The requested instant: the playlist starts at the segment that holds it, so the player seeks there.
+            seekAt={archive.fromMs}
             // Wall clock from the playlist when it has it; otherwise playlist time, which skips gaps.
             onTime={(sec, wall) => setPositionMs(wall ?? archive.fromMs + sec * 1000)}
             onFailure={(f) => setPlayError(failureText(f))}
