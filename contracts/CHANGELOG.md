@@ -105,6 +105,11 @@ whole; each schema also carries its major version in its `$id`.
   the instance. An omitted `motion` in `PUT /settings/appearance` or `PUT /me/settings`
   keeps the stored value. Schema `hub/appearance` gains the optional `motion`, with valid
   and invalid fixtures.
+- Coverage `Interval` (hub and storage OpenAPI) gains the optional `segments` array of
+  `IntervalSegment` (`media_id`, `start_utc`, `duration_ms`) for each media ID of a recorded
+  interval. It lists the real start and length of the segments that overlap the requested
+  window. Answers without it stay valid, and readers keep the equal-division estimate for them.
+  The storage node no longer lists in `media_ids` the neighbours that lie outside the window.
 
 ### Changed
 

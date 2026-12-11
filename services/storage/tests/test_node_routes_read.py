@@ -93,13 +93,47 @@ class Coverage(Fixture):
         self.assertEqual(body["camera_id"], "cam01")
         self.assertIsNone(body["next_cursor"])
         self.assertEqual(body["intervals"], [
-            {"start_utc": at(0), "end_utc": at(10), "state": "recorded", "media_ids": [first, second]},
+            {"start_utc": at(0), "end_utc": at(10), "state": "recorded", "media_ids": [first, second],
+             "segments": [{"media_id": first, "start_utc": at(0), "duration_ms": 1000},
+                          {"media_id": second, "start_utc": at(5), "duration_ms": 1000}]},
             {"start_utc": at(10), "end_utc": at(20), "state": "gap"},
-            {"start_utc": at(20), "end_utc": at(25), "state": "recorded", "media_ids": [third]},
+            {"start_utc": at(20), "end_utc": at(25), "state": "recorded", "media_ids": [third],
+             "segments": [{"media_id": third, "start_utc": at(20), "duration_ms": 1000}]},
             {"start_utc": at(25), "end_utc": at(30), "state": "recorded", "media_ids": [fallback],
+             "segments": [{"media_id": fallback, "start_utc": at(25), "duration_ms": 1000}],
              "origin": "fallback", "source_node_id": "vision-01"},
             {"start_utc": at(30), "end_utc": at(35), "state": "uncertain", "media_ids": [damaged]},
         ])
+
+    def add_timed(self, start: str, end: str, duration_ms: int) -> str:
+        """A segment whose indexed length is not its wall-clock span (the node's own probe says how long it is)."""
+        item = sidecar("cam01", uuid7(), start, end)
+        item["duration_ms"] = duration_ms
+        self.index.add_sidecar(item)
+        return item["segment_id"]
+
+    def test_neighbours_outside_the_window_stay_out_of_the_answer(self) -> None:
+        before = self.add_timed(at(55, hour=11), at(0), 300_000)
+        first = self.add_timed(at(0), at(5), 300_000)
+        second = self.add_timed(at(5), at(10), 300_000)
+        after = self.add_timed(at(10), at(15), 300_000)
+        body = self.query(start=at(2), end=at(8))[2]
+        self.assertEqual(body["intervals"], [{
+            "start_utc": at(2), "end_utc": at(8), "state": "recorded", "media_ids": [first, second],
+            "segments": [{"media_id": first, "start_utc": at(0), "duration_ms": 300_000},
+                         {"media_id": second, "start_utc": at(5), "duration_ms": 300_000}]}])
+        self.assertNotIn(before, str(body))
+        self.assertNotIn(after, str(body))
+
+    def test_a_short_last_segment_keeps_its_own_start_and_length(self) -> None:
+        self.add_timed(at(0), at(5), 300_000)
+        second = self.add_timed(at(5), at(10), 300_000)
+        last = self.add_timed(at(10), at(10, 1), 1_000)
+        body = self.query(start=at(9, 30), end=at(10, 30))[2]
+        self.assertEqual(body["intervals"], [{
+            "start_utc": at(9, 30), "end_utc": at(10, 1), "state": "recorded", "media_ids": [second, last],
+            "segments": [{"media_id": second, "start_utc": at(5), "duration_ms": 300_000},
+                         {"media_id": last, "start_utc": at(10), "duration_ms": 1_000}]}])
 
     def test_the_window_clips_intervals_and_a_gap_across_its_edge_is_reported(self) -> None:
         self.add(at(0), at(5))

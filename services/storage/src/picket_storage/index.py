@@ -329,30 +329,39 @@ class Index:
         A gap lies between two known segments only; the nearest segment on each side of the
         window counts, so a gap that crosses the window edge is still reported."""
         low, high = format_utc(since), format_utc(until)
-        columns = "segment_id, relative_path, start_utc, end_utc, integrity, origin, source_node"
+        columns = "segment_id, relative_path, start_utc, end_utc, integrity, origin, source_node, duration_ms"
         base = f"SELECT {columns} FROM segments WHERE camera_id=? AND kind='continuous' AND "
         with self.lock:
             rows = list(self.db.execute(base + "end_utc > ? AND start_utc < ? ORDER BY start_utc", (camera_id, low, high)))
             before = self.db.execute(base + "end_utc <= ? ORDER BY end_utc DESC LIMIT 1", (camera_id, low)).fetchone()
             after = self.db.execute(base + "start_utc >= ? ORDER BY start_utc LIMIT 1", (camera_id, high)).fetchone()
         everything = ([before] if before else []) + rows + ([after] if after else [])
-        parsed = [(media_id_of(row[1]), parse_utc(row[2]), parse_utc(row[3]), row[4], row[5] or "recorder", row[6])
-                  for row in everything]
+        # The neighbours on either side only decide whether two runs touch; they are not in the window,
+        # so they never add a media ID or a segment to the answer.
+        parsed = [(media_id_of(row[1]), parse_utc(row[2]), parse_utc(row[3]), row[4], row[5] or "recorder", row[6],
+                   row[7]) for row in everything]
 
         items: list[dict] = []
         run: dict | None = None
         run_key = None
-        for media_id, start, end, integrity, origin, node in parsed:
+        for media_id, start, end, integrity, origin, node, duration_ms in parsed:
             if integrity != "verified":
                 items.append({"start": start, "end": end, "state": "uncertain", "media_ids": [media_id]})
                 continue
             key = (origin, node if origin != "recorder" else None)
+            inside = start < until and end > since
+            segment = {"media_id": media_id, "start": start, "duration_ms": duration_ms}
             if run is not None and key == run_key and start - run["end"] <= tolerance \
                     and len(run["media_ids"]) < max_media_ids:
                 run["end"] = max(run["end"], end)
-                run["media_ids"].append(media_id)
+                if inside:
+                    run["media_ids"].append(media_id)
+                    run["segments"].append(segment)
             else:
-                run = {"start": start, "end": end, "state": "recorded", "media_ids": [media_id]}
+                run = {"start": start, "end": end, "state": "recorded", "media_ids": [], "segments": []}
+                if inside:
+                    run["media_ids"].append(media_id)
+                    run["segments"].append(segment)
                 if origin == "fallback":
                     run["origin"] = "fallback"
                     run["source_node_id"] = node
