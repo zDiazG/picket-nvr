@@ -505,15 +505,43 @@ writes one tar archive. It holds:
 Credential contents are never read. Recording and retention keep running during a
 backup.
 
+A range archive, for example one hour of one camera:
+
+```sh
+python3 -m picket_storage.backup create --config /etc/picket/storage.toml \
+  --state-dir /var/lib/picket/storage --credentials-dir /etc/picket/credentials \
+  --camera cam01 --start 2026-12-05T10:00:00Z --end 2026-12-05T11:00:00Z \
+  --output /var/lib/picket/backup/cam01-range.tar
+```
+
+`--camera`, `--start` and `--end` go together. The output must not exist. `create` copies
+the selected media into a staging directory beside `--output` and writes the archive
+there too, so that filesystem needs room for about twice the archive size during the
+backup.
+
 `python3 -m picket_storage.backup verify ARCHIVE` checks the manifest and every
 checksum. The manifest detects damage and partial copies. It is not a signature.
 
-`python3 -m picket_storage.backup restore ARCHIVE --state-dir DIR --config-dir DIR`
-refuses a damaged archive, an archive from another instance's media root, and a busy
+`python3 -m picket_storage.backup restore ARCHIVE --state-dir DIR --config-dir DIR --media-root DIR`
+restores into a scratch media root. `--media-root` is required. A restore into the live
+root named in the archive is refused with exit 2, and nothing is written. The command
+also refuses a damaged archive, an archive from another instance's media root, and a busy
 target. `--replace` moves the existing state and configuration aside with a timestamp.
-Nothing is deleted. Exit status is 0 for success, 3 for a restore with warnings and 2
-for a refusal. Credentials
-are reported missing after a restore, and they have to be entered again.
+Nothing is deleted.
+
+```sh
+python3 -m picket_storage.backup restore /var/lib/picket/backup/cam01-range.tar \
+  --state-dir DIR/state --config-dir DIR/etc --media-root DIR/media
+```
+
+Exit status is 0 for success, 3 for a restore with warnings and 2 for a refusal. A root
+with no media marker, or a root that does not exist, is not refused. The state and the
+configuration are restored, the media is skipped, and the exit status is 3. That is also
+the status of a clips-only archive restored into a root with no media. Skipped media is
+counted in `clips_not_restored` and `continuous_not_restored`. The deploy tool accepts
+exit 3 from a restore.
+
+Credentials are reported missing after a restore, and they have to be entered again.
 
 The media index is rebuilt from the sidecars when the service starts, so start the
 service after a restore. This version has no separate reindex command.

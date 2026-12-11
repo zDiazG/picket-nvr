@@ -221,6 +221,18 @@ it, so the archive can be larger than the range suggests. The backup writes the 
 a staging directory under `/var/lib/picket` before it copies it to the backup directory, so
 that filesystem needs room for about two archives.
 
+```sh
+picket-deploy --role storage backup --media-camera cam01 \
+  --media-start 2026-12-05T10:00:00Z --media-end 2026-12-05T11:00:00Z
+```
+
+A storage restore takes a scratch media root and refuses the live root named in the
+archive. The component's `restore` requires `--media-root` (see the storage README). The
+deploy restore of a storage archive does not pass a media root yet, so run the component's
+`restore` for a storage archive until it does. A restore that finishes with warnings exits
+3, and the deploy rollback accepts that status. Restoring a clips-only archive into a root
+with no media also exits 3: state and configuration come back, and the media waits.
+
 **Size limit.** The deploy tool stages an archive of at most 8 GiB (8,589,934,592 bytes,
 `ARCHIVE_MAX` in `deploy/picket-root-helper`) for `verify` and `restore`. The limit is not
 raised for media. A backup above it is still written, and the deploy tool then refuses to
