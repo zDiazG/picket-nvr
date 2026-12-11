@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from starlette.concurrency import run_in_threadpool
 
 from .auth import Session, utc
+from .node_errors import failure_parts
 from .storage_client import StorageStatus, StorageUnavailable
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
@@ -130,6 +131,18 @@ class TestRequest(ProbeRequest):
 URL_CREDENTIALS = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
 
 
+def node_parts(exc: Exception) -> tuple[int, str, str, dict]:
+    """(status, code, message, headers) for a failed node call. The node's own code is kept for the
+    statuses that carry one for a camera change (400, 409, 422); a camera the node does not have is 404;
+    everything else uses the shared mapping in node_errors.py."""
+    if isinstance(exc, StorageStatus) and exc.status in (400, 409, 422) and CODE.match(exc.code or ""):
+        return exc.status, exc.code, redact(exc.message or "the storage node refused the request")[:500], {}
+    if isinstance(exc, StorageStatus) and exc.status == 404:
+        return 404, "not_found", "no such camera", {}
+    status, code, message, headers = failure_parts(exc)
+    return status, code, redact(message)[:500], headers
+
+
 def redact(text: str) -> str:
     """Remove user:password@ from URLs in text that may reach a browser."""
     return URL_CREDENTIALS.sub(r"\1***@", text)
@@ -208,19 +221,12 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
 
     def node_failure(exc: Exception) -> tuple[str, str, str]:
         """(outcome, code, message) for an apply result; the message is the node's, which holds no secret."""
-        if isinstance(exc, StorageStatus):
-            code = exc.code if CODE.match(exc.code or "") else "node_error"
-            return "refused", code, (exc.message or "the storage node refused the change")[:500]
-        return "unreachable", "node_unreachable", "the storage node cannot be reached"
+        _status, code, message, _headers = node_parts(exc)
+        return ("refused" if isinstance(exc, StorageStatus) else "unreachable"), code, message
 
     def raise_node(exc: Exception):
-        if isinstance(exc, StorageStatus):
-            code = exc.code if CODE.match(exc.code or "") else "node_error"
-            status = exc.status if exc.status in (400, 404, 409, 422) else 422
-            if status == 404:
-                raise ApiError(404, "not_found", "no such camera")
-            raise ApiError(status, code, redact(exc.message or "the storage node refused the request")[:500])
-        raise ApiError(503, "node_unreachable", "the storage node cannot be reached")
+        status, code, message, headers = node_parts(exc)
+        raise ApiError(status, code, message, headers)
 
     def remember(camera_id: str, name: str, group_id, profile: str | None) -> None:
         now = utc(__import__("time").time())

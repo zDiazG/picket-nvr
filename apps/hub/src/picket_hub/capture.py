@@ -33,7 +33,8 @@ from pydantic import BaseModel, ConfigDict, StrictInt, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
 from .auth import RECENT_CLIP_SECONDS, Session
-from .storage_client import StorageRefused, StorageStatus, StorageUnavailable
+from .node_errors import failure_parts
+from .storage_client import StorageStatus, StorageUnavailable
 
 UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 CODE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -76,8 +77,8 @@ def _moment(text: object) -> datetime | None:
 def node_failure(exc: Exception, ApiError) -> Exception:
     """The browser-facing error for a capture the node refused, could not serve or did not answer.
 
-    Each cause has its own code. `node_unreachable` means the connection was refused, so nothing
-    reached the node. A timeout may have left the request applied, so it is `node_timeout`.
+    The two capture cases keep their own codes; every other failure uses the shared mapping in
+    node_errors.py, so one cause has one code on every route.
     """
     if isinstance(exc, StorageStatus):
         code = exc.code if CODE.match(exc.code or "") else "node_error"
@@ -86,22 +87,7 @@ def node_failure(exc: Exception, ApiError) -> Exception:
             return ApiError(404, "capture_not_active", "no capture session is active for this camera")
         if exc.status == 503 and code == "capture_source_unavailable":
             return ApiError(503, "capture_source_unavailable", message, {"Retry-After": "5"})
-        if exc.status == 404:
-            return ApiError(404, "not_found", message)
-        if exc.status == 400:
-            return ApiError(400, "invalid_request", message)
-        if exc.status == 409:
-            return ApiError(409, "node_conflict", message)
-        return ApiError(502, "node_error", message)   # a 5xx, or a status the hub does not know
-    if isinstance(exc, StorageRefused):
-        return ApiError(503, "node_untrusted", "the storage node did not prove its identity")
-    if isinstance(exc, StorageUnavailable):
-        if exc.reason == "refused":
-            return ApiError(503, "node_unreachable", "the storage node cannot be reached; nothing was sent",
-                            {"Retry-After": "5"})
-        if exc.reason == "timed_out":
-            return ApiError(504, "node_timeout", "the storage node did not answer in time; the request may have been applied")
-    return ApiError(502, "node_error", "the storage node sent an interrupted or unreadable answer")
+    return ApiError(*failure_parts(exc))
 
 
 def capture_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> None:

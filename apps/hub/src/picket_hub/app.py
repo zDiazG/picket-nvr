@@ -30,6 +30,7 @@ from .auth import Accounts, AccountError, Session, Throttle, User, utc
 from .config import CameraConfig, Config
 from .camera_admin import camera_routes
 from .contract_routes import in_contract
+from .node_errors import failure_parts
 from .db import Database
 from .live import STREAM_NAME, CodecUnsupported, LiveManager, LiveUnavailable, TooManySessions
 from .nodes import NodeMonitor, camera_state, node_routes
@@ -194,7 +195,7 @@ def storage_error(exc: Exception) -> ApiError:
         if exc.status in (400, 409) and exc.code:
             return ApiError(400 if exc.status == 400 else 409, exc.code if re.fullmatch(r"[a-z][a-z0-9_]*", exc.code)
                             else "bad_request", exc.message or "the storage node refused the request")
-    return ApiError(503, "node_unreachable", "the storage node cannot be reached")
+    return ApiError(*failure_parts(exc))
 
 
 def prepare_setup_token(hub: "Hub") -> None:
