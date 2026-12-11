@@ -6,7 +6,7 @@ import { useHotkeys } from '../lib/keyboard.ts';
 import { useClips, type ClipItem } from '../lib/clips.ts';
 import { describeHubError } from '../lib/errors.ts';
 import { ClipPlayer } from '../components/ClipPlayer.tsx';
-import { DAY_MS, clampEnd, edgeForDay, presentEnd, spanEnding } from '../lib/window.ts';
+import { DAY_MS, FUTURE_MS, clampEnd, edgeForDay, presentEnd, spanEnding } from '../lib/window.ts';
 import { CoverageBar } from '../components/CoverageBar.tsx';
 import { HlsPlayer, type PlayerFailure } from '../components/HlsPlayer.tsx';
 import { LiveView } from '../components/LiveView.tsx';
@@ -14,7 +14,7 @@ import { CaptureControl } from '../components/CaptureControl.tsx';
 import { PtzControl, canMove } from '../components/PtzControl.tsx';
 import { RecentClips } from '../components/RecentClips.tsx';
 import { Transport, togglePlayback, toggleFullscreen } from '../components/Transport.tsx';
-import { archiveWindow, dayBounds, formatClock, formatUtc, nowMs, parseClock, playlistUrl, useTimeZone, ymdOf, type Window } from '../lib/time.ts';
+import { archiveWindow, dayBounds, dayOfEdge, formatClock, formatUtc, nowMs, parseClock, playlistUrl, useTimeZone, ymdOf, type Window } from '../lib/time.ts';
 import { CaptureBadge } from './LivePage.tsx';
 import { t, useT } from '../i18n/index.ts';
 
@@ -221,8 +221,11 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
     }
   };
 
+  // The day the picker shows: the day of the moment playing, else the day of the bar's right edge.
+  const shownDay = archive && positionMs !== null ? ymdOf(positionMs, timeZone) : dayOfEdge(end, FUTURE_MS, timeZone);
+
   const goTo = (text: string): string | null => {
-    const ms = parseClock(text, ymdOf(end - 1, timeZone), timeZone);
+    const ms = parseClock(text, shownDay, timeZone);
     if (ms === null) return t('playback.timeHint');
     if (ms >= nowMs() - 1000) return t('playback.futureTime');
     play(ms);
@@ -333,7 +336,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
           <input
             type="date"
             className="field !w-auto !min-h-7 !px-1.5 text-sm"
-            value={ymdOf(archive && positionMs !== null ? positionMs : end - 1, timeZone)}
+            value={shownDay}
             max={today}
             aria-label={tr('camera.dayAria')}
             onChange={(e) => e.target.value && setEnd(edgeForDay(e.target.value, nowMs(), timeZone))}
