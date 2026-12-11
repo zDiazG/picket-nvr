@@ -498,8 +498,12 @@ def create_app(config: Config) -> FastAPI:
 
     async def owned_live_session(session_id: str, session: Session):
         """The live session, touched, for its owner or an admin who still holds the grant."""
-        found = hub.live.touch(session_id) if UUID.match(session_id) else None
-        if found is None or (found.user_id != session.user.id and not session.user.is_admin):
+        # Ownership is decided before the session is touched: a stranger's request must not extend it.
+        known = hub.live.sessions.get(session_id) if UUID.match(session_id) else None
+        if known is None or (known.user_id != session.user.id and not session.user.is_admin):
+            raise ApiError(404, "not_found", "no such live session")
+        found = hub.live.touch(session_id)
+        if found is None:
             raise ApiError(404, "not_found", "no such live session")
         if "view_live" not in await run_in_threadpool(hub.accounts.actions_for, session.user, found.camera_id):
             hub.live.end(session_id)
