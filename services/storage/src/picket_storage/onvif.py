@@ -207,6 +207,10 @@ def check_preset_name(name: object) -> str:
     return cleaned
 
 
+def _empty_timing() -> dict:
+    return {"settle": 0.0, "interval": 0.0, "soap": 0.0}
+
+
 class OnvifClient:
     """One camera. Calls are serialised and spaced by the vendor's `min_interval`.
 
@@ -228,6 +232,7 @@ class OnvifClient:
         self._lock = threading.Lock()
         self._paths: dict[str, str] = {}
         self.calls: collections.deque[str] = collections.deque(maxlen=200)   # recent operation names, for diagnostics
+        self._timing = _empty_timing()   # seconds spent waiting and in SOAP, read by take_timing
 
     def __repr__(self) -> str:  # never show the credentials
         return f"OnvifClient({self.host}:{self.port})"
@@ -239,6 +244,14 @@ class OnvifClient:
             return self._paths[service]
         return self.quirks.service_paths.get(service, f"/onvif/{service}_service")
 
+    def take_timing(self) -> dict:
+        """Seconds of settle wait, minimum-interval wait and SOAP time since the last call of this
+        method, then reset. The controller reads it under its camera lock, so the numbers belong
+        to one command. Used for the node's log line only."""
+        with self._lock:
+            timing, self._timing = self._timing, _empty_timing()
+        return timing
+
     def call(self, service: str, namespace: str, operation: str, children: str = "",
              addressing: bool = False) -> ET.Element:
         if service not in _SERVICES:
@@ -248,10 +261,13 @@ class OnvifClient:
             wait = self.quirks.min_interval - (self._clock() - self._last)
             if wait > 0:
                 self._sleep(wait)
+                self._timing["interval"] += wait
+            started = self._clock()
             try:
                 return self._send(path, namespace, operation, children, addressing)
             finally:
                 self._last = self._clock()
+                self._timing["soap"] += self._last - started
 
     def _send(self, path: str, namespace: str, operation: str, children: str,
               addressing: bool) -> ET.Element:
@@ -493,6 +509,7 @@ class OnvifClient:
         wait = self.quirks.stop_settle_seconds - (self._clock() - self._stopped)
         if wait > 0:
             self._sleep(wait)
+            self._timing["settle"] += wait
 
     def ptz_stop(self, profile_token: str) -> None:
         _check_token(profile_token, "profile token")

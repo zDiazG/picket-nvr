@@ -210,3 +210,12 @@ class Gating(PtzCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Timing(PtzCase):
+    def test_a_move_reports_its_waits_and_soap_time_for_the_log(self) -> None:
+        trace: dict = {}
+        self.controller.move("cam01", "ana", IP, 0.25, 0, 0, 0.5, trace=trace)
+        self.assertEqual(set(trace), {"settle", "interval", "soap"})
+        self.assertTrue(all(value >= 0 for value in trace.values()), trace)
+        self.assertEqual(len(self.ptz_calls("ContinuousMove")), 1)

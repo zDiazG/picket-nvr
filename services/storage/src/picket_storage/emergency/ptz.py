@@ -18,6 +18,7 @@ controller runs, so the node can probe cameras after it started or after a camer
 from __future__ import annotations
 
 import contextlib
+import logging
 import math
 import re
 import threading
@@ -38,6 +39,7 @@ MAX_PRESETS = 256
 PRESET_TOKEN = re.compile(r"^[A-Za-z0-9._:\-]{1,128}$")
 
 Audit = Callable[[str, str, str, str], None]   # event, username, source, detail
+LOG = logging.getLogger("picket_storage.emergency.ptz")
 
 
 class PtzError(Exception):
@@ -56,6 +58,11 @@ class PtzTarget:
     # The longest move the camera honours (its vendor quirk). The camera ends a longer ContinuousMove
     # on its own, so the timer, the audit line and the answer must not claim more than this.
     max_seconds: float | None = None
+
+
+def _take(trace: dict | None, client: object) -> None:
+    if trace is not None:
+        trace.update(client.take_timing())
 
 
 class PtzController:
@@ -142,8 +149,9 @@ class PtzController:
             timer.cancel()
 
     def move(self, camera_id: str, username: str, source: str, pan: object = 0, tilt: object = 0,
-             zoom: object = 0, seconds: object = DEFAULT_SECONDS) -> float:
-        """Start a move and return the duration used (clamped)."""
+             zoom: object = 0, seconds: object = DEFAULT_SECONDS, trace: dict | None = None) -> float:
+        """Start a move and return the duration used (clamped). ``trace``, when given, receives the
+        settle, interval and SOAP seconds of this command's camera calls."""
         target = self._target(camera_id)
         pan_v, tilt_v, zoom_v = self._speed(pan), self._speed(tilt), self._speed(zoom)
         if pan_v == tilt_v == zoom_v == 0.0:
@@ -161,12 +169,16 @@ class PtzController:
             if self._closed:
                 raise PtzError(503, "shutting-down")
             self._cancel(camera_id)
+            client = target.client_factory()
+            client.take_timing()   # time left by earlier calls on a shared client is not this command's
             try:
-                target.client_factory().ptz_continuous_move(target.profile_token, pan_v, tilt_v, zoom_v, duration)
+                client.ptz_continuous_move(target.profile_token, pan_v, tilt_v, zoom_v, duration)
             except onvif.OnvifError as exc:
+                _take(trace, client)
                 self.audit("ptz", username, source, f"{detail} failed={type(exc).__name__}")
                 self._stop_with_retries(target)   # the camera state is unknown after a failed move
                 raise PtzError(502, "camera-error") from None
+            _take(trace, client)
             timer = threading.Timer(duration, self._expire,
                                      (camera_id, username, source, self._generation[camera_id]))
             timer.daemon = True
@@ -179,19 +191,22 @@ class PtzController:
         """True while a move started here has not run out or been stopped."""
         return camera_id in self._timers
 
-    def stop(self, camera_id: str, username: str, source: str) -> None:
+    def stop(self, camera_id: str, username: str, source: str, trace: dict | None = None) -> None:
         target = self._target(camera_id)
         with self._exclusive(camera_id, self.stop_wait):
             self._cancel(camera_id)
-            ok = self._stop_with_retries(target)
+            client = target.client_factory()
+            client.take_timing()
+            ok = self._stop_with_retries(target, client)
+            _take(trace, client)
         self.audit("ptz", username, source, f"camera={camera_id} stop" + ("" if ok else " failed"))
         if not ok:
             raise PtzError(502, "camera-error")
 
-    def _stop_with_retries(self, target: PtzTarget) -> bool:
+    def _stop_with_retries(self, target: PtzTarget, client: object | None = None) -> bool:
         for attempt in range(STOP_ATTEMPTS):
             try:
-                target.client_factory().ptz_stop(target.profile_token)
+                (client or target.client_factory()).ptz_stop(target.profile_token)
                 return True
             except onvif.OnvifError:
                 if attempt + 1 < STOP_ATTEMPTS:
@@ -208,9 +223,15 @@ class PtzController:
                 if generation != self._generation[camera_id]:
                     return   # a stop or a newer move took over
                 self._timers.pop(camera_id, None)
-                ok = self._stop_with_retries(target)
+                client = target.client_factory()
+                client.take_timing()
+                ok = self._stop_with_retries(target, client)
+                timing = client.take_timing()
         except PtzError:
             ok = False   # another command held the camera for the whole wait
+            timing = {}
+        LOG.debug("ptz timer stop camera=%r stop=%s soap_ms=%d", camera_id, "ok" if ok else "failed",
+                  round(timing.get("soap", 0.0) * 1000))
         self.audit("ptz", username, source, f"camera={camera_id} stop-timeout" + ("" if ok else " failed"))
 
     def presets(self, camera_id: str) -> list[dict]:

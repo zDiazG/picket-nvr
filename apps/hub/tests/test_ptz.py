@@ -4,6 +4,7 @@ The node is the stub of tests/harness/stub_storage.py over real mutual TLS; what
 asserted, so a refused request is proved to have sent the node nothing.
 """
 
+import re
 import uuid
 
 import httpx
@@ -583,3 +584,43 @@ def test_a_database_with_the_old_grant_check_is_rebuilt_and_keeps_its_grants(tmp
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("INSERT INTO grants VALUES ('u1', 'cam01', 'export')")
     assert rows == [("u1", "cam01", "ptz"), ("u1", "cam01", "view_live")]
+
+
+class TestCallLog:
+    """One INFO line per PTZ call. The lines carry the fields an operator needs to line a press up
+    with the node's line, and never a lease, a session or a camera login."""
+
+    def lines(self, caplog, action: str) -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.name == "picket_hub.ptz" and f"action={action} " in r.getMessage()]
+
+    def test_a_move_logs_one_line_with_the_request_id_the_node_received(self, ptz, storage, caplog):
+        caplog.set_level("INFO", logger="picket_hub.ptz")
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
+        assert response.status_code == 202
+        (line,) = self.lines(caplog, "move")
+        request_id = response.headers["X-Request-Id"]
+        assert f"request={request_id} " in line
+        assert "camera='cam01' request=" in line
+        assert "outcome=accepted code=-" in line
+        assert re.search(r" elapsed_ms=\d+$", line)
+        node_write = [w for w in storage.writes if w["path"] == "/v1/ptz/cam01"][-1]
+        assert node_write["request_id"] == request_id
+        assert node_write["body"]["lease_id"] not in "\n".join(r.getMessage() for r in caplog.records)
+
+    def test_a_refused_call_logs_its_code_and_sends_nothing(self, ptz, storage, caplog):
+        caplog.set_level("INFO", logger="picket_hub.ptz")
+        before = len(storage.writes)
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=command(pan=0))
+        assert response.status_code == 400
+        (line,) = self.lines(caplog, "move")
+        assert "outcome=refused code=no_movement" in line
+        assert len(storage.writes) == before
+
+    def test_taking_control_logs_its_own_line(self, ptz, storage, caplog):
+        caplog.set_level("INFO", logger="picket_hub.ptz")
+        storage.answers[NODE_PTZ] = (202, {"outcome": "accepted"})
+        response = ptz.post(f"{API}/cameras/cam01/ptz/control", json={})
+        assert response.status_code == 201
+        (line,) = self.lines(caplog, "control")
+        assert "outcome=accepted" in line
+        assert response.json()["lease_id"] not in line

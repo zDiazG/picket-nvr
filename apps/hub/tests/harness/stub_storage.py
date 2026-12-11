@@ -71,7 +71,8 @@ class StubStorage:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"null")
                 path = urlsplit(self.path).path
-                stub.writes.append({"method": method, "path": path, "body": body})
+                stub.writes.append({"method": method, "path": path, "body": body,
+                                    "request_id": self.headers.get("X-Request-Id")})
                 if not any(u.startswith("urn:picket:node:hub:") for u in uris):
                     return self.send_json(403, {"code": "forbidden", "message": "role", "request_id": "x"})
                 status, answer = stub.answers.get((method, path), (404, {"code": "not_found", "message": "no",

@@ -24,6 +24,7 @@ or changed, and again while it fails. Its result also fills ``capabilities`` of 
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import sys
@@ -38,6 +39,7 @@ from .emergency.ptz import MAX_SECONDS, PtzController, PtzError, PtzTarget
 from .node_routes import NodeContext, camera_of
 from .server import ApiError, Request, Response, Router
 
+LOG = logging.getLogger("picket_storage.ptz_node")
 PROBE_TIMEOUT = 5.0
 RETRY_FAILED_SECONDS = 60.0
 RETRY_NO_PTZ_SECONDS = 600.0
@@ -387,9 +389,12 @@ def post_command(request: Request) -> Response:
     idle_takeover = action == "stop" and node.commands.takes_control(camera_id, lease_id) \
         and not node.controller.moving(camera_id)
     claimed = node.commands.claim(camera_id, command_id, lease_id, sequence, action)
+    trace: dict = {}
     if claimed == "duplicate":
+        _log_command(request, camera_id, action, claimed, "duplicate", trace, "-")
         return Response(202, {"command_id": command_id, "outcome": "duplicate"})
     if claimed != "accepted":
+        _log_command(request, camera_id, action, claimed, "refused", trace, "-")
         messages = {
             "ptz_control_expired": "acquire a new control lease before sending commands",
             "ptz_control_superseded": "another lease took control of this camera",
@@ -397,23 +402,39 @@ def post_command(request: Request) -> Response:
         }
         raise ApiError(409, claimed, messages[claimed])
     who, source = f"hub:{request.peer.node_id}", request.client_ip or "-"
+    stop = "skipped" if idle_takeover else "-"
     try:
         if action == "move":
-            node.controller.move(camera_id, who, source, pan, tilt, zoom, duration_ms / 1000)
+            node.controller.move(camera_id, who, source, pan, tilt, zoom, duration_ms / 1000, trace=trace)
         elif action == "stop":
             if not idle_takeover:
-                node.controller.stop(camera_id, who, source)
+                node.controller.stop(camera_id, who, source, trace=trace)
+                stop = "ok"
         else:
             if not any(p["token"] == preset_id for p in _presets(node, camera_id)):
                 raise ApiError(404, "preset_not_found", "the camera reports no such preset")
-            node.controller.goto_preset(camera_id, who, source, preset_id)
+            node.controller.goto_preset(camera_id, who, source, preset_id, trace=trace)
     except PtzError as exc:
         node.commands.release(camera_id, command_id)
+        _log_command(request, camera_id, action, claimed, "failed", trace, "failed" if action == "stop" else stop)
         raise _failure(exc) from None
     except ApiError:
         node.commands.release(camera_id, command_id)
+        _log_command(request, camera_id, action, claimed, "refused", trace, stop)
         raise
+    _log_command(request, camera_id, action, claimed, "accepted", trace, stop)
     return Response(202, {"command_id": command_id, "outcome": "accepted"})
+
+
+def _log_command(request: Request, camera_id: str, action: str, claim: str, outcome: str, trace: dict,
+                 stop: str) -> None:
+    """One DEBUG line per command: the claim, the waits the node spent before the camera and the
+    SOAP time. The request id is the hub's when the hub sent one. No lease, token or address."""
+    def ms(key: str) -> int:
+        return round(trace.get(key, 0.0) * 1000)
+    LOG.debug("ptz command action=%s camera=%r request=%s claim=%s outcome=%s settle_ms=%d interval_ms=%d "
+              "soap_ms=%d stop=%s", action, camera_id, request.request_id, claim, outcome,
+              ms("settle"), ms("interval"), ms("soap"), stop)
 
 
 def _presets(node: PtzNode, camera_id: str) -> list[dict]:

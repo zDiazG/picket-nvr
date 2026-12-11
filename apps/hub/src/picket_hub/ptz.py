@@ -28,11 +28,13 @@ when the node does not answer.
 """
 
 import asyncio
+import logging
 import math
 import re
 import time
 import uuid
 from collections import defaultdict, deque
+from contextlib import contextmanager
 from typing import Annotated, Callable, Literal
 
 from fastapi import APIRouter, Request
@@ -42,6 +44,7 @@ from starlette.concurrency import run_in_threadpool
 from .auth import Session
 from .storage_client import StorageClient, StorageStatus, StorageUnavailable
 
+log = logging.getLogger("picket_hub.ptz")
 UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 PRESET_ID = r"^[A-Za-z0-9_-]{1,64}$"
 CODE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -290,12 +293,32 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
         if "ptz" not in actions:
             raise ApiError(403, "forbidden", "you do not hold the ptz grant on this camera")
 
+    @contextmanager
+    def traced(request: Request, action: str, camera_id: str):
+        """One INFO line per PTZ call: action, camera, request id, outcome, refusal code and elapsed
+        time. It never holds a lease, a session, an address or a camera login."""
+        started = time.monotonic()
+        fields: dict = {"outcome": "failed", "code": "-"}
+        try:
+            yield fields
+        except ApiError as exc:
+            fields["outcome"] = "unavailable" if exc.status >= 500 else "refused"
+            fields["code"] = exc.code
+            raise
+        finally:
+            log.info("ptz call action=%s camera=%r request=%s outcome=%s code=%s elapsed_ms=%d", action, camera_id,
+                     getattr(request.state, "request_id", "-"), fields["outcome"], fields["code"],
+                     round((time.monotonic() - started) * 1000))
+
     async def to_node(camera_id: str, body: dict | None, path: str | None = None, method: str = "POST",
-                      ok: tuple[int, ...] = (202,)) -> dict:
-        """One command to the node, bounded so a stuck node cannot hold the camera's command lock."""
+                      ok: tuple[int, ...] = (202,), request_id: str | None = None) -> dict:
+        """One command to the node, bounded so a stuck node cannot hold the camera's command lock.
+        The hub's request id travels in a header so the node's log line can be matched to this call."""
+        headers = {"X-Request-Id": request_id} if request_id else None
         try:
             return await asyncio.wait_for(
-                hub().storage.write_json(method, path or f"/v1/ptz/{camera_id}", body, ok=ok), NODE_SECONDS)
+                hub().storage.write_json(method, path or f"/v1/ptz/{camera_id}", body, ok=ok, headers=headers),
+                NODE_SECONDS)
         except TimeoutError:
             raise StorageUnavailable("the storage node did not answer in time") from None
 
@@ -305,69 +328,73 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
 
     @api.post("/cameras/{camera_id}/ptz/control", status_code=201)
     async def acquire_ptz_control(camera_id: str, request: Request, session: SessionDep):
-        await authorize(camera_id, session)
-        router: PtzRouter = hub().ptz
-        key = f"{session.token_hash}|{camera_id}"
-        try:
-            lease_id = router.acquire_control(camera_id, key, session.user.id, control_rank(session.user))
-        except ControlHeld as held:
-            raise ApiError(409, "ptz_control_held", f"another user is moving this camera; try again in {held.seconds} s",
-                           {"Retry-After": str(held.seconds)}) from None
-        async with router.command_lock(camera_id):
-            if not router.lease_is_current(camera_id, key, lease_id):
-                raise ApiError(409, "ptz_control_superseded", "another browser took control")
-            stop = PtzCommand(command_id=str(uuid.uuid4()), lease_id=lease_id, sequence=1, action="stop")
+        with traced(request, "control", camera_id) as fields:
+            await authorize(camera_id, session)
+            router: PtzRouter = hub().ptz
+            key = f"{session.token_hash}|{camera_id}"
             try:
-                answer = await to_node(camera_id, stop.for_node())
-            except (StorageStatus, StorageUnavailable) as exc:
-                router.abandon_control(camera_id, key, lease_id)
-                raise node_failure(exc, ApiError) from None
-            if not isinstance(answer, dict) or answer.get("outcome") not in ("accepted", "duplicate"):
-                router.abandon_control(camera_id, key, lease_id)
-                raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
-            router.settled(session.user.id, camera_id)
-            if answer.get("outcome") == "accepted":
-                await run_in_threadpool(audit, request, session, "ptz.stop", camera_id, "success")
-        return {"lease_id": lease_id, "sequence": 1}
+                lease_id = router.acquire_control(camera_id, key, session.user.id, control_rank(session.user))
+            except ControlHeld as held:
+                raise ApiError(409, "ptz_control_held", f"another user is moving this camera; try again in {held.seconds} s",
+                               {"Retry-After": str(held.seconds)}) from None
+            async with router.command_lock(camera_id):
+                if not router.lease_is_current(camera_id, key, lease_id):
+                    raise ApiError(409, "ptz_control_superseded", "another browser took control")
+                stop = PtzCommand(command_id=str(uuid.uuid4()), lease_id=lease_id, sequence=1, action="stop")
+                try:
+                    answer = await to_node(camera_id, stop.for_node(), request_id=request.state.request_id)
+                except (StorageStatus, StorageUnavailable) as exc:
+                    router.abandon_control(camera_id, key, lease_id)
+                    raise node_failure(exc, ApiError) from None
+                if not isinstance(answer, dict) or answer.get("outcome") not in ("accepted", "duplicate"):
+                    router.abandon_control(camera_id, key, lease_id)
+                    raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
+                router.settled(session.user.id, camera_id)
+                fields["outcome"] = answer.get("outcome")
+                if answer.get("outcome") == "accepted":
+                    await run_in_threadpool(audit, request, session, "ptz.stop", camera_id, "success")
+            return {"lease_id": lease_id, "sequence": 1}
 
     @api.post("/cameras/{camera_id}/ptz", status_code=202)
     async def post_ptz(camera_id: str, body: PtzCommand, request: Request, session: SessionDep):
-        await authorize(camera_id, session)
-        if body.action == "move" and not body.moves():
-            raise ApiError(400, "no_movement", "a move needs a non-zero pan, tilt or zoom")
-        router: PtzRouter = hub().ptz
-        key = f"{session.token_hash}|{camera_id}"
-        refusal = router.accept_command(camera_id, key, body.lease_id, body.sequence)
-        if refusal:
-            message = ("take control again before sending PTZ commands" if refusal == "ptz_control_expired"
-                       else "another browser took control or a newer PTZ command superseded this one")
-            raise ApiError(409, refusal, message)
-        rate_key = f"{session.user.id}|{camera_id}"
-        if body.action != "stop":
-            limit(max(router.burst.check(rate_key), router.sustained.check(rate_key)))
-        user_id = session.user.id
-        starts = body.action == "move" and not router.continues(user_id, camera_id)
-        async with router.command_lock(camera_id):
-            if not router.command_is_current(camera_id, key, body.lease_id, body.sequence):
-                raise ApiError(409, "stale_ptz_command", "a newer PTZ command superseded this one")
-            try:
-                answer = await to_node(camera_id, body.for_node())
-            except (StorageStatus, StorageUnavailable) as exc:
-                if starts or body.action != "move":
-                    await run_in_threadpool(audit, request, session, f"ptz.{audit_name(body)}", camera_id, "failure")
-                raise node_failure(exc, ApiError) from None
-            outcome = answer.get("outcome") if isinstance(answer, dict) else None
-            if outcome not in ("accepted", "duplicate"):
-                raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
-            if body.action == "move":
-                router.moved(user_id, camera_id, body.duration_ms)
-                if starts and outcome == "accepted":
-                    await run_in_threadpool(audit, request, session, "ptz.move", camera_id, "success")
-            else:
-                router.settled(user_id, camera_id)
-                if outcome == "accepted":
-                    await run_in_threadpool(audit, request, session, f"ptz.{audit_name(body)}", camera_id, "success")
-        return {"command_id": body.command_id, "outcome": outcome}
+        with traced(request, body.action, camera_id) as fields:
+            await authorize(camera_id, session)
+            if body.action == "move" and not body.moves():
+                raise ApiError(400, "no_movement", "a move needs a non-zero pan, tilt or zoom")
+            router: PtzRouter = hub().ptz
+            key = f"{session.token_hash}|{camera_id}"
+            refusal = router.accept_command(camera_id, key, body.lease_id, body.sequence)
+            if refusal:
+                message = ("take control again before sending PTZ commands" if refusal == "ptz_control_expired"
+                           else "another browser took control or a newer PTZ command superseded this one")
+                raise ApiError(409, refusal, message)
+            rate_key = f"{session.user.id}|{camera_id}"
+            if body.action != "stop":
+                limit(max(router.burst.check(rate_key), router.sustained.check(rate_key)))
+            user_id = session.user.id
+            starts = body.action == "move" and not router.continues(user_id, camera_id)
+            async with router.command_lock(camera_id):
+                if not router.command_is_current(camera_id, key, body.lease_id, body.sequence):
+                    raise ApiError(409, "stale_ptz_command", "a newer PTZ command superseded this one")
+                try:
+                    answer = await to_node(camera_id, body.for_node(), request_id=request.state.request_id)
+                except (StorageStatus, StorageUnavailable) as exc:
+                    if starts or body.action != "move":
+                        await run_in_threadpool(audit, request, session, f"ptz.{audit_name(body)}", camera_id, "failure")
+                    raise node_failure(exc, ApiError) from None
+                outcome = answer.get("outcome") if isinstance(answer, dict) else None
+                if outcome not in ("accepted", "duplicate"):
+                    raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
+                if body.action == "move":
+                    router.moved(user_id, camera_id, body.duration_ms)
+                    if starts and outcome == "accepted":
+                        await run_in_threadpool(audit, request, session, "ptz.move", camera_id, "success")
+                else:
+                    router.settled(user_id, camera_id)
+                    if outcome == "accepted":
+                        await run_in_threadpool(audit, request, session, f"ptz.{audit_name(body)}", camera_id, "success")
+                fields["outcome"] = outcome
+            return {"command_id": body.command_id, "outcome": outcome}
 
     def audit_name(body: PtzCommand) -> str:
         return {"move": "move", "stop": "stop", "recall_preset": "preset"}[body.action]
@@ -375,38 +402,44 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
     @api.post("/cameras/{camera_id}/presets", status_code=201)
     async def create_ptz_preset(camera_id: str, body: PresetCreate, request: Request, session: SessionDep):
         """Save the camera's current position. The camera picks the token unless ``preset_id`` names one."""
-        await authorize(camera_id, session)
-        router: PtzRouter = hub().ptz
-        rate_key = f"{session.user.id}|{camera_id}"
-        limit(max(router.burst.check(rate_key), router.sustained.check(rate_key)))
-        async with router.command_lock(camera_id):
-            try:
-                answer = await to_node(camera_id, body.model_dump(exclude_none=True),
-                                       f"/v1/ptz/{camera_id}/presets", "POST", (201,))
-            except (StorageStatus, StorageUnavailable) as exc:
-                await run_in_threadpool(audit, request, session, "ptz.preset_create", camera_id, "failure")
-                raise node_failure(exc, ApiError) from None
-            if not isinstance(answer, dict) or not isinstance(answer.get("id"), str) \
-                    or not re.fullmatch(PRESET_ID, answer["id"]):
-                raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
-            await run_in_threadpool(audit, request, session, "ptz.preset_create", camera_id, "success")
-        return {"id": answer["id"], "name": str(answer.get("name") or answer["id"])[:100]}
+        with traced(request, "preset_create", camera_id) as fields:
+            await authorize(camera_id, session)
+            router: PtzRouter = hub().ptz
+            rate_key = f"{session.user.id}|{camera_id}"
+            limit(max(router.burst.check(rate_key), router.sustained.check(rate_key)))
+            async with router.command_lock(camera_id):
+                try:
+                    answer = await to_node(camera_id, body.model_dump(exclude_none=True),
+                                           f"/v1/ptz/{camera_id}/presets", "POST", (201,),
+                                           request_id=request.state.request_id)
+                except (StorageStatus, StorageUnavailable) as exc:
+                    await run_in_threadpool(audit, request, session, "ptz.preset_create", camera_id, "failure")
+                    raise node_failure(exc, ApiError) from None
+                if not isinstance(answer, dict) or not isinstance(answer.get("id"), str) \
+                        or not re.fullmatch(PRESET_ID, answer["id"]):
+                    raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
+                await run_in_threadpool(audit, request, session, "ptz.preset_create", camera_id, "success")
+                fields["outcome"] = "saved"
+            return {"id": answer["id"], "name": str(answer.get("name") or answer["id"])[:100]}
 
     @api.delete("/cameras/{camera_id}/presets/{preset_id}", status_code=204)
     async def delete_ptz_preset(camera_id: str, preset_id: str, request: Request, session: SessionDep):
-        await authorize(camera_id, session)
-        if not re.fullmatch(PRESET_ID, preset_id):
-            raise ApiError(404, "preset_not_found", "the camera reports no such preset")
-        router: PtzRouter = hub().ptz
-        rate_key = f"{session.user.id}|{camera_id}"
-        limit(max(router.burst.check(rate_key), router.sustained.check(rate_key)))
-        async with router.command_lock(camera_id):
-            try:
-                await to_node(camera_id, None, f"/v1/ptz/{camera_id}/presets/{preset_id}", "DELETE", (200,))
-            except (StorageStatus, StorageUnavailable) as exc:
-                await run_in_threadpool(audit, request, session, "ptz.preset_delete", camera_id, "failure")
-                raise node_failure(exc, ApiError) from None
-            await run_in_threadpool(audit, request, session, "ptz.preset_delete", camera_id, "success")
+        with traced(request, "preset_delete", camera_id) as fields:
+            await authorize(camera_id, session)
+            if not re.fullmatch(PRESET_ID, preset_id):
+                raise ApiError(404, "preset_not_found", "the camera reports no such preset")
+            router: PtzRouter = hub().ptz
+            rate_key = f"{session.user.id}|{camera_id}"
+            limit(max(router.burst.check(rate_key), router.sustained.check(rate_key)))
+            async with router.command_lock(camera_id):
+                try:
+                    await to_node(camera_id, None, f"/v1/ptz/{camera_id}/presets/{preset_id}", "DELETE", (200,),
+                                  request_id=request.state.request_id)
+                except (StorageStatus, StorageUnavailable) as exc:
+                    await run_in_threadpool(audit, request, session, "ptz.preset_delete", camera_id, "failure")
+                    raise node_failure(exc, ApiError) from None
+                await run_in_threadpool(audit, request, session, "ptz.preset_delete", camera_id, "success")
+                fields["outcome"] = "removed"
 
     @api.get("/cameras/{camera_id}/presets")
     async def get_presets(camera_id: str, session: SessionDep):

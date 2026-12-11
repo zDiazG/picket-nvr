@@ -7,6 +7,7 @@ was (or was not) sent, not only what the node answered.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import threading
 import time
@@ -562,3 +563,58 @@ class VendorQuirks(PtzCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommandLog(PtzCase):
+    """One DEBUG line per command: the claim, the waits before the camera, the SOAP time and the
+    stop result. The hub's request id is the one on the line, and nothing secret is written."""
+
+    def line(self, logs, action: str) -> str:
+        (line,) = [r for r in logs.output if f"action={action} " in r]
+        return line
+
+    def test_a_move_logs_its_claim_waits_and_the_hub_request_id(self) -> None:
+        self.build()
+        self.probe()
+        self.move(1)
+        body = {"command_id": COMMAND.format(2), "lease_id": self._lease_id, "sequence": self._sequence + 1,
+                "action": "move", "pan": 0.25, "duration_ms": 300}
+        with self.assertLogs("picket_storage.ptz_node", "DEBUG") as logs:
+            status, _, _ = self.node.call("POST", "/v1/ptz/cam01", "hub", body=json.dumps(body).encode(),
+                                          headers={"Content-Type": "application/json",
+                                                   "X-Request-Id": "0123456789abcdef"})
+        self.assertEqual(status, 202)
+        line = self.line(logs, "move")
+        self.assertRegex(line, r"camera='cam01' request=0123456789abcdef claim=accepted outcome=accepted "
+                               r"settle_ms=\d+ interval_ms=\d+ soap_ms=\d+ stop=-$")
+        self.assertNotIn(self._lease_id, line)
+        self.assertNotIn(SECRET, line)
+
+    def test_a_stop_while_moving_logs_that_the_camera_was_stopped(self) -> None:
+        self.build()
+        self.probe()
+        self.move(1)
+        with self.assertLogs("picket_storage.ptz_node", "DEBUG") as logs:
+            status, _, _ = self.send({"command_id": COMMAND.format(2), "action": "stop"})
+        self.assertEqual(status, 202)
+        self.assertRegex(self.line(logs, "stop"), r"claim=accepted outcome=accepted settle_ms=0 interval_ms=0 "
+                                                  r"soap_ms=\d+ stop=ok$")
+
+    def test_a_stop_on_an_idle_camera_that_takes_control_is_logged_as_skipped(self) -> None:
+        self.build()
+        self.probe()
+        with self.assertLogs("picket_storage.ptz_node", "DEBUG") as logs:
+            status, _, _ = self.send({"command_id": COMMAND.format(2), "action": "stop"})
+        self.assertEqual(status, 202)
+        lines = [r for r in logs.output if "action=stop " in r]
+        self.assertEqual(len(lines), 2, "the lease's first stop, then the stop that was asked for")
+        self.assertIn("stop=skipped", lines[0])
+        self.assertIn("stop=ok", lines[1])
+
+    def test_the_stop_at_the_end_of_a_move_is_logged_by_the_controller(self) -> None:
+        self.build()
+        self.probe()
+        with self.assertLogs("picket_storage.emergency.ptz", "DEBUG") as logs:
+            self.move(1)
+            self.assertTrue(wait_for(lambda: any("timer stop" in r for r in logs.output)))
+        self.assertTrue(any(re.search(r"timer stop camera='cam01' stop=ok soap_ms=\d+$", r) for r in logs.output))
