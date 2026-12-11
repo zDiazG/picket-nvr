@@ -274,6 +274,9 @@ class TestNodeErrors:
         assert response.status_code == 502 and response.json()["code"] == "node_error"
 
     def test_a_node_that_is_down_is_503_node_unreachable(self, ptz, storage):
+        body = command()
+        storage.answers[NODE_PTZ] = accepted(body)
+        assert ptz.post(f"{API}/cameras/cam01/ptz", json=body).status_code == 202   # takes the control lease
         storage.stop()
         for response in (ptz.post(f"{API}/cameras/cam01/ptz", json=command()), ptz.get(f"{API}/cameras/cam01/presets")):
             assert response.status_code == 503 and response.json()["code"] == "node_unreachable"

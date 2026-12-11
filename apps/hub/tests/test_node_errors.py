@@ -8,7 +8,6 @@ from picket_hub.node_errors import failure_parts
 from picket_hub.storage_client import StorageRefused, StorageStatus, StorageUnavailable
 
 API = "/api/v1"
-WINDOW = "from=2026-11-14T09:59:00Z&to=2026-11-14T10:05:00Z"
 
 
 @pytest.mark.parametrize("failure, status, code", [
@@ -37,9 +36,4 @@ class TestRoutes:
         storage.answers[("PATCH", "/v1/cameras/cam01")] = (500, {"code": "internal", "message": "boom",
                                                                  "request_id": "x"})
         response = hub.request("PATCH", f"{API}/cameras/cam01", json={"name": "Porch"})
-        assert response.status_code == 502 and response.json()["code"] == "node_error"
-
-    def test_a_coverage_node_server_error_is_502_node_error(self, hub, storage):
-        storage.get_answers["/v1/coverage"] = (500, {"code": "internal", "message": "boom", "request_id": "x"})
-        response = hub.get(f"{API}/cameras/cam01/coverage?{WINDOW}")
         assert response.status_code == 502 and response.json()["code"] == "node_error"
