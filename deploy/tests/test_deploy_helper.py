@@ -354,6 +354,21 @@ class HelperTests(unittest.TestCase):
                              "/var/lib/picket/hub-new", "/etc/picket", MEDIA, "/etc/picket/credentials",
                              "picket-hub", "--replace"])
 
+    def test_storage_restore_gets_a_scratch_media_root_never_the_registered_one(self) -> None:
+        (self.root / "opt/picket/storage/1.0").mkdir(parents=True)
+        (self.root / "var/lib/picket/deploy/backups").mkdir(parents=True)
+        (self.root / "var/lib/picket/deploy/backups/a.tar").write_text("archive")
+        (self.root / "etc/picket/credentials").mkdir(parents=True)
+        helper, calls = self.component_helper()
+        helper.dispatch(["run-component", "restore", "/opt/picket/storage/1.0",
+                         "/var/lib/picket/deploy/backups/a.tar", "/var/lib/picket/storage", "/etc/picket",
+                         "/etc/picket/credentials", "picket-storage", "--replace"])
+        argv = calls[-1]
+        self.assertIn("picket_storage.backup", argv)
+        self.assertNotIn(MEDIA, argv, "the live media root is not handed to the restore")
+        scratch = argv[argv.index("--media-root") + 1]
+        self.assertTrue(scratch.endswith("/media"), scratch)
+
     def test_run_component_refusals(self) -> None:
         (self.root / "opt/picket/hub/1.0").mkdir(parents=True)
         (self.root / "opt/picket/other/1.0").mkdir(parents=True)

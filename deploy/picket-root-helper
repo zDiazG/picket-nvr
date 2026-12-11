@@ -107,16 +107,15 @@ PACKAGE_FILE_MAX = 512 * 1024 * 1024
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,63}\Z")
 SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 # Component commands (storage only): fixed module, fixed flags, validated paths. Never a free command.
-# The module each role runs for an action. Hub and vision have no migration, and their restore
-# takes no media root, so their restore has one argument less.
+# The module each role runs for an action. No restore takes a media root from the caller: storage
+# gets a scratch media root made here, inside the private stage, never the live root.
 COMPONENT_MODULES = {
     "storage": {"backup": "picket_storage.backup", "verify": "picket_storage.backup",
                 "restore": "picket_storage.backup", "migrate": "picket_storage.migrate"},
     "hub": {"backup": "picket_hub.backup", "verify": "picket_hub.backup", "restore": "picket_hub.backup"},
     "vision": {"backup": "picket_vision.backup", "verify": "picket_vision.backup", "restore": "picket_vision.backup"},
 }
-COMPONENT_ARITY = {"backup": (7, 7), "verify": (3, 3), "restore": (7, 8), "migrate": (4, 4)}
-NO_MEDIA_RESTORE_ARITY = (6, 7)
+COMPONENT_ARITY = {"backup": (7, 7), "verify": (3, 3), "restore": (6, 7), "migrate": (4, 4)}
 CONFIG_FILE_MAX = 1024 * 1024
 ARCHIVE_MAX = 8 * 1024 * 1024 * 1024
 CREDENTIAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
@@ -988,12 +987,11 @@ class Helper:
         modules = COMPONENT_MODULES[role]
         if action not in modules:
             raise Refused(f"unknown component action for {role}")
-        media_restore = role == "storage"
-        low, high = NO_MEDIA_RESTORE_ARITY if action == "restore" and not media_restore else COMPONENT_ARITY[action]
+        low, high = COMPONENT_ARITY[action]
         if not low <= len(args) <= high:
             raise Refused(f"wrong number of arguments for run-component {action}")
         release = self._existing(args[0], f"/opt/picket/{role}", "release directory")
-        user_at = (6 if media_restore else 5) if action == "restore" else -1
+        user_at = 5 if action == "restore" else -1
         user = self.owner_arg(args[user_at], "user")
         if user == "root":
             raise Refused("component commands run as the service user, never as root")
@@ -1023,12 +1021,7 @@ class Helper:
             self.resolve(configdir, media_ok=False)
             if not inside(configdir, "/etc/picket"):
                 raise Refused("configuration directory must be inside /etc/picket")
-            media = None
-            if media_restore:
-                media = self.check_text_path(args[4])
-                if media not in self.media_roots():
-                    raise Refused("media root is not registered")
-            creds = self.check_text_path(args[5 if media_restore else 4])
+            creds = self.check_text_path(args[4])
             self.resolve(creds, media_ok=False)
             flags = args[user_at + 1:]
             if flags not in ((), ("--replace",)):
@@ -1066,8 +1059,12 @@ class Helper:
                 names = self._stage_credential_names(stage, user, creds)
                 (stage / "config").mkdir()
                 self._give(stage / "config", user, 0o700)
+                # Storage must not write into a live media root. It gets an empty scratch root in the stage.
+                scratch = stage / "media"
+                scratch.mkdir()
+                self._give(scratch, user, 0o700)
                 argv = ["restore", str(staged), "--state-dir", str(stage / "state"), "--config-dir", str(stage / "config"),
-                        "--credentials-dir", str(names)] + (["--media-root", media] if media else [])
+                        "--credentials-dir", str(names)] + (["--media-root", str(scratch)] if role == "storage" else [])
             else:
                 argv = ["--config", config, "--state-dir", state]
             code, out, err = self._capture(self._unprivileged(user, env + python + argv))

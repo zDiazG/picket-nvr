@@ -11,6 +11,11 @@ the backup restores it (when the migration had started), switches back and resta
 previous version. The new release directory stays installed. Rollback restores the
 pre-upgrade backup and switches back on request. Both take the deploy lock and append to
 the deploy history.
+
+The record names the backup and an "upgrading" entry before the link moves. Recovery runs for
+any exception and restores the record as it was once the previous version runs again. If the
+recovery itself fails, or the process dies mid-upgrade, the entry stays: a rerun refuses and
+names the state. Rollback is the way back when the link points at the new version.
 """
 
 from __future__ import annotations
@@ -39,6 +44,16 @@ def _active(host: Host, desc: Descriptor) -> bool:
 
 def _systemctl(action: str, desc: Descriptor) -> Step:
     return Step(f"{action} {desc.unit_name}", "systemctl", (action, desc.unit_name))
+
+
+def _begin(state_dir: Path, desc: Descriptor, prev: str, new: str, archive: str | None, now) -> None:
+    """Record the upgrade before the link moves. A rerun then sees it unfinished, and a rollback can
+    find the backup even when this process dies before it writes anything else."""
+    fields = {"previous": prev, "pre_upgrade_backup": None,
+              "upgrading": {"from": prev, "to": new, "time": _stamp(now)}}
+    if archive is not None:
+        fields["pre_upgrade_backup"] = {"path": archive, "from": prev, "to": new, "time": _stamp(now)}
+    records.update_component(state_dir, desc.role, **fields)
 
 
 def upgrade(desc: Descriptor, host: Host, runner: RootRunner, state_dir: Path, *, start: bool = False,
@@ -105,6 +120,23 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
         out("upgrade: refused, no release is installed; run apply first")
         return EXIT_REFUSED
     prev, new, new_dir = component.version_of(prev_dir), desc.release_version, desc.install_dir
+    record = records.load(state_dir).get(desc.role)
+    marker = (record or {}).get("upgrading")
+    if marker:
+        out(f"upgrade: refused, the upgrade from {marker.get('from')} to {marker.get('to')} "
+            f"(recorded {marker.get('time')}) did not finish; the link points at {prev}")
+        if prev == marker.get("to"):
+            out(f"upgrade: rollback --yes restores the backup and returns to {marker.get('from')}")
+        else:
+            out("upgrade: check the unit and the data against the pre-upgrade backup, then remove the "
+                "\"upgrading\" entry from deploy.json")
+        append_history(state_dir, "upgrade", "refused", [], "unfinished upgrade")
+        return EXIT_REFUSED
+    if record and record.get("current") not in (None, prev):
+        out(f"upgrade: refused, the link points at {prev} and the record says {record['current']}; "
+            "reconcile the link or the record")
+        append_history(state_dir, "upgrade", "refused", [], "link and record disagree")
+        return EXIT_REFUSED
     if prev_dir == new_dir:
         out(f"upgrade: already at {new}, nothing to do")
         return EXIT_OK
@@ -120,6 +152,7 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
     source = f"{desc.release_source}/src"
     progress = {"stopped": False, "backup": False, "migrating": False, "switched": False, "started": False}
     done: list[Step] = []
+    before = record   # the record as it was; recovery puts it back when the previous version is running again
 
     def do(step: Step) -> str:
         out(f"upgrade: {step.description}")
@@ -138,6 +171,7 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
             do(component.backup_step(desc, prev_dir, archive))
             do(component.verify_step(desc, prev_dir, archive))
             progress["backup"] = True
+        _begin(state_dir, desc, prev, new, archive if progress["backup"] else None, now)
         do(Step(f"install release {new}", "install-tree", (source, new_dir)))
         if desc.uses_venv:
             for step in component.venv_steps(desc, new_dir):
@@ -145,8 +179,9 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
         if has_state and component.has_migrate(host, new_dir, desc.role):
             progress["migrating"] = True
             do(component.migrate_step(desc, new_dir))
-        do(Step(f"point {desc.current_link} at {new_dir}", "set-symlink", (desc.current_link, new_dir)))
+        # Set before the step runs: a step that fails after moving the link still needs the switch back.
         progress["switched"] = True
+        do(Step(f"point {desc.current_link} at {new_dir}", "set-symlink", (desc.current_link, new_dir)))
         if was_active or start:
             began = now()
             progress["started"] = True
@@ -154,11 +189,11 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
             ok, detail = component.health(host, desc, began, health_timeout, reader=_root_reader(runner))
             if not ok:
                 raise Unhealthy(f"health check failed: {detail}")
-    except (RunnerError, Unhealthy) as exc:
+    except Exception as exc:
         return _recover(desc, host, runner, state_dir, exc, prev_dir, archive, was_active, progress, done,
-                        health_timeout, out, now)
+                        health_timeout, out, now, before)
 
-    entry = {"current": new, "previous": prev, "layout": new_layout, "upgraded": _stamp(now)}
+    entry = {"current": new, "previous": prev, "layout": new_layout, "upgraded": _stamp(now), "upgrading": None}
     if progress["backup"]:
         entry["pre_upgrade_backup"] = {"path": archive, "from": prev, "to": new, "time": _stamp(now)}
         entry["last_backup"] = {"path": archive, "kind": "pre-upgrade", "time": _stamp(now)}
@@ -169,7 +204,8 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
     return EXIT_OK
 
 
-def _recover(desc, host, runner, state_dir, exc, prev_dir, archive, was_active, progress, done, health_timeout, out, now) -> int:
+def _recover(desc, host, runner, state_dir, exc, prev_dir, archive, was_active, progress, done, health_timeout, out,
+             now, before) -> int:
     out(f"upgrade: failed: {exc}")
     out("upgrade: recovering the previous version")
     prev = component.version_of(prev_dir)
@@ -197,11 +233,13 @@ def _recover(desc, host, runner, state_dir, exc, prev_dir, archive, was_active, 
                 append_history(state_dir, "upgrade", "rollback-unhealthy", done, f"{exc}; previous version: {detail}")
                 out(f"upgrade: the previous version {prev} is back but not healthy ({detail}); check the unit")
                 return EXIT_FAILED
-    except RunnerError as second:
+    except Exception as second:
         append_history(state_dir, "upgrade", "recovery-failed", done, f"{exc}; recovery: {second}")
         out(f"upgrade: recovery failed: {second}. State and links are uncertain; the unit is left stopped. "
-            f"The backup is {archive if progress['backup'] else 'not available'}")
+            f"The backup is {archive if progress['backup'] else 'not available'}. The record keeps the "
+            "unfinished upgrade until it is resolved")
         return EXIT_FAILED
+    records.set_component(state_dir, desc.role, before)
     append_history(state_dir, "upgrade", "rolled-back", done, str(exc))
     out(f"upgrade: rolled back to {prev}")
     return EXIT_FAILED
@@ -260,7 +298,7 @@ def _rollback(desc, host, runner, state_dir, yes, health_timeout, out, now) -> i
         out(f"rollback: failed: {exc}. State and links are uncertain; check before starting the unit")
         return EXIT_FAILED
     records.update_component(state_dir, desc.role, current=previous, previous=None, pre_upgrade_backup=None,
-                             rolled_back_from=pre["to"], rolled_back=_stamp(now))
+                             upgrading=None, rolled_back_from=pre["to"], rolled_back=_stamp(now))
     append_history(state_dir, "rollback", "ok", done, f"{pre['to']} to {previous}")
     out(f"rollback: back on {previous}")
     return EXIT_OK
