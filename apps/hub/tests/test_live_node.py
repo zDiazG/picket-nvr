@@ -283,6 +283,46 @@ def test_signing_out_ends_an_open_low_latency_stream(tmp_path, pki, storage, nee
         assert session_id not in hub.live.sessions, "the live session ended with the stream"
 
 
+def test_a_stream_held_past_the_idle_limit_ends_and_the_browser_session_expires(tmp_path, pki, storage,
+                                                                                 need_ffmpeg, monkeypatch):
+    """The stream asks again without renewing the browser session: only the viewer's own requests move
+    the idle timer. Held open past the idle limit, the next check finds the session expired, ends the
+    stream and removes the session, so the browser is signed out."""
+    from picket_hub import live as live_module
+    monkeypatch.setattr(live_module, "REAUTH_SECONDS", 0.5)
+    with node_hub(tmp_path, pki, storage) as (app, browser):
+        hub = app.state.hub
+        assert browser.setup(hub.config).status_code == 201
+        accounts = hub.accounts
+        idle = hub.config.session.idle_seconds
+        start = accounts.now()
+        clock = {"now": start}
+        accounts.now = lambda: clock["now"]   # the viewer's clock, advanced by each fragment below
+        session_id, response = open_session(browser)
+        assert response.status_code == 201, response.text
+        base = response.json()["playlist_path"].rsplit("/", 1)[0]
+        token = browser.client.cookies[hub.config.session.cookie_name]
+        step = idle / 8
+        before_expiry = 0
+        began = time.monotonic()
+        with browser.client.stream("GET", f"{base}/live.mp4") as stream:
+            assert stream.status_code == 200
+            for _chunk in stream.iter_bytes():
+                if clock["now"] - start <= idle:
+                    before_expiry += 1
+                clock["now"] += step
+                if time.monotonic() - began > 20:
+                    pytest.fail("the stream kept running after the browser session expired")
+        assert clock["now"] - start >= idle, "the stream ended before the idle limit; the check did not end it"
+        assert before_expiry >= 1, "the stream did not flow before the idle limit"
+        assert session_id not in hub.live.sessions, "the live session ended with the stream"
+        with accounts.db.connect() as db:
+            rows = db.execute("SELECT COUNT(*) FROM sessions WHERE token_hash=?",
+                              (accounts._hash(token),)).fetchone()[0]
+        assert rows == 0, "the expired browser session was not removed"
+        assert browser.get(f"{API}/me").status_code == 401
+
+
 def test_another_users_session_cannot_read_the_low_latency_stream(tmp_path, pki, storage):
     with node_hub(tmp_path, pki, storage) as (app, browser):
         assert browser.setup(app.state.hub.config).status_code == 201
