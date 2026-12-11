@@ -353,6 +353,7 @@ class CameraRecorder:
         while not halted():
             run_id = uuid.uuid4().hex[:12]
             listing = self.staging / f"{run_id}.csv"
+            began = self.clock()
             try:
                 code, why = self._run_child(run_id, listing, halted)
             finally:
@@ -361,6 +362,10 @@ class CameraRecorder:
                 listing.unlink(missing_ok=True)
             if halted():
                 break
+            if self.clock() - began >= SUPERVISE_RESET_S:
+                # A child that recorded a healthy period was not failing: the next wait starts
+                # over. Consecutive short-lived children keep doubling up to BACKOFF_MAX_S.
+                backoff = BACKOFF_START_S
             self.stats.restarts += 1
             self.stats.events.append(f"ffmpeg {why} (code {code}); restart in {backoff:.0f}s")
             wait = min(backoff, max(0.0, deadline - time.monotonic()))
