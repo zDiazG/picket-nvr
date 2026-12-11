@@ -106,6 +106,12 @@ whole; each schema also carries its major version in its `$id`.
   keeps the stored value. Schema `hub/appearance` gains the optional `motion`, with valid
   and invalid fixtures.
 
+- Hub OpenAPI 0.9.0: `LiveSession` gains the optional `playlist_path`, the path of the session's HLS
+  playlist (`/api/v1/live-sessions/{session_id}/index.m3u8`). The hub sends it with every live session.
+- Hub OpenAPI 0.9.0 declares `GET /live-sessions/{session_id}/{name}`. The name `live.mp4` returns the
+  session's fragmented MP4 stream. Any other name returns a file of the HLS playlist. Only the session's
+  user or an administrator may read it.
+
 ### Changed
 
 - Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`
@@ -118,6 +124,9 @@ whole; each schema also carries its major version in its `$id`.
 - Vision OpenAPI `PtzCommand` requires `lease_id` and `sequence`, so a command without
   them no longer validates. The vision document stays at version 0.3.0 in this
   unreleased set.
+
+- The hub test suite compares the hub's route list with this document. A route the hub serves that this
+  document does not declare fails the test unless the route is listed as internal.
 
 ### Removed
 
