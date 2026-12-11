@@ -510,7 +510,10 @@ class Accounts:
                        "absolute_expires, recent_until) VALUES (?,?,?,?,?,?,?)", row)
         return token, Session(user, row[0], csrf, now, now, row[5], row[6])
 
-    def load_session(self, token: str) -> Session | None:
+    def load_session(self, token: str, *, renew: bool = True) -> Session | None:
+        """The live session for a token, or None. `renew=False` checks the session without moving its
+        idle timer: a background check, such as a stream asking again, must not keep an unattended
+        browser session alive. Expiry, revocation and a disabled account apply either way."""
         now = int(self.now())
         token_hash = self._hash(token)
         with self.db.connect() as db:
@@ -526,7 +529,7 @@ class Accounts:
                 db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
                 return None
             last_seen = row["last_seen"]
-            if now - last_seen >= 30:   # keep write traffic low
+            if renew and now - last_seen >= 30:   # keep write traffic low
                 db.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, token_hash))
                 last_seen = now
         user = User(row["user_id"], row["user_name"], row["display_name"], row["role"], row["status"],

@@ -518,9 +518,10 @@ def create_app(config: Config) -> FastAPI:
 
             async def still_allowed() -> bool:
                 """The same checks the stream passed when it opened: the browser session is valid and
-                the account still holds the live grant. Asked again while the stream stays open."""
+                the account still holds the live grant. Asked again while the stream stays open. The
+                check does not renew the browser session's idle timer."""
                 def check() -> bool:
-                    current = hub.accounts.load_session(token) if token else None
+                    current = hub.accounts.load_session(token, renew=False) if token else None
                     return (current is not None and not current.user.must_change_password
                             and "view_live" in hub.accounts.actions_for(current.user, found.camera_id))
                 return await run_in_threadpool(check)
