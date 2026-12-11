@@ -302,11 +302,16 @@ def create(*, config_path: Path, state_dir: Path, output: Path, dropin_dir: Path
         for path in sorted(p for p in staging.rglob("*") if p.is_file()):
             arc = path.relative_to(staging).as_posix()
             digest, size = _file_digest(path)
-            kind = "config" if arc.startswith("state/config.d/") else _KINDS[arc.split("/", 1)[0]]
-            if kind == "clip" and arc.endswith(".json"):
-                kind = "clip-sidecar"
-            elif kind == "clip":
-                kind = "clip-media"
+            if arc.startswith("state/config.d/"):
+                kind = "config"
+            elif arc.startswith("media/continuous/"):
+                kind = "continuous-sidecar" if arc.endswith(".json") else "continuous-media"
+            else:
+                kind = _KINDS[arc.split("/", 1)[0]]
+                if kind == "clip" and arc.endswith(".json"):
+                    kind = "clip-sidecar"
+                elif kind == "clip":
+                    kind = "clip-media"
             files.append({"path": arc, "kind": kind, "sha256": digest, "size": size})
         manifest = {
             "format": FORMAT,
@@ -463,6 +468,11 @@ def _link_new(temporary: Path, target: Path) -> bool:
     return True
 
 
+def _media_group(arc: str) -> str:
+    """The count group of an archived media file: clips for clips/, continuous for a media range."""
+    return "clips" if arc.startswith("media/clips/") else "continuous"
+
+
 def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, media_root: Path | None = None,
             credentials_dir: Path | None = None, replace: bool = False, now: datetime | None = None) -> dict:
     manifest = verify(archive_path)
@@ -500,25 +510,29 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, media_root
 
     entries = {e["path"]: e for e in manifest["files"]}
     replaced: list[str] = []
-    counts = {"databases": 0, "config_files": 0, "clips_restored": 0, "clips_skipped_existing": 0,
-              "clips_not_restored": 0}
+    # Media is counted per group: clips/ and continuous/ (a media range), never mixed.
+    counts = {"databases": 0, "config_files": 0}
+    for group in ("clips", "continuous"):
+        counts.update({f"{group}_restored": 0, f"{group}_skipped_existing": 0, f"{group}_not_restored": 0})
     with contextlib.closing(tarfile.open(archive_path, "r:")) as archive:
         members = _members(archive)
 
         # 1. clips: additive and idempotent, only into a verified root, never overwriting.
         pairs = [p for p in entries if p.startswith("media/") and p.endswith(".mp4")]
         if media_state != "intact":
-            counts["clips_not_restored"] = len(pairs)
+            for arc in pairs:
+                counts[f"{_media_group(arc)}_not_restored"] += 1
         else:
             for arc in pairs:
+                group = _media_group(arc)
                 relative = arc[len("media/"):]
-                target = _under(root, relative, "clip path")
+                target = _under(root, relative, "media path")
                 sidecar_arc = arc[:-4] + ".json"
                 if sidecar_arc not in entries:
-                    raise BackupError(f"clip without a sidecar in the archive: {relative}")
+                    raise BackupError(f"media without a sidecar in the archive: {relative}")
                 sidecar_target = target.with_suffix(".json")
                 if target.exists() or sidecar_target.exists():
-                    counts["clips_skipped_existing"] += 1
+                    counts[f"{group}_skipped_existing"] += 1
                     continue
                 media.make_writable_directory(target.parent)
                 temp_media = target.parent / f".restore-{os.getpid()}-{target.name}"
@@ -528,17 +542,17 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, media_root
                     _extract(archive, members[sidecar_arc], temp_sidecar, entries[sidecar_arc], 0o640)
                     # Sidecar first: a clip is never left without its sidecar.
                     if not _link_new(temp_sidecar, sidecar_target):
-                        counts["clips_skipped_existing"] += 1
+                        counts[f"{group}_skipped_existing"] += 1
                         continue
                     if not _link_new(temp_media, target):
                         sidecar_target.unlink(missing_ok=True)
-                        counts["clips_skipped_existing"] += 1
+                        counts[f"{group}_skipped_existing"] += 1
                         continue
                 finally:
                     temp_media.unlink(missing_ok=True)
                     temp_sidecar.unlink(missing_ok=True)
                 media.fsync_dir(target.parent)
-                counts["clips_restored"] += 1
+                counts[f"{group}_restored"] += 1
 
         # 2. databases: staged in a sibling directory, then swapped in as one step.
         state_dir.parent.mkdir(parents=True, exist_ok=True)

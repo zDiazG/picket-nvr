@@ -674,11 +674,15 @@ class MediaRange(Node):
         archived = sorted(f["path"] for f in manifest["files"]
                           if f["path"].startswith("media/continuous/cam02/") and f["path"].endswith(".mp4"))
         self.assertEqual(len(archived), 12)
+        kinds = {f["path"]: f["kind"] for f in manifest["files"]}
+        self.assertEqual(set(kinds[p] for p in archived if p.endswith(".mp4")), {"continuous-media"})
+        self.assertEqual(set(kinds[p[:-4] + ".json"] for p in archived if p.endswith(".mp4")), {"continuous-sidecar"})
         scratch = self.scratch_root()
         code, out, err = self.run_cli(*self.restore_args(archive, credentials_dir=self.credentials,
                                                          media_root=scratch))
         self.assertEqual(code, backup.EXIT_OK, err)
-        self.assertEqual(json.loads(out)["restored"]["clips_restored"], 12)
+        self.assertEqual(json.loads(out)["restored"]["continuous_restored"], 12)
+        self.assertEqual(json.loads(out)["restored"]["clips_restored"], 0)
         hashes = set()
         for live in self.live_media():
             relative = live.relative_to(self.root)
