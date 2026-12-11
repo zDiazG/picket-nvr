@@ -120,7 +120,7 @@ file that cannot be read or parsed refuses the node and logs the reason.
 ## Backup
 
 `python3 -m picket_hub.backup create --config hub.toml --state-dir DATA_DIR --output FILE` writes
-one tar archive: an online SQLite copy of `hub.sqlite3`, the one-time setup token while it exists,
+one tar archive: an online SQLite copy of `hub.sqlite3`, the one-time setup token while it exists, the access journal,
 the configuration and its drop-ins, and a manifest with each file's SHA-256 and the names, never
 the contents, of the credential files given with `--credentials-dir`. `live/` is left out. A
 running hub can be backed up. `verify ARCHIVE` checks the manifest and every checksum. `restore
@@ -131,22 +131,26 @@ through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollba
 
 ### Access journal
 
-The hub appends every revocation to `access-journal.jsonl` beside `hub.sqlite3`: a grant removed
-(including grants removed when a camera is deleted), an account demoted, disabled or deleted, and
-sessions ended by an administrator. Grants given are not recorded. Each line is one JSON object with
-`at` (UTC time), `kind` and the fields below. The file is written before the change is committed
-and fsynced.
+The hub appends each revocation to `access-journal.jsonl` beside `hub.sqlite3`. A revocation is a grant
+removed (including the grants of a deleted camera), an account demoted from admin, set to a status other
+than active, or deleted, or sessions ended by an administrator. Grants given are not recorded. Each line
+is one JSON object with `at` (UTC time), `kind` and the fields below. The hub writes an entry before the
+change it describes is committed, and fsyncs it.
 
 - `{"kind": "grant", "user_id", "camera_id", "action"}`: a grant removed.
-- `{"kind": "user", "user_id", "role"}` or `{"kind": "user", "user_id", "status"}`: an account
-  demoted from admin, or set to a status other than active.
+- `{"kind": "user", "user_id", "role"}` or `{"kind": "user", "user_id", "status"}`: an account demoted
+  from admin, or set to a status other than active.
 - `{"kind": "user", "user_id", "deleted": true}`: a deleted or rejected account.
 - `{"kind": "sessions", "user_id"}`: an administrator ended the account's sessions.
 
-A restore never overwrites this file. It merges the copy in the archive with the host's copy,
-replays the entries in order on the restored database, and ends every session, so each browser
-signs in again. Sessions are not replayed. A grant given after the backup is not restored, so a
-restore can leave an account with less access than it had on the host, never more.
+A backup includes the journal. A restore never overwrites the host's copy. It merges the archive's copy
+with the host's copy, replays the entries in order on the restored database, and ends every session, so
+each browser signs in again. Sessions are not replayed.
+
+The journal fails closed. Access removed after the backup stays removed. A grant given after the backup
+is lost, so the restored account can have less access than it had on the host. If the hub stops after it
+writes an entry and before it commits the change, the restore removes access that the database still had.
+An administrator grants that access again.
 
 ## How it works
 
@@ -271,9 +275,23 @@ restore can leave an account with less access than it had on the host, never mor
   segment, so the hub divides the interval by the segment count. That is exact for equal segments and
   off by up to a few seconds at the end of a run. The media carries its own timestamps, so playback
   is unaffected. Per-segment times in the coverage answer would remove the estimate.
+- **Storage node failures.** Each route that calls the storage node reports a failure with one code:
+  - `503` `node_unreachable`: the connection was refused, so the node received nothing. Retry in 5 seconds.
+  - `504` `node_timeout`: the node did not answer in time. It may still have applied the request, so check
+    the camera before you retry.
+  - `503` `node_untrusted`: the node did not prove its identity, so the hub ignored its answer. An
+    administrator checks the node's certificate and its node ID.
+  - `409` `node_conflict`: the node refused the change because it conflicts with its current state. Reload
+    and try again.
+  - `502` `node_error`: the node reported an error or sent an answer the hub cannot read. Check the node's log.
+
+  Where a route passes on a code the node defines for a refusal, such as `ptz_unavailable` or
+  `port_required`, the hub sends that code instead.
 - **Camera management.** `POST /cameras`, `PATCH /cameras/{id}`, `PUT /cameras/{id}/credentials`,
-  `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role (all but
-  `PATCH` also a recent sign-in) and call the storage node's camera routes over mTLS.
+  `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role and call
+  the storage node's camera routes over mTLS. All of them except `PATCH` also need a recent sign-in.
+  `PATCH` needs one only when it changes `address`, `vendor` or `verify`; a change to the name, group or
+  profile does not. Without it the answer is `403` `recent_sign_in_required`.
   `POST /cameras/discover` takes `{"address"}`, a host or `host:port`, and returns the node's open ports
   for that one host (the fixed list the node tries, no range scan; no login is sent). Probe, discover
   and test each write an audit row (`camera.probe`, `camera.discover`, `camera.test`) with the camera,
@@ -305,7 +323,7 @@ restore can leave an account with less access than it had on the host, never mor
   The controller holds the camera for 15 seconds after its last command: another user of the same or a
   lower rank gets `409` `ptz_control_held` with `Retry-After`, an admin takes a camera held by a viewer at
   once, and the same user may take it from another tab. A node that does not answer a command within
-  20 seconds is `503` `node_unreachable`, so it cannot keep the camera's command queue waiting.
+  20 seconds is `504` `node_timeout`, so it cannot keep the camera's command queue waiting.
   Commands carry a lease and increasing sequence; the hub and node reject commands from replaced leases
   and delayed lower sequences. `ptz.move` is audited once per movement start: a move that arrives before
   the previous one would have ended continues it and writes no row; `ptz.stop` and `ptz.preset` are audited each time,
