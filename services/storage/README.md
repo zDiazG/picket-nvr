@@ -320,8 +320,8 @@ Until a vision node is enrolled, the hub sends PTZ commands to this node. The ro
 are `POST /v1/ptz/{camera}` (`move`, `stop` or `recall_preset`),
 `GET /v1/ptz/{camera}/capabilities`, `GET /v1/ptz/{camera}/presets`, `POST /v1/ptz/{camera}/presets`
 (save the current position; the name is 1 to 100 characters) and `DELETE /v1/ptz/{camera}/presets/{preset}`.
-All of them are for the hub role only. A save is refused with 409 `presets_full` at 256 presets and with
-409 `ptz_busy` while the camera moves.
+All of them are for the hub role only. A recall makes two camera calls: the camera's preset list, then the
+recall. A save is refused with 409 `presets_full` at 256 presets and with 409 `ptz_busy` while the camera moves.
 
 The node probes each camera over ONVIF at start, after a camera change, and then every
 60 seconds while the camera does not answer. A camera without PTZ is probed every ten
@@ -457,6 +457,12 @@ API is enabled, and the generated configuration does not enable it.
 
 PTZ targets come from the background ONVIF probe. A camera without a probe answer shows
 no PTZ.
+
+The page recalls a preset with `POST /emergency/api/ptz/{camera}/preset`, body
+`{"preset": TOKEN}`. A token that the camera does not list gets 404 with the code
+`preset-not-found`. The camera receives no recall, and a move in progress keeps running.
+The page lists the camera's presets before it recalls one, so a recall makes two camera
+calls, as a hub recall does.
 
 Local accounts are kept in `<state-dir>/accounts.sqlite3`. Until the first Hub snapshot
 arrives, they are the only accounts. Create one with:
