@@ -304,6 +304,8 @@ def _unavailable(message: str) -> ApiError:
 
 
 def _failure(exc: PtzError) -> ApiError:
+    if exc.code == "preset-not-found":
+        return ApiError(404, "preset_not_found", "the camera reports no such preset")
     if exc.code == "ptz-busy":
         return ApiError(409, "ptz_busy", "another command for this camera is still running")
     if exc.status == 400:
@@ -411,17 +413,13 @@ def post_command(request: Request) -> Response:
                 node.controller.stop(camera_id, who, source, trace=trace)
                 stop = "ok"
         else:
-            if not any(p["token"] == preset_id for p in _presets(node, camera_id)):
-                raise ApiError(404, "preset_not_found", "the camera reports no such preset")
-            node.controller.goto_preset(camera_id, who, source, preset_id, trace=trace)
+            node.controller.goto_preset(camera_id, who, source, preset_id, trace=trace)   # refuses unknown tokens
     except PtzError as exc:
         node.commands.release(camera_id, command_id)
-        _log_command(request, camera_id, action, claimed, "failed", trace, "failed" if action == "stop" else stop)
-        raise _failure(exc) from None
-    except ApiError:
-        node.commands.release(camera_id, command_id)
-        _log_command(request, camera_id, action, claimed, "refused", trace, stop)
-        raise
+        refusal = _failure(exc)
+        _log_command(request, camera_id, action, claimed, "refused" if refusal.status < 500 else "failed", trace,
+                     "failed" if action == "stop" else stop)
+        raise refusal from None
     _log_command(request, camera_id, action, claimed, "accepted", trace, stop)
     return Response(202, {"command_id": command_id, "outcome": "accepted"})
 

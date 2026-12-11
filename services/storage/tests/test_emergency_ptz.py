@@ -219,3 +219,14 @@ class Timing(PtzCase):
         self.assertEqual(set(trace), {"settle", "interval", "soap"})
         self.assertTrue(all(value >= 0 for value in trace.values()), trace)
         self.assertEqual(len(self.ptz_calls("ContinuousMove")), 1)
+
+
+class PresetRefusal(PtzCase):
+    def test_an_unknown_preset_is_refused_before_the_camera_is_asked(self) -> None:
+        self.controller.move("cam01", "ana", IP, 0.25, 0, 0, 0.5)
+        response = self.post("preset", {"preset": "no-such-preset"})
+        self.assertEqual(response.status, 404)
+        self.assertEqual(json.loads(response.read_all())["code"], "preset-not-found")
+        self.assertEqual(self.ptz_calls("GotoPreset"), [])
+        self.assertTrue(self.controller.moving("cam01"), "a refused preset does not stop a move in progress")
+        self.controller.stop("cam01", "ana", IP)
