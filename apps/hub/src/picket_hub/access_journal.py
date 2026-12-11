@@ -17,10 +17,12 @@ The last entry for a grant or an account decides its state. A grant that was rem
 given back is therefore replayed as given back. Sessions are never replayed: a restore ends all
 of them, so every browser signs in again.
 
-Entries are written before the database change they describe is committed. If the process stops
-in between, the journal may hold a change the database never made. For a removal that is safe
-(the restore removes more access, not less). The reverse case is a grant that was never committed
-and would be restored; the window is one commit wide.
+Entries are written before the database change they describe is committed, for removals and for
+grants alike. If the process stops in between, the journal may hold a change the database never
+made. For a removal that is safe: the restore removes access the host still had, which fails
+closed. For a grant it is not: the restore would give access that the database never granted. That
+window is one commit wide, and it stays open until grants are journaled after their commit. That
+ordering change is not made here.
 """
 
 from __future__ import annotations
