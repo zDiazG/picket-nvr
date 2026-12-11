@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
 from test_index_retention import INSTANCE, START, publish_many, write_marker  # noqa: E402
-from picket_storage import backup, pins, retention  # noqa: E402
+from picket_storage import backup, pins, publish, retention  # noqa: E402
 from picket_storage.ids import uuid7  # noqa: E402
 from picket_storage.index import Index  # noqa: E402
 
@@ -81,16 +81,34 @@ class Node(unittest.TestCase):
         self.clips = [self.make_clip(i) for i in range(2)]
 
     def make_clip(self, number: int) -> str:
-        """Publish a clip pair under clips/ and return its sidecar path relative to the root."""
-        segment_id = uuid7()
-        relative = f"clips/cam01/2026/11/13/{segment_id}.mp4"
-        target = self.root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(self.source, target)
-        template = json.loads(sidecars(self.root)[0].read_text())
-        template.update(segment_id=segment_id, kind="clip", relative_path=relative)
-        target.with_suffix(".json").write_text(json.dumps(template))
-        return relative[:-4] + ".json"
+        """Publish a clip with the real writer and return its sidecar path relative to the root."""
+        clip_id = uuid7()
+        staging = self.root / ".staging" / "cam01"
+        staging.mkdir(parents=True, exist_ok=True)
+        staged = staging / f"clip-{clip_id}.mp4"
+        shutil.copyfile(self.source, staged)
+        sidecar = publish.publish_segment(
+            root=self.root, staged=staged, camera_id="cam01", instance_id=INSTANCE, node_id="storage-node",
+            closed_utc=START + timedelta(hours=number + 1), profile="main", kind="clip", clip_id=clip_id,
+            producer_id="session-test")
+        return sidecar["relative_path"][:-4] + ".json"
+
+    def make_legacy_clip(self, number: int) -> str:
+        """A clip as the writer left it before segment_id followed the clip ID: the file is named
+        by its clip ID and the sidecar carries another segment_id."""
+        relative = self.make_clip(number)
+        sidecar = self.root / relative
+        data = json.loads(sidecar.read_text())
+        data["segment_id"] = uuid7()
+        sidecar.write_text(json.dumps(data))
+        return relative
+
+    def scratch_root(self) -> Path:
+        """An empty media root with this node's instance marker: a safe restore destination."""
+        scratch = self.base / "scratch"
+        scratch.mkdir(exist_ok=True)
+        write_marker(scratch)
+        return scratch
 
     def create(self, name: str = "backup.tar", **extra) -> Path:
         output = self.base / "out" / name
@@ -108,6 +126,7 @@ class Node(unittest.TestCase):
         target_dir = self.base / target
         args = ["restore", str(archive), "--state-dir", str(target_dir / "state"),
                 "--config-dir", str(target_dir / "etc")]
+        flags.setdefault("media_root", self.scratch_root())   # a destination is always named; tests override it
         for flag, value in flags.items():
             args += [f"--{flag.replace('_', '-')}"] + ([] if value is True else [str(value)])
         return args
@@ -315,8 +334,9 @@ class RestoreMediaIntact(Node):
         for relative in self.clips:
             (self.root / relative).unlink()
             (self.root / relative).with_suffix(".mp4").unlink()
+        scratch = self.scratch_root()
         code, out, _err = self.run_cli(*self.restore_args(archive, credentials_dir=self.credentials,
-                                                          media_root=self.root))
+                                                          media_root=scratch))
         self.assertEqual(code, backup.EXIT_OK)
         report = json.loads(out)
         self.assertEqual(report["media"]["state"], "intact")
@@ -331,20 +351,25 @@ class RestoreMediaIntact(Node):
         self.assertEqual((new / "etc" / "storage.d" / "10-camera.toml").read_text(),
                          "[media]\nsegment_seconds = 120\n")
         for relative in self.clips:
-            self.assertTrue((self.root / relative).is_file())
-            data = json.loads((self.root / relative).read_text())
-            self.assertEqual(backup.media.sha256_and_size(self.root / data["relative_path"])[0], data["sha256"])
+            self.assertFalse((self.root / relative).exists(), "the live root is not written")
+            self.assertTrue((scratch / relative).is_file())
+            data = json.loads((scratch / relative).read_text())
+            self.assertEqual(backup.media.sha256_and_size(scratch / data["relative_path"])[0], data["sha256"])
         # The restored root is reindexable: the clip pairs pass reconcile's checks on rebuild.
         self.assertEqual(len(list((new / "state").iterdir())), 2)
 
     def test_an_existing_clip_is_never_overwritten(self) -> None:
         archive = self.create(clips=self.clips)
-        existing = (self.root / self.clips[0]).with_suffix(".mp4")
+        scratch = self.scratch_root()
+        existing = (scratch / self.clips[0]).with_suffix(".mp4")
+        existing.parent.mkdir(parents=True, exist_ok=True)
         existing.write_bytes(b"newer local content")
-        code, out, _err = self.run_cli(*self.restore_args(archive, credentials_dir=self.credentials))
+        code, out, _err = self.run_cli(*self.restore_args(archive, credentials_dir=self.credentials,
+                                                          media_root=scratch))
         self.assertEqual(code, backup.EXIT_OK)
         report = json.loads(out)
-        self.assertEqual(report["restored"]["clips_skipped_existing"], 2)
+        self.assertEqual(report["restored"]["clips_skipped_existing"], 1)
+        self.assertEqual(report["restored"]["clips_restored"], 1)
         self.assertEqual(existing.read_bytes(), b"newer local content")
 
     def test_a_busy_target_is_refused_without_replace_and_moved_aside_with_it(self) -> None:
@@ -524,15 +549,17 @@ class ManifestNames(Node):
     def test_a_plain_name_still_restores(self) -> None:
         archive = self.create(clips=self.clips)
         code, _out, err = self.run_cli(*self.restore_args(self.rewrite_config(archive, "main", "storage.toml")))
-        self.assertEqual(code, backup.EXIT_WARNINGS, err)   # restored; no media root was given, so clips were skipped
+        self.assertEqual(code, backup.EXIT_WARNINGS, err)   # restored; no credentials directory was given
         self.assertTrue((self.base / "new" / "etc" / "storage.toml").exists())
 
 
 class WrongInstance(Node):
     def test_an_archive_for_another_instance_is_refused_before_any_write(self) -> None:
         archive = self.create(clips=self.clips)
-        write_marker(self.root, OTHER_INSTANCE)
-        code, _out, err = self.run_cli(*self.restore_args(archive, media_root=self.root))
+        other = self.base / "other"
+        other.mkdir()
+        write_marker(other, OTHER_INSTANCE)
+        code, _out, err = self.run_cli(*self.restore_args(archive, media_root=other))
         self.assertEqual(code, backup.EXIT_REFUSED)
         self.assertIn("another instance", err)
         self.assertFalse((self.base / "new").exists())
@@ -542,6 +569,84 @@ class WrongInstance(Node):
         with self.assertRaises(backup.BackupError):
             self.create(clips=self.clips)
         self.assertEqual(pins.list_pins(self.root), [])
+
+
+class ClipIdentifiers(Node):
+    """A clip's file name, its sidecar's segment_id and clip_id, and the backup selection agree."""
+
+    def test_a_clip_from_the_writer_round_trips_with_equal_sha256(self) -> None:
+        for relative in self.clips:
+            sidecar = json.loads((self.root / relative).read_text())
+            self.assertEqual(sidecar["segment_id"], sidecar["clip_id"])
+            self.assertEqual(Path(relative).stem, sidecar["clip_id"])
+        archive = self.create(clips=self.clips)
+        self.assertTrue(backup.verify(archive))
+        code, _out, err = self.run_cli(*self.restore_args(archive, credentials_dir=self.credentials))
+        self.assertEqual(code, backup.EXIT_WARNINGS, err)   # restored; credentials were not given
+        scratch = self.base / "scratch"
+        for relative in self.clips:
+            data = json.loads((scratch / relative).read_text())
+            self.assertEqual(data["segment_id"], Path(relative).stem)
+            restored = scratch / data["relative_path"]
+            self.assertEqual(backup.media.sha256_and_size(restored)[0], data["sha256"])
+            self.assertEqual(backup.media.sha256_and_size(restored)[0],
+                             backup.media.sha256_and_size(self.root / data["relative_path"])[0])
+
+    def test_a_clip_selected_by_its_segment_id_is_archived(self) -> None:
+        relative = self.clips[0]
+        clip_id = Path(relative).stem
+        archive = self.create(segment_ids=[clip_id])
+        paths = {f["path"] for f in backup.verify(archive)["files"]}
+        self.assertIn(f"media/{relative[:-5]}.mp4", paths)
+        self.assertIn(f"media/{relative[:-5]}.json", paths)
+
+    def test_a_legacy_clip_is_selected_by_its_clip_id(self) -> None:
+        relative = self.make_legacy_clip(0)
+        data = json.loads((self.root / relative).read_text())
+        self.assertNotEqual(data["segment_id"], Path(relative).stem)
+        archive = self.create(clips=[relative])
+        self.assertTrue(backup.verify(archive))
+        code, _out, err = self.run_cli(*self.restore_args(archive, credentials_dir=self.credentials))
+        self.assertEqual(code, backup.EXIT_WARNINGS, err)
+        scratch = self.base / "scratch"
+        restored = json.loads((scratch / relative).read_text())
+        self.assertEqual(backup.media.sha256_and_size(scratch / restored["relative_path"])[0], restored["sha256"])
+
+    def test_a_clip_whose_clip_id_does_not_name_its_file_is_refused(self) -> None:
+        relative = self.make_legacy_clip(0)
+        sidecar = self.root / relative
+        data = json.loads(sidecar.read_text())
+        data["clip_id"] = uuid7()
+        sidecar.write_text(json.dumps(data))
+        with self.assertRaises(backup.BackupError):
+            self.create(clips=[relative])
+
+
+class RestoreDestination(Node):
+    """Restore names its destination. Without one, or with the live root, nothing is written."""
+
+    def test_restore_without_a_destination_exits_2_and_writes_nothing(self) -> None:
+        archive = self.create(clips=self.clips)
+        before = sorted(str(p) for p in self.root.rglob("*"))
+        args = ["restore", str(archive), "--state-dir", str(self.base / "new" / "state"),
+                "--config-dir", str(self.base / "new" / "etc")]
+        code, _out, err = self.run_cli(*args)
+        self.assertEqual(code, backup.EXIT_REFUSED)
+        self.assertIn("--media-root", err)
+        self.assertFalse((self.base / "new").exists())
+        self.assertEqual(sorted(str(p) for p in self.root.rglob("*")), before)
+
+    def test_restore_into_the_archived_live_root_is_refused(self) -> None:
+        archive = self.create(clips=self.clips)
+        for relative in self.clips:
+            (self.root / relative).unlink()
+            (self.root / relative).with_suffix(".mp4").unlink()
+        code, _out, err = self.run_cli(*self.restore_args(archive, media_root=self.root))
+        self.assertEqual(code, backup.EXIT_REFUSED)
+        self.assertIn("live root", err)
+        for relative in self.clips:
+            self.assertFalse((self.root / relative).exists(), "a refused restore writes no clip")
+        self.assertFalse((self.base / "new").exists())
 
 
 if __name__ == "__main__":

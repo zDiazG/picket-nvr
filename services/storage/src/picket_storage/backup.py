@@ -17,7 +17,8 @@ pins are released only after that. A backup is a checkpoint of this node, not an
 snapshot across roles.
 
 ``verify`` checks the manifest and every checksum. ``restore`` refuses before it writes
-anything when the archive is damaged, when its instance differs from the media marker,
+anything when the archive is damaged, when no media root is given, when the media root is
+the live root named in the archive, when its instance differs from the media marker,
 or when the target is not empty and ``--replace`` was not given. Old state is moved
 aside with a timestamp, never deleted. Exit codes: 0 ok, 3 restored with warnings,
 2 refused.
@@ -146,7 +147,10 @@ def _select_clips(root: Path, instance_id: str, clips: list[str], segment_ids: l
         except (OSError, ValueError) as exc:
             raise BackupError(f"sidecar unreadable: {sidecar.name}") from exc
         try:
-            ok = (data["instance_id"] == instance_id and data["segment_id"] == sidecar.stem
+            # A clip is named by its clip ID. Clips written before the writer used that ID as
+            # segment_id still carry a clip_id that names the file, so they are selected by it.
+            name = data["clip_id"] if data.get("kind") == "clip" else data["segment_id"]
+            ok = (data["instance_id"] == instance_id and name == sidecar.stem
                   and str(data["relative_path"]).endswith(".mp4"))
             size, digest, relative = int(data["byte_length"]), str(data["sha256"]), str(data["relative_path"])
         except (KeyError, TypeError, ValueError):
@@ -408,7 +412,14 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, media_root
             credentials_dir: Path | None = None, replace: bool = False, now: datetime | None = None) -> dict:
     manifest = verify(archive_path)
     instance_id = manifest["instance_id"]
-    root = media_root if media_root is not None else Path(manifest.get("media_root") or "/nonexistent")
+    # Restore never picks a destination for the operator. The media root is the one the caller names,
+    # and it is never the live root the archive was taken from.
+    if media_root is None:
+        raise BackupError("restore needs --media-root: name a scratch media root")
+    root = media_root
+    archived = manifest.get("media_root")
+    if isinstance(archived, str) and archived and root.resolve() == Path(archived).resolve():
+        raise BackupError("the media root is the live root named in the archive; restore into a scratch root")
     stamp = _stamp(now)
 
     # Everything that can refuse runs before the first write.
@@ -564,7 +575,8 @@ def main(argv: list[str] | None = None) -> int:
     back.add_argument("archive", type=Path)
     back.add_argument("--state-dir", type=Path, required=True)
     back.add_argument("--config-dir", type=Path, required=True)
-    back.add_argument("--media-root", type=Path, help="default: the root named in the archive")
+    back.add_argument("--media-root", type=Path,
+                      help="required: a scratch media root; the live root named in the archive is refused")
     back.add_argument("--credentials-dir", type=Path)
     back.add_argument("--replace", action="store_true", help="move existing state and configuration aside")
     args = parser.parse_args(argv)
