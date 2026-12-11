@@ -4,7 +4,6 @@ is either declared there or listed as internal with a reason."""
 from pathlib import Path
 
 import yaml
-from fastapi.routing import APIRoute
 
 from picket_hub.contract_routes import CONTRACT_VERSION, INTERNAL, OPERATIONS
 from tests.conftest import make_config, running
@@ -24,12 +23,13 @@ def declared() -> set[tuple[str, str]]:
 
 
 def served(app) -> set[tuple[str, str]]:
+    """The operations the hub serves, from its own OpenAPI document. The catch-all that answers 501
+    and 404 is left out. A route hidden from the schema would not be checked."""
     found = set()
-    for route in app.routes:
-        if not isinstance(route, APIRoute) or not route.path.startswith(API) or ":path}" in route.path:
-            continue   # the catch-all that answers 501 and 404 is not a route of its own
-        for method in route.methods - {"HEAD"}:
-            found.add((method, route.path[len(API):]))
+    for path, item in app.openapi()["paths"].items():
+        if not path.startswith(API) or "{rest}" in path:
+            continue
+        found |= {(method.upper(), path[len(API):]) for method in item if method in METHODS}
     return found
 
 
