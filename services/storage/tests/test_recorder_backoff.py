@@ -79,6 +79,40 @@ class RestartBackoff(unittest.TestCase):
         waits = self.waits_after([0.0] * 6 + [healthy] + [0.0] * 7)
         self.assertEqual(waits, [1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 30.0, 30.0])
 
+    def supervised_waits(self, lifetimes: list[float]) -> list[float]:
+        """run_supervised() with runs that fail after each lifetime; a run after the script ends returns."""
+        script = iter(lifetimes)
+        waits: list[float] = []
+        rec = CameraRecorder(root=self.root, camera_id="cam01", source_url=SOURCE,
+                             instance_id=INSTANCE, clock=self.clock)
+
+        def run(run_seconds, stop=None):
+            try:
+                lived = next(script)
+            except StopIteration:
+                return rec.stats
+            self.clock.now += lived
+            raise RuntimeError("publication fault")
+
+        class Stop:
+            def is_set(self) -> bool:
+                return False
+
+            def wait(self, seconds: float) -> None:
+                waits.append(seconds)
+
+        with mock.patch.object(rec, "run", side_effect=run):
+            rec.run_supervised(Stop())
+        return waits
+
+    def test_a_supervised_run_that_lived_the_healthy_period_resets_the_wait(self) -> None:
+        waits = self.supervised_waits([0.0, 0.0, recorder_module.SUPERVISE_RESET_S])
+        self.assertEqual(waits, [1.0, 2.0, 1.0])
+
+    def test_a_supervised_run_just_below_the_healthy_period_does_not_reset(self) -> None:
+        waits = self.supervised_waits([0.0, 0.0, recorder_module.SUPERVISE_RESET_S - 1.0])
+        self.assertEqual(waits, [1.0, 2.0, 4.0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -322,7 +322,7 @@ class CameraRecorder:
         an orphan FFmpeg writing into staging."""
         backoff = backoff_start
         while not stop.is_set():
-            began = time.monotonic()
+            began = self.clock()
             try:
                 self.run(run_seconds=10**9, stop=stop)
                 break
@@ -331,7 +331,7 @@ class CameraRecorder:
                 self.stats.last_error = f"recorder failed: {type(exc).__name__}"
                 self.stats.events.append(f"{self.stats.last_error}; restart in {backoff:.0f}s")
             self._salvage()
-            if time.monotonic() - began > SUPERVISE_RESET_S:
+            if self.clock() - began >= SUPERVISE_RESET_S:
                 backoff = backoff_start
             stop.wait(backoff)
             backoff = min(backoff * 2, backoff_max)
