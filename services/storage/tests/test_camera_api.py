@@ -382,6 +382,51 @@ class Credentials(CameraApiFixture):
         self.assertEqual((status, body["code"]), (422, "stream_test_failed"))
         self.assertEqual(self.credential("camera-cam02").read_text(), f"admin:{PASSWORD}\n")
 
+    def test_replacing_the_owners_login_keeps_the_login_of_cameras_that_share_it(self) -> None:
+        """The owner's file is shared through use_login_of: the owner gets a fresh file, the other camera keeps the old login."""
+        self.assertEqual(self.create("cam02")[0], 201)
+        self.sources["cam03"] = self.stream.url
+        self.assertEqual(self.call("POST", "/v1/cameras", {"id": "cam03", "name": "Gate", "address": "192.0.2.23:80",
+                                                           "login": {"use_login_of": "cam02"}})[0], 201)
+        status, _r, body = self.call("PUT", "/v1/cameras/cam02/credentials", {"username": "owner2", "password": "new-pw"})
+        self.assertEqual(status, 200, body)
+        cameras = {c.id: c for c in self.node.service.config.cameras}
+        self.assertEqual(cameras["cam03"].credential, "camera-cam02")
+        self.assertTrue(cameras["cam02"].credential.startswith("camera-cam02-"), cameras["cam02"].credential)
+        self.assertEqual(self.credential(cameras["cam02"].credential).read_text(), "owner2:new-pw\n")
+        self.assertEqual(self.credential("camera-cam02").read_text(), f"admin:{PASSWORD}\n")
+        self.assertNotIn("new-pw", json.dumps(body))
+
+    def test_a_camera_that_switches_to_another_login_removes_its_own_file(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        self.sources["cam03"] = self.stream.url
+        self.assertEqual(self.call("POST", "/v1/cameras", {"id": "cam03", "name": "Gate", "address": "192.0.2.23:80",
+                                                           "login": {"username": "u3", "password": "p3"}})[0], 201)
+        self.assertTrue(self.credential("camera-cam03").exists())
+        status, _r, body = self.call("PUT", "/v1/cameras/cam03/credentials", {"use_login_of": "cam02"})
+        self.assertEqual(status, 200, body)
+        self.assertFalse(self.credential("camera-cam03").exists())
+        self.assertEqual(self.credential("camera-cam02").read_text(), f"admin:{PASSWORD}\n")
+
+    def test_a_shared_file_is_removed_when_its_last_user_moves_on(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        self.sources["cam03"] = self.stream.url
+        self.assertEqual(self.call("POST", "/v1/cameras", {"id": "cam03", "name": "Gate", "address": "192.0.2.23:80",
+                                                           "login": {"use_login_of": "cam02"}})[0], 201)
+        self.assertEqual(self.call("PUT", "/v1/cameras/cam02/credentials", {"username": "o2", "password": "p2"})[0], 200)
+        self.assertTrue(self.credential("camera-cam02").exists())
+        status, _r, body = self.call("PUT", "/v1/cameras/cam03/credentials", {"username": "u3", "password": "p3"})
+        self.assertEqual(status, 200, body)
+        self.assertFalse(self.credential("camera-cam02").exists())
+        self.assertEqual(self.credential("camera-cam03").read_text(), "u3:p3\n")
+
+    def test_a_username_with_a_trailing_line_break_is_refused(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        before = self.credential("camera-cam02").read_bytes()
+        status, _r, body = self.call("PUT", "/v1/cameras/cam02/credentials", {"username": "viewer\n", "password": "x"})
+        self.assertEqual((status, body["code"]), (400, "invalid_field"))
+        self.assertEqual(self.credential("camera-cam02").read_bytes(), before)
+
 
 class Probe(CameraApiFixture):
     live = False

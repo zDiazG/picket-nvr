@@ -44,6 +44,7 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import time
 import tomllib
@@ -59,10 +60,10 @@ MAX_BODY_BYTES = 16 * 1024
 VERIFY_SECONDS = 20.0         # how long a stream may take to answer after an apply
 PROBE_READ_SECONDS = 3        # ffprobe read interval of one verification attempt
 TEST_SECONDS_DEFAULT = 5
-ADDRESS = re.compile(r"^[A-Za-z0-9.\-\[\]:]{1,253}$")
-USERNAME = re.compile(r"^[^:\r\n]{1,128}$")
-PASSWORD = re.compile(r"^[^\r\n]{1,256}$")
-TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+ADDRESS = re.compile(r"^[A-Za-z0-9.\-\[\]:]{1,253}\Z")
+USERNAME = re.compile(r"^[^:\r\n]{1,128}\Z")
+PASSWORD = re.compile(r"^[^\r\n]{1,256}\Z")
+TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,64}\Z")
 DEFAULT_ONVIF_PORT = 80
 
 Verifier = Callable[[str, float], tuple[bool, str]]
@@ -313,7 +314,22 @@ class Manager:
                 error.extra = {"rolled_back": True}
                 raise error
             verified = True
+        self._retire_credential(previous_entry, target, new_config)
         return self._applied(target, True, outcome, verified)
+
+    def _retire_credential(self, previous: config_module.Camera | None, target: config_module.Camera,
+                           config: config_module.Config) -> None:
+        """Delete the managed credential file a camera no longer uses, once no camera of the node
+        uses it. Only files of this node's own naming (camera-*) in the managed directory go."""
+        if previous is None or previous.credential == target.credential:
+            return
+        old = previous.credential
+        if not old.startswith("camera-") or any(c.credential == old for c in config.cameras):
+            return
+        path = self.credentials_dir / old
+        if path.parent == self.credentials_dir and path.is_file():
+            path.unlink()
+            commands._fsync_dir(self.credentials_dir)
 
     def remove(self, camera: config_module.Camera, remaining: list[dict]) -> dict:
         """Take one camera out of the managed drop-in, stop it and delete its own credential
@@ -407,6 +423,16 @@ def _login_credential(manager: Manager, config: config_module.Config, login: dic
     return None, (login["username"], login["password"])
 
 
+def _own_credential(config: config_module.Config, camera_id: str) -> str:
+    """The credential file for a camera's own login. It is camera-<id>, unless another camera of
+    this node uses that file through use_login_of: then the file gets a fresh name, so the other
+    camera keeps the login it has. The name stays within the 63 characters the config accepts."""
+    base = f"camera-{camera_id}"
+    if any(c.credential == base and c.id != camera_id for c in config.cameras):
+        return f"{base}-{secrets.token_hex(4)}"
+    return base
+
+
 # -- handlers ------------------------------------------------------------------------------
 
 CREATE_FIELDS = {"id", "name", "vendor", "address", "profile", "main_path", "sub_path", "login", "verify"}
@@ -443,7 +469,7 @@ def create_camera(request: Request) -> Response:
         if any(c.id == camera_id for c in service.config.cameras):
             raise ApiError(409, "camera_exists", "a camera with this id exists")
         name, credential = _login_credential(manager, service.config, login)
-        entry["credential"] = name or f"camera-{camera_id}"
+        entry["credential"] = name or _own_credential(service.config, camera_id)
         entry = {key: entry[key] for key in commands.CAMERA_KEYS + commands.OPTIONAL_CAMERA_KEYS if key in entry}
         cameras = manager_cameras(manager) + [entry]
         result = manager.apply(camera_id, cameras, credential, verify)
@@ -518,8 +544,9 @@ def patch_camera(request: Request) -> Response:
             if login.get("use_login_of") == camera_id:
                 raise ApiError(400, "invalid_field", "use_login_of names this camera")
             name, credential = _login_credential(manager, service.config, login)
-            entry["credential"] = name or f"camera-{camera_id}"
-            credential_name = None if name else f"camera-{camera_id}"
+            own = _own_credential(service.config, camera_id)
+            entry["credential"] = name or own
+            credential_name = None if name else own
         elif host_changed:
             raise ApiError(422, "login_required",
                            "a new host needs a login: give username and password, or use_login_of")
@@ -545,12 +572,12 @@ def put_credentials(request: Request) -> Response:
         if login.get("use_login_of") == camera_id:
             raise ApiError(400, "invalid_field", "use_login_of names this camera")
         name, credential = _login_credential(manager, service.config, login)
-        # A new login always gets this camera's own file, so cameras that shared the old
-        # name keep their login.
-        entry["credential"] = name or f"camera-{camera_id}"
+        # A new login gets this camera's own file. Cameras that share the old file keep it.
+        own = _own_credential(service.config, camera_id)
+        entry["credential"] = name or own
         entry["profile"] = _profile(entry["profile"])
         result = manager.apply(camera_id, _replace(cameras, entry), credential, verify,
-                               credential_name=None if name else f"camera-{camera_id}")
+                               credential_name=None if name else own)
     return _respond(request, 200, result)
 
 
