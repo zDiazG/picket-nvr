@@ -509,7 +509,8 @@ class OnvifClient:
         wait = self.quirks.stop_settle_seconds - (self._clock() - self._stopped)
         if wait > 0:
             self._sleep(wait)
-            self._timing["settle"] += wait
+            with self._lock:   # take_timing swaps the counters under the same lock
+                self._timing["settle"] += wait
 
     def ptz_stop(self, profile_token: str) -> None:
         _check_token(profile_token, "profile token")
