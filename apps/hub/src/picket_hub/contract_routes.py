@@ -115,9 +115,8 @@ OPERATIONS = (
 )
 
 # Routes the hub serves that the contract does not declare, with the reason. Clients must not rely on them.
-INTERNAL = {
-    ("GET", "/session"): "an alias of GET /me, which the web client does not call",
-}
+# Empty: every served route is declared. Add an entry only with a reason.
+INTERNAL: dict[tuple[str, str], str] = {}
 
 _PATTERNS = tuple((method, re.compile("^" + re.sub(r"\{[^/}]+\}", "[^/]+", path) + "$")) for method, path in OPERATIONS)
 

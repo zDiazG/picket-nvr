@@ -50,5 +50,4 @@ def test_every_route_the_hub_serves_is_declared_or_internal(tmp_path, pki):
     with running(make_config(tmp_path, pki)) as (app, _browser):
         found = served(app)
     assert ("GET", "/me") in found, "the walk over the routes found the API"
-    assert ("GET", "/session") in found, "the internal alias is served, so the list must say so"
     assert found <= set(OPERATIONS) | set(INTERNAL), sorted(found - set(OPERATIONS) - set(INTERNAL))
