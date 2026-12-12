@@ -306,9 +306,10 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
             fields["code"] = exc.code
             raise
         finally:
-            log.info("ptz call action=%s camera=%r request=%s outcome=%s code=%s elapsed_ms=%d", action, camera_id,
-                     getattr(request.state, "request_id", "-"), fields["outcome"], fields["code"],
-                     round((time.monotonic() - started) * 1000))
+            # The camera ID is the caller's text until authorize has run, so it is cut before it is logged.
+            log.info("ptz call action=%s camera=%r request=%s outcome=%s code=%s elapsed_ms=%d",
+                     action, camera_id[:64], getattr(request.state, "request_id", "-"), fields["outcome"],
+                     fields["code"], round((time.monotonic() - started) * 1000))
 
     async def to_node(camera_id: str, body: dict | None, path: str | None = None, method: str = "POST",
                       ok: tuple[int, ...] = (202,), request_id: str | None = None) -> dict:

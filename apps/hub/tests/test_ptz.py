@@ -607,6 +607,13 @@ class TestCallLog:
         assert storage.write_request_ids[index] == request_id
         assert storage.writes[index]["body"]["lease_id"] not in "\n".join(r.getMessage() for r in caplog.records)
 
+    def test_a_long_camera_id_is_cut_to_64_characters_in_the_log(self, ptz, storage, caplog):
+        caplog.set_level("INFO", logger="picket_hub.ptz")
+        response = ptz.post(f"{API}/cameras/{'c' * 200}/ptz", json=command())
+        assert response.status_code == 404
+        (line,) = self.lines(caplog, "move")
+        assert f"camera='{'c' * 64}' " in line and "c" * 65 not in line
+
     def test_a_refused_call_logs_its_code_and_sends_nothing(self, ptz, storage, caplog):
         caplog.set_level("INFO", logger="picket_hub.ptz")
         assert ptz.post(f"{API}/cameras/cam01/ptz", json=command()).status_code == 202   # takes the lease first
