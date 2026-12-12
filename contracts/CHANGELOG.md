@@ -105,6 +105,11 @@ whole; each schema also carries its major version in its `$id`.
   the instance. An omitted `motion` in `PUT /settings/appearance` or `PUT /me/settings`
   keeps the stored value. Schema `hub/appearance` gains the optional `motion`, with valid
   and invalid fixtures.
+- Hub OpenAPI: the routes that remove access (`PATCH` and `DELETE /users/{user_id}`, `approve`,
+  `reject`, `DELETE /users/{user_id}/sessions`, `PUT /users/{user_id}/grants`) can answer 503
+  `journal_unavailable`. The change is refused and the database is unchanged. `DELETE /cameras/{camera_id}`
+  answers 207 with status `partial` when the storage node removed the camera but the access journal
+  cannot record the grant revocations; repeating the request finishes the removal.
 
 ### Changed
 

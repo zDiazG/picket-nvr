@@ -631,6 +631,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
     delete:
       operationId: deleteUser
       tags: [administration]
@@ -654,6 +656,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/approve:
     post:
       operationId: approveUser
@@ -697,6 +701,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Refused"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/reject:
     post:
       operationId: rejectUser
@@ -725,6 +731,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/password-reset:
     post:
       operationId: resetUserPassword
@@ -806,6 +814,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/grants:
     put:
       operationId: putUserGrants
@@ -848,6 +858,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Refused"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /grants:
     get:
       operationId: listGrants
@@ -1898,7 +1910,10 @@ paths:
         camera's managed entry and credential file and stops its recorder; the
         camera's grants and live sessions go with it. Each node's result is reported;
         when the storage node does not answer or refuses, the answer is 207 with
-        status failed, the camera stays as it was and the request can be repeated.
+        status failed and the camera stays as it was. When the storage node has removed the camera but
+        the access journal cannot record the revocation of its grants, the answer is 207 with status
+        partial: the camera stays listed with its grants until the request is repeated. The request can
+        be repeated in both cases.
         keep_footage=false is refused with 422 footage_removal_unsupported until
         media deletion with a camera exists (ADR-0014). A camera that the hub's own
         configuration file defines, or that the storage node's main configuration
@@ -1928,7 +1943,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/CameraApplyResult"
         "207":
-          description: A node did not remove the camera. status is failed and the camera is unchanged.
+          description: >
+            A node did not remove the camera: status is failed and the camera is unchanged. The storage
+            node removed the camera but the access journal cannot record the grant revocations: status is
+            partial, and repeating the request finishes the removal.
           content:
             application/json:
               schema:
@@ -3801,6 +3819,15 @@ components:
           schema:
             type: integer
             minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    JournalUnavailable:
+      description: >
+        The access journal cannot be written (code journal_unavailable). The change is refused and the
+        database is unchanged. A removal of access recorded in the journal before the failure stays there
+        and takes effect when a backup is restored.
       content:
         application/json:
           schema:
