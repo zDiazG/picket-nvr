@@ -17,7 +17,7 @@ export type LiveSessionRequest = S['LiveSessionRequest'];
  * The answer is the session's status. The video is read from `connect_path` followed by
  * `/live.mp4` (MSE), or from `playlist_path` (HLS, for hls.js).
  */
-export type LiveSession = S['LiveSession'] & { playlist_path?: string };
+export type LiveSession = S['LiveSession'];
 
 export type SetupState = S['SetupState'];
 export type SetupAdmin = S['SetupAdmin'];
