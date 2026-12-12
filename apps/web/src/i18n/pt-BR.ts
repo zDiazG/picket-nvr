@@ -843,6 +843,8 @@ export const ptBR: Record<MessageKey, string> = {
   'import.status.partial': 'Parcialmente concluída',
   'import.status.failed': 'Falhou',
   'import.status.notAttempted': 'Não tentada',
+  'import.status.loginRequired': 'Precisa de login',
+  'import.applyWithLogin': 'Aplicar com estes logins',
   'import.tooLarge': '{name} é maior que {size} KiB. Escolha um arquivo menor.',
   'import.loaded': '{name} carregado.',
   'import.backToCameras': 'Voltar às câmeras',
@@ -956,6 +958,7 @@ export const ptBR: Record<MessageKey, string> = {
   'import.outcome.added': 'Adicionada.',
   'import.outcome.updated': 'Atualizada.',
   'import.outcome.removed': 'Removida. As gravações dela continuam sob a política de retenção.',
+  'import.outcome.loginRequired': 'O endereço agora aponta para outro host. Informe um login abaixo e aplique de novo. Nada foi alterado.',
   // Screens and components translated in the language change
   'common.back': 'Voltar',
   'common.next': 'Próximo',

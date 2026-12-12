@@ -221,6 +221,35 @@ describe('import configuration', () => {
     expect(pageText()).not.toContain(SECRET);
   });
 
+  it('asks for a login when an address change is refused, then sends the address and the login in one more PATCH', async () => {
+    const u = userEvent.setup();
+    const h = hub({
+      // The hub refuses a host change without a login and writes nothing.
+      'PATCH /cameras/cam01': ({ body }) => ('username' in (body as object) ? json(200, {}) : apiError(422, 'login_required', 'give a login')),
+    });
+    mount();
+    await screen.findByLabelText(/Paste a whole configuration/);
+    paste('[[camera]]\nid = "cam01"\nname = "Front gate"\nonvif = "192.0.2.21:8000"\n');
+    await u.click(await screen.findByLabelText(/Also update the address/));
+    await u.click(screen.getByRole('button', { name: /^Apply/ }));
+    const results = await screen.findByRole('list', { name: 'Results' });
+    await waitFor(() => expect(results).toHaveTextContent('Front gate (Update): Needs a login'));
+    const panel = screen.getByRole('group', { name: 'Front gate' });
+    const apply = screen.getByRole('button', { name: 'Apply with these logins' });
+    expect(apply).toBeDisabled();
+    await u.type(within(panel).getByLabelText('New user name'), 'admin');
+    await u.type(within(panel).getByLabelText('New password'), SECRET);
+    expect(apply).toBeEnabled();
+    await u.click(apply);
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Results' })).toHaveTextContent('Front gate (Update): Done Updated.'));
+    expect(h.find('PATCH', '/cameras/cam01').map((c) => c.body)).toEqual([
+      { name: 'Front gate', address: '192.0.2.21:8000' },
+      { name: 'Front gate', address: '192.0.2.21:8000', username: 'admin', password: SECRET },
+    ]);
+    expect(screen.getByRole('list', { name: 'Results' }).querySelectorAll('li')).toHaveLength(1);
+    expect(pageText()).not.toContain(SECRET);
+  });
+
   it('keeps the plan to creating when the hub has no cameras yet, with no merge or replace choice', async () => {
     hub({}, ['admin'], []);
     mount();

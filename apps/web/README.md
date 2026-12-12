@@ -455,6 +455,9 @@ file. Fields of a `[[camera]]` table:
 and `zone` belong to the node files. They are ignored with a warning. A new camera needs a
 login: its own, `use_login_of`, or one entered on the page for all of them.
 
+With `address` updates on, a camera whose host changes is refused without a login. The page then
+asks for one for that camera only, and applies its address with the login in one more request.
+
 ```toml
 [[camera]]
 id = "front-door"

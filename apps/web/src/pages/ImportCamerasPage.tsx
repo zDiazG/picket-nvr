@@ -1,7 +1,9 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { listCameras, listNodes } from '../api/client.ts';
+import type { CameraCredentials } from '../api/types.ts';
 import { ApplyResult } from '../components/ApplyResult.tsx';
+import { EMPTY_LOGIN, LoginFields, loginBody, loginReady, type LoginInput } from '../components/LoginFields.tsx';
 import { Card, PageTitle } from '../components/ResourceView.tsx';
 import { tp, useT, type MessageKey } from '../i18n/index.ts';
 import { canonicalProfile } from '../lib/camera-admin.ts';
@@ -49,6 +51,7 @@ const STATUS_TEXT: Record<ImportOutcome['status'], MessageKey> = {
   partial: 'import.status.partial',
   failed: 'import.status.failed',
   'not-attempted': 'import.status.notAttempted',
+  'login-required': 'import.status.loginRequired',
 };
 
 type SharedMode = 'none' | 'enter' | 'reuse';
@@ -73,6 +76,8 @@ export function ImportCamerasPage() {
   const [busy, setBusy] = useState(false);
   const [outcomes, setOutcomes] = useState<ImportOutcome[] | null>(null);
   const [cleared, setCleared] = useState(false);
+  // Logins typed for cameras whose address change the hub refused, by camera ID. Cleared once sent.
+  const [retryLogins, setRetryLogins] = useState<Record<string, LoginInput>>({});
 
   const cameras = useResource(listCameras);
   const nodes = useResource(listNodes);
@@ -136,6 +141,29 @@ export function ImportCamerasPage() {
   }
 
   const countOf = (a: PlanAction) => plan.filter((p) => p.action === a).length;
+  const needLogin = outcomes?.filter((r) => r.status === 'login-required') ?? [];
+
+  /** Sends the address with each camera's login, for the cameras the hub refused without one. Nothing else is sent. */
+  async function applyWithLogins() {
+    const ids = new Set(needLogin.map((r) => r.id));
+    const logins = new Map<string, CameraCredentials>();
+    for (const id of ids) logins.set(id, loginBody(retryLogins[id] ?? EMPTY_LOGIN));
+    setBusy(true);
+    try {
+      await applyPlan(
+        plan.filter((p) => ids.has(p.id)),
+        options,
+        readSecrets('', null),
+        (r) => setOutcomes((o) => [...(o ?? []).filter((x) => !(x.id === r.id && x.status === 'login-required')), r]),
+        logins,
+      );
+    } finally {
+      // The logins have been sent or refused; nothing keeps them.
+      setRetryLogins({});
+      setBusy(false);
+      cameras.reload();
+    }
+  }
 
   return (
     <>
@@ -334,6 +362,29 @@ export function ImportCamerasPage() {
                 </li>
               ))}
             </ul>
+            {needLogin.length > 0 && !busy && (
+              <div className="mt-3 space-y-3">
+                {needLogin.map((r) => (
+                  <fieldset key={r.id} className="space-y-2 rounded border border-line p-2">
+                    <legend className="px-1 text-muted">{r.name || r.id}</legend>
+                    <LoginFields
+                      name={`retry-${r.id}`}
+                      value={retryLogins[r.id] ?? EMPTY_LOGIN}
+                      onChange={(v) => setRetryLogins((prev) => ({ ...prev, [r.id]: v }))}
+                      others={existing.filter((e) => e.id !== r.id)}
+                    />
+                  </fieldset>
+                ))}
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!needLogin.every((r) => loginReady(retryLogins[r.id] ?? EMPTY_LOGIN))}
+                  onClick={() => void applyWithLogins()}
+                >
+                  {t('import.applyWithLogin')}
+                </button>
+              </div>
+            )}
             {!busy && (
               <p className="mt-2" role="status">
                 {t('import.applied', { done: outcomes.filter((r) => r.status === 'done').length, total: outcomes.length })}

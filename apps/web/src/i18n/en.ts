@@ -841,6 +841,8 @@ export const en = {
   'import.status.partial': 'Partly done',
   'import.status.failed': 'Failed',
   'import.status.notAttempted': 'Not attempted',
+  'import.status.loginRequired': 'Needs a login',
+  'import.applyWithLogin': 'Apply with these logins',
   'import.tooLarge': '{name} is larger than {size} KiB. Pick a smaller file.',
   'import.loaded': 'Loaded {name}.',
   'import.backToCameras': 'Back to cameras',
@@ -954,6 +956,7 @@ export const en = {
   'import.outcome.added': 'Added.',
   'import.outcome.updated': 'Updated.',
   'import.outcome.removed': 'Removed. Its footage stays under retention.',
+  'import.outcome.loginRequired': 'The address now points to another host. Enter a login below and apply again. Nothing was changed.',
   // Screens and components translated in the language change
   'common.back': 'Back',
   'common.next': 'Next',
