@@ -78,6 +78,11 @@ origin issues its own session cookie. An existing account receives its emergency
 next successful Hub sign-in; until then, that account is omitted from the storage snapshot because
 the Hub cannot derive a scrypt hash from its Argon2 hash.
 
+Emergency sign-in on the storage node follows the last snapshot the node accepted, and a snapshot is valid for
+at most 24 hours. After a restore, an old verifier therefore still works on the node until the node receives a
+newer snapshot. The hub sends one when it starts, before its first five-minute interval, so a restored hub replaces
+the old verifiers as soon as it starts and reaches the node. The restore itself does not contact the node.
+
 The Hub service needs a systemd credential named `hub-identity-hmac`, containing the same random
 key as the storage service credential of that name. The key is 32 to 128 bytes. The file must be a
 regular file with no group or other permissions. Without it, the Hub remains available but cannot
@@ -89,12 +94,15 @@ User, grant and password changes need a sign-in or reauthentication in the last
 or disabled. Disabling or demoting a user, and resetting their password, ends their sessions. Every
 change is in the audit log (`GET /api/v1/audit`); entries hold no password or token.
 
-Administration from the host (`python -m picket_hub.admin --config hub.toml ...`):
+Administration from the host (`python -m picket_hub.admin --config hub.toml ...`). Run these commands as the
+service user that runs the hub. A command run as another user, such as root, that writes the journal creates it
+under that user when the file does not exist yet; the hub then refuses every change that needs the journal until
+the file is owned by the service user.
 
 | command | effect |
 | --- | --- |
 | `create-user NAME --role admin\|viewer [--email ADDRESS]` | new active account; the password comes from the terminal, stdin or `PICKET_PASSWORD_FILE`. The break-glass path when no admin can sign in |
-| `set-password NAME` | new password; the user's sessions end |
+| `set-password NAME` | new password; the user's sessions end. Run it as the service user (see the access journal) |
 | `grant NAME CAMERA` | `view_live` and `view_archive` on one camera (admins see every camera); `ptz` is granted through the API |
 
 ### Configuration
@@ -137,8 +145,8 @@ demoted from admin, set to a status other than active, or deleted, or sessions e
 administrator. A password change is a password set by an administrator, changed by the user, or set by
 the `set-password` command. Grants given are not recorded. Each line is one JSON object with `at` (UTC
 time), `kind` and the fields below. The hub writes an entry before the change it describes is
-committed, and fsyncs it. The journal is kept at the database's file mode (0600) or stricter; a journal
-more open than the database refuses the change.
+committed, and fsyncs it. The journal is kept no more open than the database file; a journal more open than the database file
+refuses the change, and so does a journal the process user does not own or a symlink at its path.
 
 - `{"kind": "grant", "user_id", "camera_id", "action"}`: a grant removed.
 - `{"kind": "user", "user_id", "role"}` or `{"kind": "user", "user_id", "status"}`: an account demoted
@@ -150,8 +158,9 @@ more open than the database refuses the change.
   them; the file is private for that reason. A restore sets the account's hash, verifier and flag to these.
 
 A backup includes the journal. A restore never overwrites the host's copy. It merges the archive's copy
-with the host's copy, replays the entries in order on the restored database, and ends every session, so
-each browser signs in again. Sessions are not replayed.
+with the host's copy, keeps only the last password entry of each account and drops the password entries of a
+deleted account, replays the entries in order on the restored database, and ends every session, so each browser
+signs in again. Sessions are not replayed.
 
 The journal fails closed. Access removed after the backup stays removed, and a password changed after the
 backup keeps its new value, so a password that leaked before the backup stops working after the restore.
@@ -160,10 +169,16 @@ host. If the hub stops after it writes an entry and before it commits the change
 access that the database still had, or sets a password the database never had. An administrator grants
 that access again, and the user sets the password again.
 
-If the hub cannot write the journal (the file cannot be opened, written or synced, or is more open than the
-database), it refuses the change with `503` `journal_unavailable` and leaves the database as it was. A
-password change refused this way keeps the old password. A partial line from the failed write is
-cut off. Deleting a camera that the storage node has already removed answers `207` with status `partial`:
+If the hub cannot write the journal (the file cannot be opened, written or synced, is a symlink, is owned by
+another user, or is more open than the database file), it refuses the change with `503` `journal_unavailable`
+and leaves the database as it was. A password change refused this way keeps the old password. A partial line
+from the failed write is cut off when possible; a crash in the middle of a write can leave one, and a restore
+skips a last line that was cut off.
+
+If a password change fails after its entry is written, the hub writes a compensating entry with the previous
+hash, verifier and must-change flag, read in the same transaction as the change. This is best effort: when that
+entry cannot be written either, the journal keeps the new password, and a restore sets it although the database
+kept the old one. The administrator or the user then sets the password again. Deleting a camera that the storage node has already removed answers `207` with status `partial`:
 the camera and its grants stay listed until the same request is repeated and the journal can record the
 revocation. An entry written before a failed change, such as the first of several grant removals, stays in
 the journal; a restore then removes that access, which fails closed.
