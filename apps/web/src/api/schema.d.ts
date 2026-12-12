@@ -538,7 +538,7 @@ export interface paths {
         put?: never;
         /**
          * Enroll a node by its certificate fingerprint, role and instance.
-         * @description The hub connects to the endpoint over mutual TLS and enrolls the node only if the certificate fingerprint, the role and the instance ID in the peer certificate and in the node's health answer equal the request. A mismatch is refused with 422 and a code that names which one: fingerprint_mismatch, role_mismatch or instance_mismatch. A node that does not answer is refused with 503 and code node_unreachable. Audited.
+         * @description The hub connects to the endpoint over mutual TLS and enrolls the node only if the certificate fingerprint, the role and the instance ID in the peer certificate and in the node's health answer equal the request. A mismatch is refused with 422 and a code that names which one: fingerprint_mismatch, role_mismatch or instance_mismatch. A node that does not answer is refused with 503 and code node_unreachable; an identity the hub cannot prove is 503 node_untrusted, and a node that answers too late is 504 node_timeout. Audited.
          */
         post: operations["enrollNode"];
         delete?: never;
@@ -986,7 +986,7 @@ export interface paths {
         put?: never;
         /**
          * Start a manual capture of one camera for a chosen length, or return the active session.
-         * @description Starts or returns the shared manual session of the camera (ADR-0033). The request_id makes a retry safe: a repeated start returns the same session with 200, and a start while another session is active returns that session with 200 without changing its deadline. A new session returns 201. The Hub computes the deadline from duration_seconds (5 to 28800) and sends it to the storage node, which keeps it as the limit. An omitted duration_seconds takes the instance default (Appearance.capture.default_duration_seconds), and the part length is always the instance default_part_seconds. The caller needs the live grant; a visible camera without it is 403 capture_grant_required. A duration outside 5 to 28800 is 400 capture_duration_out_of_range. A camera the caller cannot see is 404. Storage refusal passes through: 503 capture_source_unavailable when neither source can serve the session, and 503 node_unreachable when the node does not answer.
+         * @description Starts or returns the shared manual session of the camera (ADR-0033). The request_id makes a retry safe: a repeated start returns the same session with 200, and a start while another session is active returns that session with 200 without changing its deadline. A new session returns 201. The Hub computes the deadline from duration_seconds (5 to 28800) and sends it to the storage node, which keeps it as the limit. An omitted duration_seconds takes the instance default (Appearance.capture.default_duration_seconds), and the part length is always the instance default_part_seconds. The caller needs the live grant; a visible camera without it is 403 capture_grant_required. A duration outside 5 to 28800 is 400 capture_duration_out_of_range. A camera the caller cannot see is 404. Storage refusal passes through: 503 capture_source_unavailable when neither source can serve the session, and the node's failures use the NodeFailure codes: 503 node_unreachable when the node does not answer, 504 node_timeout when it answers too late, and 502 node_error for an answer the hub cannot use.
          */
         post: operations["postCameraCapture"];
         /**
@@ -1031,7 +1031,7 @@ export interface paths {
         /**
          * Bounded move, stop or preset recall for one camera.
          * @description A move ends at its duration even if no stop arrives. A repeated command_id returns the prior outcome. Each camera has one active browser control lease. Acquiring a lease sends an ordered stop to the node before returning it. Commands carry the lease and an increasing sequence; both the hub and node reject expired, superseded or out-of-order commands, including delayed moves after stop. Stop bypasses movement rate limits but follows the same sequence check. The pad appears only when the camera reports PTZ and the caller holds the ptz grant (an admin holds it implicitly). A camera the caller cannot see is 404; a visible camera without the ptz grant is 403 forbidden.
-         *     Where the command goes: to the vision node assigned to the camera when one is enrolled, otherwise to the camera's storage node, which holds the camera login and the only ONVIF client (ADR-0030). The hub never contacts a camera. A node that does not answer is 503 node_unreachable. A camera that lacks the operation is 409 with the node's code: ptz_unsupported, zoom_unsupported or presets_unsupported; ptz_busy means another command for the camera is still running; a camera whose control connection is down is 503 ptz_unavailable. An unknown preset is 404 preset_not_found. A move needs at least one of pan, tilt and zoom to be non-zero (400 no_movement).
+         *     Where the command goes: to the vision node assigned to the camera when one is enrolled, otherwise to the camera's storage node, which holds the camera login and the only ONVIF client (ADR-0030). The hub never contacts a camera. A node that does not answer is 503 node_unreachable, one that answers too late is 504 node_timeout, and an answer the hub cannot use is 502 node_error. A camera that lacks the operation is 409 with the node's code: ptz_unsupported, zoom_unsupported or presets_unsupported; ptz_busy means another command for the camera is still running; a camera whose control connection is down is 503 ptz_unavailable. An unknown preset is 404 preset_not_found. A move needs at least one of pan, tilt and zoom to be non-zero (400 no_movement).
          *     Audited as ptz.move once per movement start, with the camera as target. A move that arrives before the previous move of the same user and camera would have ended (plus half a second), with no stop or preset between them, continues that movement and writes no row. Stop and preset recall are audited as ptz.stop and ptz.preset each time. At most 10 commands per second and 100 per minute per user and camera; 429 beyond that, with Retry-After.
          */
         post: operations["postPtzCommand"];
@@ -2931,8 +2931,26 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The node the route needs does not answer, or has no recent data. The code is node_unreachable, camera_offline or, for PTZ, ptz_unavailable (the node answers but the camera's control connection is down). */
+        /** @description The storage node did not answer or cannot be trusted. node_unreachable (503, with Retry-After): the connection was refused, so nothing was sent. node_untrusted (503): the hub could not prove the node's identity. The camera codes that also use 503 are camera_offline, when the node has no recent frame, and, for PTZ, ptz_unavailable (the node answers but the camera's control connection is down). */
         NodeUnreachable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The node answered with a status the hub does not map, such as a 5xx or unknown_route (the node does not have this route, so it does not match this hub), or sent an interrupted or unreadable answer (node_error, 502). */
+        NodeError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The node did not answer in time (node_timeout, 504). The request may have been applied; repeat a read, and check the state before repeating a change. */
+        NodeTimeout: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3870,7 +3888,9 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Refused"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     getNode: {
@@ -3951,7 +3971,9 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Refused"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     getNodeHealth: {
@@ -4003,7 +4025,9 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     getNodeSettings: {
@@ -4030,7 +4054,9 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     patchNodeSettings: {
@@ -4074,7 +4100,9 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     putNodeNotify: {
@@ -4105,7 +4133,9 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     testNodeNotify: {
@@ -4134,7 +4164,9 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     getNodeMetrics: {
@@ -4161,7 +4193,9 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     listNodeLogs: {
@@ -4197,7 +4231,9 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             410: components["responses"]["Gone"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     getHealthOverview: {
@@ -4315,7 +4351,9 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["Refused"];
             429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     discoverCamera: {
@@ -4343,7 +4381,9 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     testCameraStream: {
@@ -4373,7 +4413,9 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     getCamera: {
@@ -4469,7 +4511,9 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Refused"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     putCameraCredentials: {
@@ -4636,7 +4680,9 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     createLiveSession: {
@@ -4677,7 +4723,9 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     connectLiveSession: {
@@ -4752,7 +4800,9 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["CaptureNotActive"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     postCameraCapture: {
@@ -4792,7 +4842,9 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["CaptureUnavailable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     stopCameraCapture: {
@@ -4817,7 +4869,9 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["CaptureNotActive"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     listCameraClips: {
@@ -4851,7 +4905,9 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             410: components["responses"]["Gone"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     postPtzCommand: {
@@ -4884,7 +4940,9 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     acquirePtzControl: {
@@ -4911,7 +4969,9 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     listPtzPresets: {
@@ -4941,7 +5001,9 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     createPtzPreset: {
@@ -4974,7 +5036,9 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     deletePtzPreset: {
@@ -5001,7 +5065,9 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     getCoverage: {
@@ -5034,7 +5100,9 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             410: components["responses"]["Gone"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     listMotion: {
@@ -5124,7 +5192,9 @@ export interface operations {
                 };
             };
             410: components["responses"]["Gone"];
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     readMedia: {
@@ -5170,7 +5240,9 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
         };
     };
     listEvents: {
