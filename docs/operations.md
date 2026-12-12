@@ -235,7 +235,8 @@ To get the media, run the component's `restore` yourself with a scratch root you
 A restore that finishes with warnings exits 3, and the deploy rollback accepts that
 status. Restoring a clips-only archive into a root with no media also exits 3: state and
 configuration come back, and the media waits. An archive with no media exits 0 for a
-missing root, because there is no media to wait for.
+missing root, because there is no media to wait for. The rollback restores a pre-upgrade archive, which
+holds no media, so that restore exits 0.
 
 **Size limit.** The deploy tool stages an archive of at most 8 GiB (8,589,934,592 bytes,
 `ARCHIVE_MAX` in `deploy/picket-root-helper`) for `verify` and `restore`. The limit is not
