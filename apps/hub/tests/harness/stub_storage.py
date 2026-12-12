@@ -12,6 +12,7 @@ import re
 import ssl
 import subprocess
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,6 +47,8 @@ class StubStorage:
         # client leaves; (status, code) answers that error instead.
         self.live_error: tuple[int, str] | None = None
         self.live_requests: list[str] = []
+        # (method, path) -> seconds to wait before answering a write; a client that gives up first sees no answer.
+        self.delays: dict[tuple[str, str], float] = {}
         self.live_closed = 0
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(str(certificate), str(key))
@@ -74,6 +77,7 @@ class StubStorage:
                 path = urlsplit(self.path).path
                 stub.writes.append({"method": method, "path": path, "body": body})
                 stub.write_request_ids.append(self.headers.get("X-Request-Id"))
+                time.sleep(stub.delays.get((method, path), 0.0))
                 if not any(u.startswith("urn:picket:node:hub:") for u in uris):
                     return self.send_json(403, {"code": "forbidden", "message": "role", "request_id": "x"})
                 status, answer = stub.answers.get((method, path), (404, {"code": "not_found", "message": "no",

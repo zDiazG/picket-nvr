@@ -10,6 +10,7 @@ import uuid
 import httpx
 import pytest
 
+from picket_hub import ptz as ptz_module
 from tests.conftest import Browser
 
 API = "/api/v1"
@@ -283,6 +284,18 @@ class TestNodeErrors:
             assert response.status_code == 503 and response.json()["code"] == "node_unreachable"
             assert "127.0.0.1" not in response.text
 
+    def test_a_node_that_does_not_answer_in_time_is_504_node_timeout(self, ptz, storage, monkeypatch):
+        body = command()
+        storage.answers[NODE_PTZ] = accepted(body)
+        assert ptz.post(f"{API}/cameras/cam01/ptz", json=body).status_code == 202   # takes the control lease
+        monkeypatch.setattr(ptz_module, "NODE_SECONDS", 0.2)
+        storage.delays[NODE_PTZ] = 1.0
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
+        assert response.status_code == 504 and response.json()["code"] == "node_timeout"
+        assert response.headers.get("retry-after") is None
+        assert "127.0.0.1" not in response.text
+        assert node_calls(storage)[-1]["body"]["action"] == "move", "the node received the command before the timeout"
+
     def test_a_refused_start_is_audited_as_a_failure_once(self, ptz, storage):
         storage.answers[NODE_PTZ] = (409, {"code": "ptz_unsupported", "message": "no", "request_id": "x"})
         for _ in range(3):
@@ -315,6 +328,14 @@ class TestPresets:
         storage.answers[NODE_PTZ] = accepted(recall)
         ptz.post(f"{API}/cameras/cam01/ptz", json=recall)
         assert len(audit(ptz, "ptz.preset")) == 2
+
+    def test_a_recall_on_a_camera_without_presets_is_409_presets_unsupported_not_503(self, ptz, storage):
+        recall = {"command_id": str(uuid.uuid4()), "action": "recall_preset", "preset_id": "2"}
+        storage.answers[NODE_PTZ] = (409, {"code": "presets_unsupported", "message": "the camera reports no presets",
+                                           "request_id": "x"})
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=recall)
+        assert response.status_code == 409 and response.json()["code"] == "presets_unsupported"
+        assert response.headers.get("retry-after") is None
 
 
 class TestPresetWrites:
