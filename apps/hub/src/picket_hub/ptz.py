@@ -23,8 +23,9 @@ The node decides what the camera can do. Its codes pass through: 409 ``ptz_unsup
 ``ptz_busy`` (a save while the camera moves); taking control of a camera another user moved
 less than 15 s ago is 409 ``ptz_control_held`` with Retry-After, unless the caller is an admin and
 that user is not; 404 ``preset_not_found``; 503
-``ptz_unavailable`` when the node answers but cannot reach the camera, 503 ``node_unreachable``
-when the node does not answer.
+``ptz_unavailable`` when the node answers but cannot reach the camera. Other node failures use the
+shared codes of node_errors.py (503 ``node_unreachable`` when the connection is refused, 504
+``node_timeout``, 502 ``node_error``).
 """
 
 import asyncio
@@ -42,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints,
 from starlette.concurrency import run_in_threadpool
 
 from .auth import Session
+from .node_errors import failure_parts
 from .storage_client import StorageClient, StorageStatus, StorageUnavailable
 
 log = logging.getLogger("picket_hub.ptz")
@@ -273,7 +275,7 @@ def node_failure(exc: Exception, ApiError) -> Exception:
             return ApiError(409, code, message)
         if exc.status == 503 and code == "ptz_unavailable":
             return ApiError(503, "ptz_unavailable", message, {"Retry-After": "5"})
-    return ApiError(503, "node_unreachable", "the storage node cannot be reached", {"Retry-After": "5"})
+    return ApiError(*failure_parts(exc))
 
 
 def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> None:
@@ -321,7 +323,7 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
                 hub().storage.write_json(method, path or f"/v1/ptz/{camera_id}", body, ok=ok, headers=headers),
                 NODE_SECONDS)
         except TimeoutError:
-            raise StorageUnavailable("the storage node did not answer in time") from None
+            raise StorageUnavailable("the storage node did not answer in time", reason="timed_out") from None
 
     def limit(wait: int) -> None:
         if wait:
@@ -349,7 +351,7 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
                     raise node_failure(exc, ApiError) from None
                 if not isinstance(answer, dict) or answer.get("outcome") not in ("accepted", "duplicate"):
                     router.abandon_control(camera_id, key, lease_id)
-                    raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
+                    raise ApiError(502, "node_error", "the storage node sent an unreadable answer")
                 router.settled(session.user.id, camera_id)
                 fields["outcome"] = answer.get("outcome")
                 if answer.get("outcome") == "accepted":
@@ -385,7 +387,7 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
                     raise node_failure(exc, ApiError) from None
                 outcome = answer.get("outcome") if isinstance(answer, dict) else None
                 if outcome not in ("accepted", "duplicate"):
-                    raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
+                    raise ApiError(502, "node_error", "the storage node sent an unreadable answer")
                 if body.action == "move":
                     router.moved(user_id, camera_id, body.duration_ms)
                     if starts and outcome == "accepted":
@@ -418,7 +420,7 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
                     raise node_failure(exc, ApiError) from None
                 if not isinstance(answer, dict) or not isinstance(answer.get("id"), str) \
                         or not re.fullmatch(PRESET_ID, answer["id"]):
-                    raise ApiError(503, "node_unreachable", "the storage node sent an unreadable answer")
+                    raise ApiError(502, "node_error", "the storage node sent an unreadable answer")
                 await run_in_threadpool(audit, request, session, "ptz.preset_create", camera_id, "success")
                 fields["outcome"] = "saved"
             return {"id": answer["id"], "name": str(answer.get("name") or answer["id"])[:100]}

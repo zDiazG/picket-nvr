@@ -120,7 +120,7 @@ file that cannot be read or parsed refuses the node and logs the reason.
 ## Backup
 
 `python3 -m picket_hub.backup create --config hub.toml --state-dir DATA_DIR --output FILE` writes
-one tar archive: an online SQLite copy of `hub.sqlite3`, the one-time setup token while it exists,
+one tar archive: an online SQLite copy of `hub.sqlite3`, the one-time setup token while it exists, the access journal,
 the configuration and its drop-ins, and a manifest with each file's SHA-256 and the names, never
 the contents, of the credential files given with `--credentials-dir`. `live/` is left out. A
 running hub can be backed up. `verify ARCHIVE` checks the manifest and every checksum. `restore
@@ -128,6 +128,45 @@ ARCHIVE --state-dir DIR --config-dir DIR [--replace]` refuses a damaged archive 
 target without `--replace`, and moves existing state aside rather than deleting it. Exit codes:
 0 ok, 3 restored with warnings (missing credentials), 2 refused. The deploy tool runs these
 through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollback`).
+
+### Access journal
+
+The hub appends each revocation and each password change to `access-journal.jsonl` beside
+`hub.sqlite3`. A revocation is a grant removed (including the grants of a deleted camera), an account
+demoted from admin, set to a status other than active, or deleted, or sessions ended by an
+administrator. A password change is a password set by an administrator, changed by the user, or set by
+the `set-password` command. Grants given are not recorded. Each line is one JSON object with `at` (UTC
+time), `kind` and the fields below. The hub writes an entry before the change it describes is
+committed, and fsyncs it. The journal is kept at the database's file mode (0600) or stricter; a journal
+more open than the database refuses the change.
+
+- `{"kind": "grant", "user_id", "camera_id", "action"}`: a grant removed.
+- `{"kind": "user", "user_id", "role"}` or `{"kind": "user", "user_id", "status"}`: an account demoted
+  from admin, or set to a status other than active.
+- `{"kind": "user", "user_id", "deleted": true}`: a deleted or rejected account.
+- `{"kind": "sessions", "user_id"}`: an administrator ended the account's sessions.
+- `{"kind": "password", "user_id", "password_hash", "emergency_verifier", "must_change_password"}`: a
+  password was set or changed. The hash and the verifier are the stored values, so the journal holds
+  them; the file is private for that reason. A restore sets the account's hash, verifier and flag to these.
+
+A backup includes the journal. A restore never overwrites the host's copy. It merges the archive's copy
+with the host's copy, replays the entries in order on the restored database, and ends every session, so
+each browser signs in again. Sessions are not replayed.
+
+The journal fails closed. Access removed after the backup stays removed, and a password changed after the
+backup keeps its new value, so a password that leaked before the backup stops working after the restore.
+A grant given after the backup is lost, so the restored account can have less access than it had on the
+host. If the hub stops after it writes an entry and before it commits the change, the restore removes
+access that the database still had, or sets a password the database never had. An administrator grants
+that access again, and the user sets the password again.
+
+If the hub cannot write the journal (the file cannot be opened, written or synced, or is more open than the
+database), it refuses the change with `503` `journal_unavailable` and leaves the database as it was. A
+password change refused this way keeps the old password. A partial line from the failed write is
+cut off. Deleting a camera that the storage node has already removed answers `207` with status `partial`:
+the camera and its grants stay listed until the same request is repeated and the journal can record the
+revocation. An entry written before a failed change, such as the first of several grant removals, stays in
+the journal; a restore then removes that access, which fails closed.
 
 ## How it works
 
@@ -252,9 +291,25 @@ through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollba
   segment, so the hub divides the interval by the segment count. That is exact for equal segments and
   off by up to a few seconds at the end of a run. The media carries its own timestamps, so playback
   is unaffected. Per-segment times in the coverage answer would remove the estimate.
+- **Storage node failures.** Each route that calls the storage node reports a failure with one code:
+  - `503` `node_unreachable`: the connection was refused, so the node received nothing. Retry in 5 seconds.
+  - `504` `node_timeout`: the node did not answer in time. It may still have applied the request, so check
+    the camera before you retry.
+  - `503` `node_untrusted`: the node did not prove its identity, so the hub ignored its answer. An
+    administrator checks the node's certificate and its node ID.
+  - `409` `node_conflict`: the node refused the change because it conflicts with its current state. Reload
+    and try again.
+  - `502` `node_error`: the node reported an error or sent an answer the hub cannot read. Check the node's log.
+    A connection the node drops after it was made gives this code too. The node may have applied the
+    request, so check the camera before you retry.
+
+  Where a route passes on a code the node defines for a refusal, such as `ptz_unavailable` or
+  `port_required`, the hub sends that code instead.
 - **Camera management.** `POST /cameras`, `PATCH /cameras/{id}`, `PUT /cameras/{id}/credentials`,
-  `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role (all but
-  `PATCH` also a recent sign-in) and call the storage node's camera routes over mTLS.
+  `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role and call
+  the storage node's camera routes over mTLS. All of them except `PATCH` also need a recent sign-in.
+  `PATCH` needs one only when it changes `address`, `vendor` or `verify`; a change to the name, group or
+  profile does not. Without it the answer is `403` `recent_sign_in_required`.
   `POST /cameras/discover` takes `{"address"}`, a host or `host:port`, and returns the node's open ports
   for that one host (the fixed list the node tries, no range scan; no login is sent). Probe, discover
   and test each write an audit row (`camera.probe`, `camera.discover`, `camera.test`) with the camera,
@@ -286,7 +341,7 @@ through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollba
   The controller holds the camera for 15 seconds after its last command: another user of the same or a
   lower rank gets `409` `ptz_control_held` with `Retry-After`, an admin takes a camera held by a viewer at
   once, and the same user may take it from another tab. A node that does not answer a command within
-  20 seconds is `503` `node_unreachable`, so it cannot keep the camera's command queue waiting.
+  20 seconds is `504` `node_timeout`, so it cannot keep the camera's command queue waiting.
   Commands carry a lease and increasing sequence; the hub and node reject commands from replaced leases
   and delayed lower sequences. `ptz.move` is audited once per movement start: a move that arrives before
   the previous one would have ended continues it and writes no row; `ptz.stop` and `ptz.preset` are audited each time,

@@ -180,6 +180,34 @@ def test_delete_removes_the_camera_on_the_node_and_here(hub, storage):
         ("camera.delete", "success", "cam03")]
 
 
+def test_a_journal_that_cannot_be_written_leaves_the_camera_pending_until_the_request_is_repeated(hub, storage):
+    add_camera(hub, storage)
+    with closing(sqlite3.connect(hub.config.data_dir / "hub.sqlite3")) as db:
+        user = db.execute("SELECT id FROM users LIMIT 1").fetchone()[0]
+        db.execute("INSERT INTO grants(user_id, camera_id, action) VALUES (?, 'cam03', 'view_live')", (user,))
+        db.commit()
+    storage.answers[("DELETE", "/v1/cameras/cam03")] = (200, {
+        "camera_id": "cam03", "removed": True, "recorder_stopped": True, "restreamer_restarted": False,
+        "credential_removed": True, "media": "retained"})
+    journal = hub.config.data_dir / "access-journal.jsonl"
+    journal.mkdir()   # a directory where the journal file belongs: every append fails
+    response = delete(hub)
+    assert response.status_code == 207, response.text
+    body = response.json()
+    assert body["status"] == "partial" and body["nodes"][0]["code"] == "journal_unavailable"
+    assert rows(hub, "SELECT COUNT(*) FROM cameras WHERE id='cam03'") == [(1,)], "the camera stays listed"
+    assert rows(hub, "SELECT COUNT(*) FROM grants WHERE camera_id='cam03'") == [(1,)], "the grants stay"
+
+    journal.rmdir()
+    storage.answers[("DELETE", "/v1/cameras/cam03")] = (404, {
+        "code": "not_found", "message": "no such camera", "request_id": "x"})
+    response = delete(hub)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "complete"
+    assert rows(hub, "SELECT * FROM cameras WHERE id='cam03'") == []
+    assert rows(hub, "SELECT * FROM grants WHERE camera_id='cam03'") == []
+
+
 def test_delete_ends_the_live_stream_of_the_camera(tmp_path, pki, storage, need_ffmpeg):
     with node_hub(tmp_path, pki, storage) as (app, browser):
         assert browser.setup(app.state.hub.config).status_code == 201
@@ -226,6 +254,16 @@ def test_a_camera_the_node_no_longer_has_is_removed_here(hub, storage):
     assert delete(hub).status_code == 200
     assert hub.get(f"{API}/cameras/cam03").status_code == 404
 
+
+def test_an_unknown_route_on_the_node_is_a_failure_and_not_a_removal(hub, storage):
+    add_camera(hub, storage)
+    storage.answers[("DELETE", "/v1/cameras/cam03")] = (404, {"code": "unknown_route", "message": "no such route",
+                                                              "request_id": "x"})
+    response = delete(hub)
+    assert response.status_code == 207
+    body = response.json()
+    assert body["status"] == "failed" and body["nodes"][0]["outcome"] == "refused"
+    assert hub.get(f"{API}/cameras/cam03").status_code == 200
 
 def test_only_a_recently_signed_in_admin_may_delete(hub, storage):
     add_camera(hub, storage)
@@ -281,6 +319,46 @@ def test_signing_out_ends_an_open_low_latency_stream(tmp_path, pki, storage, nee
         assert signed_out, "no fragment arrived before the stream ended"
         assert chunks_after_sign_out < 200
         assert session_id not in hub.live.sessions, "the live session ended with the stream"
+
+
+def test_a_stream_held_past_the_idle_limit_ends_and_the_browser_session_expires(tmp_path, pki, storage,
+                                                                                 need_ffmpeg, monkeypatch):
+    """The stream asks again without renewing the browser session: only the viewer's own requests move
+    the idle timer. Held open past the idle limit, the next check finds the session expired, ends the
+    stream and removes the session, so the browser is signed out."""
+    from picket_hub import live as live_module
+    monkeypatch.setattr(live_module, "REAUTH_SECONDS", 0.5)
+    with node_hub(tmp_path, pki, storage) as (app, browser):
+        hub = app.state.hub
+        assert browser.setup(hub.config).status_code == 201
+        accounts = hub.accounts
+        idle = hub.config.session.idle_seconds
+        start = accounts.now()
+        clock = {"now": start}
+        accounts.now = lambda: clock["now"]   # the viewer's clock, advanced by each fragment below
+        session_id, response = open_session(browser)
+        assert response.status_code == 201, response.text
+        base = response.json()["playlist_path"].rsplit("/", 1)[0]
+        token = browser.client.cookies[hub.config.session.cookie_name]
+        step = idle / 8
+        before_expiry = 0
+        began = time.monotonic()
+        with browser.client.stream("GET", f"{base}/live.mp4") as stream:
+            assert stream.status_code == 200
+            for _chunk in stream.iter_bytes():
+                if clock["now"] - start <= idle:
+                    before_expiry += 1
+                clock["now"] += step
+                if time.monotonic() - began > 20:
+                    pytest.fail("the stream kept running after the browser session expired")
+        assert clock["now"] - start >= idle, "the stream ended before the idle limit; the check did not end it"
+        assert before_expiry >= 1, "the stream did not flow before the idle limit"
+        assert session_id not in hub.live.sessions, "the live session ended with the stream"
+        with accounts.db.connect() as db:
+            rows = db.execute("SELECT COUNT(*) FROM sessions WHERE token_hash=?",
+                              (accounts._hash(token),)).fetchone()[0]
+        assert rows == 0, "the expired browser session was not removed"
+        assert browser.get(f"{API}/me").status_code == 401
 
 
 def test_another_users_session_cannot_read_the_low_latency_stream(tmp_path, pki, storage):

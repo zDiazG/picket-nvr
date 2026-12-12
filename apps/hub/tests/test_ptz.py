@@ -237,10 +237,16 @@ class TestCommands:
         assert response.status_code == 202 and response.json()["outcome"] == "duplicate"
         assert audit(ptz, "ptz.move") == []
 
+    @pytest.mark.parametrize("status", [500, 503])
+    def test_a_node_server_error_is_502_node_error_not_unreachable(self, ptz, storage, status):
+        storage.answers[NODE_PTZ] = (status, {"code": "internal", "message": "boom", "request_id": "x"})
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
+        assert response.status_code == 502 and response.json()["code"] == "node_error"
+
     def test_an_unreadable_node_answer_is_not_passed_on(self, ptz, storage):
         storage.answers[NODE_PTZ] = (202, {"outcome": "teleported"})
         response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
-        assert response.status_code == 503 and response.json()["code"] == "node_unreachable"
+        assert response.status_code == 502 and response.json()["code"] == "node_error"
 
 
 class TestNodeErrors:
@@ -263,10 +269,15 @@ class TestNodeErrors:
         assert response.status_code == 503 and response.json()["code"] == "ptz_unavailable"
         assert response.headers["retry-after"] == "5"
 
-    def test_a_node_that_is_down_or_misconfigured_is_503_node_unreachable(self, ptz, storage):
+    def test_a_node_that_refuses_the_hub_is_502_node_error(self, ptz, storage):
         storage.answers[NODE_PTZ] = (403, {"code": "forbidden", "message": "role", "request_id": "x"})
         response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
-        assert response.status_code == 503 and response.json()["code"] == "node_unreachable"
+        assert response.status_code == 502 and response.json()["code"] == "node_error"
+
+    def test_a_node_that_is_down_is_503_node_unreachable(self, ptz, storage):
+        body = command()
+        storage.answers[NODE_PTZ] = accepted(body)
+        assert ptz.post(f"{API}/cameras/cam01/ptz", json=body).status_code == 202   # takes the control lease
         storage.stop()
         for response in (ptz.post(f"{API}/cameras/cam01/ptz", json=command()), ptz.get(f"{API}/cameras/cam01/presets")):
             assert response.status_code == 503 and response.json()["code"] == "node_unreachable"

@@ -5,6 +5,7 @@
   * an online SQLite backup of every ``*.sqlite3`` in the data directory (accounts,
     sessions, grants, settings, audit, notification settings)
   * the one-time ``setup-token`` while it exists
+  * the access journal (``access-journal.jsonl``), when there is one
   * the configuration file and its drop-ins
   * ``manifest.json``: every file with SHA-256 and size, the creation time, the format
     version and the NAMES of credential files that existed
@@ -17,6 +18,13 @@ can be backed up; the copy is a checkpoint, not a snapshot shared with any other
 anything when the archive is damaged or the target is not empty and ``--replace`` was not
 given. Old state is moved aside with a timestamp, never deleted. Exit codes: 0 ok, 3
 restored with warnings, 2 refused.
+
+A restore never overwrites the host's access journal. It merges the journal in the archive with
+the host's copy and replays the result on the restored database, so revoked grants, roles and
+accounts stay revoked, and a password changed after the backup keeps its new hash. A grant made
+after the backup is not restored: the journal records revocations and password changes only. It
+also ends every session, and the live state is not carried over, so each browser signs in again.
+See access_journal.py.
 
 The manifest and its checksums detect damage and partial copies. They are not a signature.
 """
@@ -38,11 +46,14 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from .access_journal import FILE_NAME as JOURNAL_FILE
+from .access_journal import JournalError, merge, parse, replay
+
 COMPONENT = "hub"
 FORMAT = 1
 MANIFEST = "manifest.json"
 EXIT_OK, EXIT_REFUSED, EXIT_WARNINGS = 0, 2, 3
-EXTRA_STATE_FILES = ("setup-token", "FORMAT")
+EXTRA_STATE_FILES = ("setup-token", "FORMAT", JOURNAL_FILE)
 EXCLUDED = ["state/live/"]
 _MAX_MANIFEST = 16 * 1024 * 1024
 _KINDS = {"state": "database", "config": "config"}
@@ -284,6 +295,34 @@ def _aside(path: Path, stamp: str) -> Path:
     return target
 
 
+def _write_private(path: Path, text: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(text)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _read_journal(path: Path) -> str:
+    """The journal text, or "" when there is no such file. A file that cannot be read stops the restore."""
+    if not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise BackupError(f"the access journal cannot be read ({type(exc).__name__})") from None
+
+
+def _apply_journal(database: Path, entries: list[dict]) -> int:
+    """Replay the access journal on the restored database and end its sessions. Refusing here leaves
+    the host's state untouched, because the restore has not yet moved anything into place."""
+    try:
+        with contextlib.closing(sqlite3.connect(database, timeout=30)) as db, db:
+            return replay(db, entries)
+    except sqlite3.Error as exc:
+        raise BackupError(f"the access journal cannot be applied to the restored database ({type(exc).__name__})") from None
+
+
 def _extract(archive: tarfile.TarFile, info: tarfile.TarInfo, target: Path, entry: dict, mode: int) -> None:
     stream = archive.extractfile(info)
     try:
@@ -312,7 +351,9 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, credential
     if f"config/{main_name}" not in entries:
         raise BackupError("the archive has no main configuration file")
     replaced: list[str] = []
-    counts = {"databases": 0, "state_files": 0, "config_files": 0}
+    counts = {"databases": 0, "state_files": 0, "config_files": 0, "journal_entries": 0}
+    # Read before the old state moves aside: the host's journal is never overwritten by the archive.
+    host_journal = _read_journal(state_dir / JOURNAL_FILE)
     with contextlib.closing(tarfile.open(archive_path, "r:")) as archive:
         members = _members(archive)
         state_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -323,6 +364,20 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, credential
                     name = _plain_name(arc[len("state/"):], "state file name")
                     _extract(archive, members[arc], staged_state / name, entry, 0o600)
                     counts["databases" if name.endswith(".sqlite3") else "state_files"] += 1
+            # The restored state gets the union of both journals, then the journal is replayed on the database.
+            archived = staged_state / JOURNAL_FILE
+            archive_journal = _read_journal(archived)
+            try:
+                journal = merge(archive_journal, host_journal)
+                journal_entries = parse(journal)
+            except JournalError as exc:
+                raise BackupError(f"the access journal cannot be read: {exc}") from None
+            _write_private(archived, journal)
+            database = staged_state / "hub.sqlite3"
+            if journal_entries and not database.is_file():
+                raise BackupError("the archive has access changes but no hub database to apply them to")
+            if database.is_file():
+                counts["journal_entries"] = _apply_journal(database, journal_entries)
             _fsync_dir(staged_state)
             if state_dir.exists():
                 if state_busy:

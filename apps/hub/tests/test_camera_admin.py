@@ -116,6 +116,22 @@ def test_patch_passes_on_node_conflicts(hub, storage):
     assert hub.request("PATCH", f"{API}/cameras/nope", json={"name": "x"}).status_code == 404
 
 
+@pytest.mark.parametrize("change", [{"address": "192.0.2.99:8000"}, {"vendor": "other"}, {"name": "Porch", "verify": False}])
+def test_patch_of_the_connection_needs_a_recent_sign_in(hub, storage, change):
+    with closing(sqlite3.connect(hub.config.data_dir / "hub.sqlite3")) as db:
+        db.execute("UPDATE sessions SET recent_until = 0")
+        db.commit()
+    stale = hub.request("PATCH", f"{API}/cameras/cam01", json=change)
+    assert stale.status_code == 403 and stale.json()["code"] == "recent_sign_in_required"
+    assert storage.writes == []
+    # a name or group change does not need the recent window
+    assert hub.request("PATCH", f"{API}/cameras/cam01", json={"group_id": None}).status_code == 200
+    assert hub.post(f"{API}/session/reauth", json={"password": PASSWORD}).status_code == 200
+    storage.answers[("PATCH", "/v1/cameras/cam01")] = (200, {"camera": node_camera("cam01"), "applied": APPLIED})
+    assert hub.request("PATCH", f"{API}/cameras/cam01", json=change).status_code == 200
+    assert storage.writes[-1]["path"] == "/v1/cameras/cam01"
+
+
 def test_credentials_are_write_only_and_audited_without_the_value(hub, storage):
     storage.answers[("PUT", "/v1/cameras/cam01/credentials")] = (200, {"camera": node_camera("cam01"),
                                                                        "applied": APPLIED})
