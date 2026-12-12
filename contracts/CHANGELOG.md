@@ -133,6 +133,14 @@ whole; each schema also carries its major version in its `$id`.
 - Hub `UserNotifySettings.browser.system_notification`. Whether a browser shows notifications is
   chosen on each device, because the permission belongs to the browser.
 
+### Fixed
+
+- Hub OpenAPI: the live session routes describe the flow the hub runs. `GET /live-sessions/{session_id}`
+  returns the session as JSON (200) and is no longer a WebSocket upgrade. The video is read from
+  `GET /live-sessions/{session_id}/live.mp4` (fragmented MP4 for Media Source Extensions) and the HLS
+  playlist from `.../index.m3u8`. The live routes no longer list vision node calls the hub does not
+  make; the video comes from the storage node.
+
 ## [0.8.0] - 2026-11-15
 
 Live view from a remote storage node and camera removal. Requests and
