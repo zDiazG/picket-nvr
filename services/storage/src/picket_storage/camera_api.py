@@ -410,7 +410,8 @@ def _login_credential(manager: Manager, config: config_module.Config, login: dic
 # -- handlers ------------------------------------------------------------------------------
 
 CREATE_FIELDS = {"id", "name", "vendor", "address", "profile", "main_path", "sub_path", "login", "verify"}
-PATCH_FIELDS = {"name", "vendor", "address", "profile", "main_path", "sub_path", "verify"}
+LOGIN_FIELDS = {"username", "password", "use_login_of"}   # PATCH takes them flat, as put_credentials does
+PATCH_FIELDS = {"name", "vendor", "address", "profile", "main_path", "sub_path", "verify"} | LOGIN_FIELDS
 
 
 def _respond(request: Request, status: int, body: dict) -> Response:
@@ -485,16 +486,22 @@ def patch_camera(request: Request) -> Response:
     if not set(body) - {"verify"}:
         raise ApiError(400, "empty_change", "give at least one field to change")
     verify = _bool(body, "verify", True)
+    login = _login({k: body[k] for k in LOGIN_FIELDS if k in body}) if set(body) & LOGIN_FIELDS else None
     service = context.service
     with _change_lock(service):
         manager = Manager(context)
         cameras, entry = _managed_entry(manager, camera_id)
+        previous_host = _split_address(entry["onvif"])[0].lower()
+        host_changed = False
         if "name" in body:
             entry["name"] = _text(body["name"], "name", 1, 100)
         if "vendor" in body:
             entry["vendor"] = _text(body["vendor"], "vendor", 1, 40)
         if "address" in body:
             entry["onvif"] = _address(body["address"])
+            # A port or path change keeps the stored login. A new host is another machine, so
+            # the stored login is not sent there: the request has to name a login.
+            host_changed = _split_address(entry["onvif"])[0].lower() != previous_host
         if "profile" in body:
             entry["profile"] = _profile(body["profile"])
         else:
@@ -506,8 +513,19 @@ def patch_camera(request: Request) -> Response:
                     entry.pop(key, None)
                 else:
                     entry[key] = value
+        credential = credential_name = None
+        if login is not None:
+            if login.get("use_login_of") == camera_id:
+                raise ApiError(400, "invalid_field", "use_login_of names this camera")
+            name, credential = _login_credential(manager, service.config, login)
+            entry["credential"] = name or f"camera-{camera_id}"
+            credential_name = None if name else f"camera-{camera_id}"
+        elif host_changed:
+            raise ApiError(422, "login_required",
+                           "a new host needs a login: give username and password, or use_login_of")
         entry = {key: entry[key] for key in commands.CAMERA_KEYS + commands.OPTIONAL_CAMERA_KEYS if key in entry}
-        result = manager.apply(camera_id, _replace(cameras, entry), None, verify)
+        result = manager.apply(camera_id, _replace(cameras, entry), credential, verify,
+                               credential_name=credential_name)
     return _respond(request, 200, result)
 
 

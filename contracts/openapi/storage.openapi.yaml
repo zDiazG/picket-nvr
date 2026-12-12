@@ -168,12 +168,15 @@ paths:
       operationId: patchCamera
       summary: Change a camera the node manages (hub role only).
       description: >
-        Changes name, vendor, ONVIF address, 24/7 profile or stream paths. A camera
-        pinned by an operator drop-in that sorts after 90-ui.toml is refused with 409
-        defined_by_operator; a camera from the main file is copied into the node's
+        Changes name, vendor, ONVIF address, 24/7 profile or stream paths, or the login.
+        A camera pinned by an operator drop-in that sorts after 90-ui.toml is refused with
+        409 defined_by_operator; a camera from the main file is copied into the node's
         drop-in. Only this camera's recorder restarts; a name-only
         change restarts nothing. An address without a port (a bare host) is refused
-        with 400 port_required. The rollback rule of createCamera applies.
+        with 400 port_required. An address whose host differs from the stored one (compared
+        case-insensitively) is refused with 422 login_required unless the request carries a
+        login (username and password, or use_login_of); a port or path change keeps the
+        stored login. The rollback rule of createCamera applies to the address and the login.
       parameters:
         - $ref: "#/components/parameters/CameraPath"
       requestBody:
@@ -1225,6 +1228,7 @@ components:
       description: >
         The camera could not be applied or reached: stream_test_failed (the previous
         configuration was restored), unknown_login (use_login_of names no camera),
+        login_required (a new host in an address change came without a login),
         config_refused, camera_auth_failed, camera_unreachable or onvif_port_not_found
         (a bare address for which discovery found no ONVIF port).
       content:
@@ -1650,6 +1654,36 @@ components:
             - type: "null"
         verify:
           type: boolean
+        username:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+          pattern: "^[^:\\r\\n]+$"
+          description: Login with password. Write-only. Replaces the stored login on the camera's host.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+          pattern: "^[^\\r\\n]+$"
+        use_login_of:
+          description: Reuse the login of another camera on this node, instead of username and password.
+          $ref: "#/components/schemas/Identifier"
+      oneOf:
+        - not:
+            anyOf:
+              - required: [username]
+              - required: [password]
+              - required: [use_login_of]
+        - required: [username, password]
+          not:
+            required: [use_login_of]
+        - required: [use_login_of]
+          not:
+            anyOf:
+              - required: [username]
+              - required: [password]
     CameraCredentialsWrite:
       allOf:
         - $ref: "#/components/schemas/LoginWrite"

@@ -247,7 +247,8 @@ class Patch(CameraApiFixture):
         self.assertEqual(self.create()[0], 201)
         before = self.managed.read_bytes()
         self.sources["cam02"] = self.dead
-        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"address": "192.0.2.99:8000"})
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02",
+                                     {"address": "192.0.2.99:8000", "username": "admin", "password": PASSWORD})
         self.assertEqual((status, body["code"], body["rolled_back"]), (422, "stream_test_failed", True))
         self.assertEqual(self.managed.read_bytes(), before)
         self.assertEqual({c.id: c.onvif for c in self.node.service.config.cameras}["cam02"], "192.0.2.22:80")
@@ -271,6 +272,84 @@ class Patch(CameraApiFixture):
         self.assertEqual(self.call("PATCH", "/v1/cameras/cam77", {"name": "x"})[0], 404)
         status, _r, body = self.call("PATCH", "/v1/cameras/cam01", {"verify": True})
         self.assertEqual((status, body["code"]), (400, "empty_change"))
+
+
+class AddressLogin(CameraApiFixture):
+    """A new host needs its own login. A port or path change keeps the stored one."""
+
+    NEW_HOST = "192.0.2.99:8000"
+
+    def stored(self) -> dict:
+        return {c.id: c for c in self.node.service.config.cameras}
+
+    def test_a_host_change_without_a_login_is_refused_and_writes_nothing(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        before, credential = self.managed.read_bytes(), self.credential("camera-cam02").read_bytes()
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"address": self.NEW_HOST})
+        self.assertEqual((status, body["code"]), (422, "login_required"))
+        self.assertEqual(self.managed.read_bytes(), before)
+        self.assertEqual(self.credential("camera-cam02").read_bytes(), credential)
+        self.assertEqual(self.stored()["cam02"].onvif, "192.0.2.22:80")
+
+    def test_a_host_change_with_a_login_applies_the_address_and_the_login(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02",
+                                     {"address": self.NEW_HOST, "username": "ops", "password": "new-pw"})
+        self.assertEqual((status, body["applied"]["changed"]), (200, True), body)
+        self.assertEqual(self.stored()["cam02"].onvif, self.NEW_HOST)
+        self.assertEqual(self.credential("camera-cam02").read_text(), "ops:new-pw\n")
+        self.assertIn(f'onvif = "{self.NEW_HOST}"', self.managed.read_text())
+        self.assertNotIn("new-pw", self.managed.read_text())
+
+    def test_a_port_change_keeps_the_stored_login(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        credential = self.credential("camera-cam02").read_bytes()
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"address": "192.0.2.22:8000"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.stored()["cam02"].onvif, "192.0.2.22:8000")
+        self.assertEqual(self.stored()["cam02"].credential, "camera-cam02")
+        self.assertEqual(self.credential("camera-cam02").read_bytes(), credential)
+
+    def test_the_host_comparison_ignores_case(self) -> None:
+        self.assertEqual(self.create(address="Cam.Example.test:80")[0], 201)
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"address": "cam.example.TEST:8000"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.stored()["cam02"].onvif, "cam.example.TEST:8000")
+
+    def test_use_login_of_reuses_the_other_cameras_login(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        self.assertEqual(self.create("cam03")[0], 201)
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02",
+                                     {"address": self.NEW_HOST, "use_login_of": "cam03"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.stored()["cam02"].credential, "camera-cam03")
+        self.assertEqual(self.stored()["cam02"].onvif, self.NEW_HOST)
+        self.assertEqual(self.credential("camera-cam03").read_text(), f"admin:{PASSWORD}\n")
+
+    def test_a_failed_verification_rolls_back_the_address_and_the_login(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        before, credential = self.managed.read_bytes(), self.credential("camera-cam02").read_bytes()
+        self.sources["cam02"] = self.dead
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02",
+                                     {"address": self.NEW_HOST, "username": "ops", "password": "new-pw"})
+        self.assertEqual((status, body["code"], body["rolled_back"]), (422, "stream_test_failed", True))
+        self.assertEqual(self.managed.read_bytes(), before)
+        self.assertEqual(self.credential("camera-cam02").read_bytes(), credential)
+        self.assertEqual(self.stored()["cam02"].onvif, "192.0.2.22:80")
+
+    def test_login_refusals_write_nothing(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        before = self.managed.read_bytes()
+        cases = [
+            ({"address": self.NEW_HOST, "username": "ops"}, 400, "invalid_field"),
+            ({"address": self.NEW_HOST, "use_login_of": "cam02"}, 400, "invalid_field"),
+            ({"address": self.NEW_HOST, "use_login_of": "cam77"}, 422, "unknown_login"),
+        ]
+        for change, status, code in cases:
+            with self.subTest(change=change):
+                got, _r, body = self.call("PATCH", "/v1/cameras/cam02", change)
+                self.assertEqual((got, body["code"]), (status, code))
+                self.assertEqual(self.managed.read_bytes(), before)
 
 
 class Credentials(CameraApiFixture):

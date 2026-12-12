@@ -9,6 +9,10 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Storage OpenAPI and hub role: `PATCH /v1/cameras/{camera}` accepts a login, flat as in
+  `PUT .../credentials`: `username` and `password` as a pair, or `use_login_of` naming another
+  camera of the node. The hub's `PATCH /cameras/{camera_id}` takes the same fields and forwards
+  them once. Write-only, never returned or logged.
 - Hub `UserSettings.language` (`Language`: `en` or `pt-BR`; null follows the instance) and
   `Appearance.default_language` (null follows the browser's language). Both are optional in
   writes; an omitted value keeps the stored one. A value outside the list is a 400
@@ -108,6 +112,10 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Changed
 
+- Storage OpenAPI and hub role: `PATCH /v1/cameras/{camera}` refuses an address whose host
+  differs from the stored one (compared case-insensitively) with 422 `login_required` unless
+  the request carries a login. The stored login used to be reused on the new host. A port or
+  path change keeps the stored login.
 - Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`
   (it was `secondary`), matching `main`. Requests still accept `primary` and `secondary`
   as aliases of `main` and `sub`.

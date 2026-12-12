@@ -303,6 +303,12 @@ through the API (409 `defined_by_operator`). A camera from the main file is copi
 the managed drop-in when it changes. `use_login_of` points a camera at another camera's
 credential on this node.
 
+A `PATCH` that changes the host of the address (compared case-insensitively) needs a login
+in the same request: `username` and `password`, or `use_login_of`. Without one it answers 422
+`login_required` and writes nothing, because the stored login is never sent to a new host. A
+port or path change keeps the stored login. A login in a `PATCH` is applied with the address,
+so a failed read rolls back both.
+
 A change restarts only that camera's recorder, and the open segment is published
 first. The node then updates the camera's streams and reads the loopback stream. If the
 read fails, the node restores the previous files and answers 422 `stream_test_failed`
