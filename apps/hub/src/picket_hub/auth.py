@@ -156,7 +156,7 @@ class Accounts:
         self.config = config
         self.now = now
         # Beside the database: every removal of access is journaled before it is committed.
-        self.journal = AccessJournal(db.path.parent / JOURNAL_FILE, now)
+        self.journal = AccessJournal(db.path.parent / JOURNAL_FILE, now, database=db.path)
 
     # -- users -------------------------------------------------------------------------------
     def user_count(self) -> int:
@@ -314,6 +314,8 @@ class Accounts:
         password_hash = hash_password(password)
         emergency_hash = emergency_verifier(password)
         with self.db.connect() as db:
+            self.journal.record("password", user_id=user_id, password_hash=password_hash,
+                                emergency_verifier=emergency_hash, must_change_password=True)
             db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, must_change_password=1, "
                        "updated_utc=? WHERE id=?", (password_hash, emergency_hash, utc(self.now()), user_id))
             db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
@@ -330,6 +332,8 @@ class Accounts:
         password_hash = hash_password(new)
         emergency_hash = emergency_verifier(new)
         with self.db.connect() as db:
+            self.journal.record("password", user_id=session.user.id, password_hash=password_hash,
+                                emergency_verifier=emergency_hash, must_change_password=False)
             db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, must_change_password=0, "
                        "updated_utc=? WHERE id=?", (password_hash, emergency_hash, utc(self.now()), session.user.id))
             db.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (session.user.id, session.token_hash))
@@ -351,9 +355,13 @@ class Accounts:
         password_hash = hash_password(password)
         emergency_hash = emergency_verifier(password)
         with self.db.connect() as db:
-            row = db.execute("SELECT id FROM users WHERE user_name=?", (user_name,)).fetchone()
+            row = db.execute("SELECT id, must_change_password FROM users WHERE user_name=?", (user_name,)).fetchone()
             if row is None:
                 raise AccountError("no such user")
+            # The command sets the password only, so the must-change flag is journaled as it is stored.
+            self.journal.record("password", user_id=row["id"], password_hash=password_hash,
+                                emergency_verifier=emergency_hash,
+                                must_change_password=bool(row["must_change_password"]))
             db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, updated_utc=? WHERE id=?",
                        (password_hash, emergency_hash, utc(self.now()), row["id"]))
             db.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))

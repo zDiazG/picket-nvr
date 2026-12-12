@@ -1,13 +1,16 @@
-"""The access journal: the changes that took access away since the hub's data was last backed up.
+"""The access journal: the changes to accounts and grants since the hub's data was last backed up.
 
 A backup holds the accounts as they were when it was taken. A restore would bring back access that
-was removed afterwards, so it replays this journal on top of the restored database. The file is
-`access-journal.jsonl` in the data directory. Each entry is appended and fsynced when it is made,
-and a restore never overwrites it: the copy in the archive and the host's copy are merged.
+was removed afterwards, and a password that was replaced, so it replays this journal on top of the
+restored database. The file is `access-journal.jsonl` in the data directory. Each entry is appended
+and fsynced when it is made, and a restore never overwrites it: the copy in the archive and the
+host's copy are merged.
 
-The journal records revocations only: a grant removed, an account demoted, disabled or deleted, and
-sessions ended by an administrator. It does not record grants. A grant made after a backup is
-therefore not restored. The restored hub gives less access than the host had, never more.
+The journal records revocations and password changes. A revocation is a grant removed, an account
+demoted, disabled or deleted, and sessions ended by an administrator. It does not record grants. A
+grant made after a backup is therefore not restored. The restored hub gives less access than the
+host had, never more. A password change is recorded with the new hash, so a password that leaked
+before the backup stops working after the restore.
 
 One JSON object per line, in time order. Every object has `at` (UTC) and `kind`:
 
@@ -16,10 +19,15 @@ One JSON object per line, in time order. Every object has `at` (UTC) and `kind`:
   {"at": "...", "kind": "user", "user_id": "...", "status": "disabled"}  a status other than active
   {"at": "...", "kind": "user", "user_id": "...", "deleted": true}
   {"at": "...", "kind": "sessions", "user_id": "..."}   sessions ended by an administrator
+  {"at": "...", "kind": "password", "user_id": "...", "password_hash": "...",
+   "emergency_verifier": "...", "must_change_password": false}   a password was set or changed
 
 A restore replays the entries in order: a grant entry deletes that grant, a user entry sets the
-role or status it names, and a deleted account goes with its grants. Sessions are not replayed: a
-restore ends all of them, so every browser signs in again.
+role or status it names, a deleted account goes with its grants, and a password entry sets the
+hash, the emergency verifier and the must-change flag it names. Sessions are not replayed: a
+restore ends all of them, so every browser signs in again. The journal holds the hash and the
+verifier, so it is kept at the database's file mode or stricter, and `record` refuses a journal that
+is more open than the database.
 
 Entries are written before the database change they describe is committed. If the process stops in
 between, the journal may hold a revocation the database never made. The restore then removes access
@@ -32,18 +40,20 @@ import contextlib
 import json
 import os
 import sqlite3
+import stat
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 FILE_NAME = "access-journal.jsonl"
-KINDS = ("grant", "user", "sessions")
+KINDS = ("grant", "user", "sessions", "password")
 ACCOUNT_STATES = ("active", "pending", "disabled")
 ROLES = ("admin", "viewer")
 ACTIONS = ("view_live", "view_archive", "ptz")
 
 
 UNWRITABLE = "the access journal cannot be written"
+WIDER = "the access journal is more open than the database"
 
 
 class JournalError(ValueError):
@@ -56,9 +66,10 @@ def _stamp(now: float) -> str:
 
 
 class AccessJournal:
-    def __init__(self, path: Path, now=time.time) -> None:
+    def __init__(self, path: Path, now=time.time, database: Path | None = None) -> None:
         self.path = path
         self.now = now
+        self.database = database
 
     def record(self, kind: str, **fields) -> None:
         """Append one entry and fsync it. When the write fails, the file is cut back to its size before the
@@ -71,6 +82,7 @@ class AccessJournal:
         except OSError:
             raise JournalError(UNWRITABLE) from None
         try:
+            self._check_mode(fd)
             size = os.fstat(fd).st_size
             try:
                 data, offset = line.encode("utf-8"), 0
@@ -83,6 +95,19 @@ class AccessJournal:
                 raise JournalError(UNWRITABLE) from None
         finally:
             os.close(fd)
+
+
+    def _check_mode(self, fd: int) -> None:
+        """The journal may not be more open than the database: a permission bit the database file lacks is
+        refused. The hub creates both files 0600, so this only fails when someone widened the journal."""
+        if self.database is None:
+            return
+        try:
+            allowed = stat.S_IMODE(os.stat(self.database).st_mode)
+        except OSError:
+            raise JournalError(UNWRITABLE) from None
+        if stat.S_IMODE(os.fstat(fd).st_mode) & ~allowed:
+            raise JournalError(WIDER)
 
 
 def parse(text: str) -> list[dict]:
@@ -118,6 +143,10 @@ def _check(entry: dict) -> None:
             raise JournalError("bad user")
         if entry.get("status", "active") not in ACCOUNT_STATES or entry.get("role", "viewer") not in ROLES:
             raise JournalError("bad user")
+    elif kind == "password":
+        if not (isinstance(entry.get("password_hash"), str) and isinstance(entry.get("emergency_verifier"), str)
+                and isinstance(entry.get("must_change_password"), bool)):
+            raise JournalError("bad password")
     elif kind != "sessions":
         raise JournalError("unknown kind")
     if not isinstance(entry.get("user_id"), str):
@@ -154,6 +183,10 @@ def replay(db: sqlite3.Connection, entries: list[dict]) -> int:
                         sets.append(f"{column}=?")
                         args.append(entry[column])
                 db.execute(f"UPDATE users SET {', '.join(sets)} WHERE id=?", (*args, entry["user_id"]))
+        elif kind == "password":
+            db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, must_change_password=? WHERE id=?",
+                       (entry["password_hash"], entry["emergency_verifier"], int(entry["must_change_password"]),
+                        entry["user_id"]))
         # "sessions" entries record an action; the restore ends every session, so there is nothing to replay
     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "sessions" in tables:

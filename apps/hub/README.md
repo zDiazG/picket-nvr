@@ -131,29 +131,38 @@ through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollba
 
 ### Access journal
 
-The hub appends each revocation to `access-journal.jsonl` beside `hub.sqlite3`. A revocation is a grant
-removed (including the grants of a deleted camera), an account demoted from admin, set to a status other
-than active, or deleted, or sessions ended by an administrator. Grants given are not recorded. Each line
-is one JSON object with `at` (UTC time), `kind` and the fields below. The hub writes an entry before the
-change it describes is committed, and fsyncs it.
+The hub appends each revocation and each password change to `access-journal.jsonl` beside
+`hub.sqlite3`. A revocation is a grant removed (including the grants of a deleted camera), an account
+demoted from admin, set to a status other than active, or deleted, or sessions ended by an
+administrator. A password change is a password set by an administrator, changed by the user, or set by
+the `set-password` command. Grants given are not recorded. Each line is one JSON object with `at` (UTC
+time), `kind` and the fields below. The hub writes an entry before the change it describes is
+committed, and fsyncs it. The journal is kept at the database's file mode (0600) or stricter; a journal
+more open than the database refuses the change.
 
 - `{"kind": "grant", "user_id", "camera_id", "action"}`: a grant removed.
 - `{"kind": "user", "user_id", "role"}` or `{"kind": "user", "user_id", "status"}`: an account demoted
   from admin, or set to a status other than active.
 - `{"kind": "user", "user_id", "deleted": true}`: a deleted or rejected account.
 - `{"kind": "sessions", "user_id"}`: an administrator ended the account's sessions.
+- `{"kind": "password", "user_id", "password_hash", "emergency_verifier", "must_change_password"}`: a
+  password was set or changed. The hash and the verifier are the stored values, so the journal holds
+  them; the file is private for that reason. A restore sets the account's hash, verifier and flag to these.
 
 A backup includes the journal. A restore never overwrites the host's copy. It merges the archive's copy
 with the host's copy, replays the entries in order on the restored database, and ends every session, so
 each browser signs in again. Sessions are not replayed.
 
-The journal fails closed. Access removed after the backup stays removed. A grant given after the backup
-is lost, so the restored account can have less access than it had on the host. If the hub stops after it
-writes an entry and before it commits the change, the restore removes access that the database still had.
-An administrator grants that access again.
+The journal fails closed. Access removed after the backup stays removed, and a password changed after the
+backup keeps its new value, so a password that leaked before the backup stops working after the restore.
+A grant given after the backup is lost, so the restored account can have less access than it had on the
+host. If the hub stops after it writes an entry and before it commits the change, the restore removes
+access that the database still had, or sets a password the database never had. An administrator grants
+that access again, and the user sets the password again.
 
-If the hub cannot write the journal (the file cannot be opened, written or synced), it refuses the change
-with `503` `journal_unavailable` and leaves the database as it was. A partial line from the failed write is
+If the hub cannot write the journal (the file cannot be opened, written or synced, or is more open than the
+database), it refuses the change with `503` `journal_unavailable` and leaves the database as it was. A
+password change refused this way keeps the old password. A partial line from the failed write is
 cut off. Deleting a camera that the storage node has already removed answers `207` with status `partial`:
 the camera and its grants stay listed until the same request is repeated and the journal can record the
 revocation. An entry written before a failed change, such as the first of several grant removals, stays in
