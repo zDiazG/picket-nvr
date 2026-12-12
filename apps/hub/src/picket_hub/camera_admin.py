@@ -100,8 +100,10 @@ class CameraPatch(Strict):
     vendor: Annotated[str, StringConstraints(min_length=1, max_length=40)] | None = None
     verify: bool | None = None
     # Flat, as the node takes them. A new host needs a login: the node refuses the change otherwise.
-    username: Annotated[str, StringConstraints(min_length=1, max_length=128)] | None = None
-    password: Annotated[str, StringConstraints(max_length=256)] | None = None
+    # Same limits as the storage node. The end anchor is \z: pydantic compiles patterns with the Rust
+    # regex engine, which has no \Z (Python's re uses \Z for the same end-of-text position).
+    username: Annotated[str, StringConstraints(pattern=r"^[^:\r\n]{1,128}\z")] | None = None
+    password: Annotated[str, StringConstraints(pattern=r"^[^\r\n]{1,256}\z")] | None = None
     use_login_of: Identifier | None = None
 
     @model_validator(mode="after")

@@ -130,6 +130,30 @@ def test_patch_forwards_a_login_flat_and_never_keeps_it(hub, storage):
     assert storage.writes[-1]["body"] == {"use_login_of": "cam02"}
 
 
+@pytest.mark.parametrize("login", [
+    {"username": "u:x", "password": SECRET},
+    {"username": "u" * 129, "password": SECRET},
+    {"username": "u\n", "password": SECRET},
+    {"username": "", "password": SECRET},
+    {"username": "u", "password": "pw\nsecond"},
+    {"username": "u", "password": "p" * 257},
+])
+def test_patch_login_limits_are_the_storage_nodes(hub, storage, login):
+    writes = len(storage.writes)
+    refused = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.99:8000", **login})
+    assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
+    assert SECRET not in refused.text and "pw\nsecond" not in refused.text
+    assert len(storage.writes) == writes
+
+
+def test_patch_login_at_the_limits_is_forwarded(hub, storage):
+    storage.answers[("PATCH", "/v1/cameras/cam01")] = (200, {"camera": node_camera("cam01"), "applied": APPLIED})
+    limits = {"username": "u" * 128, "password": "p" * 256}
+    response = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.99:8000", **limits})
+    assert response.status_code == 200, response.text
+    assert storage.writes[-1]["body"] == {"address": "192.0.2.99:8000", **limits}
+
+
 def test_patch_passes_on_the_nodes_login_required(hub, storage):
     storage.answers[("PATCH", "/v1/cameras/cam01")] = (422, {"code": "login_required", "message": "a new host needs "
                                                              "a login", "request_id": "x"})
