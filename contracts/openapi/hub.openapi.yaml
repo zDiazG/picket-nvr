@@ -5040,10 +5040,13 @@ components:
           writeOnly: true
           minLength: 1
           maxLength: 128
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^:\\r\\n]+$"
         password:
           type: string
           writeOnly: true
+          minLength: 1
           maxLength: 256
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^\\r\\n]+$"
         use_login_of:
           $ref: "#/components/schemas/Identifier"
     CameraCredentials:
@@ -5068,10 +5071,13 @@ components:
           writeOnly: true
           minLength: 1
           maxLength: 128
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^:\\r\\n]+$"
         password:
           type: string
           writeOnly: true
+          minLength: 1
           maxLength: 256
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^\\r\\n]+$"
         use_login_of:
           $ref: "#/components/schemas/Identifier"
         verify:
@@ -5398,14 +5404,14 @@ components:
           writeOnly: true
           minLength: 1
           maxLength: 128
-          pattern: "^[^:\\r\\n]+$"
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^:\\r\\n]+$"
           description: Login with password, forwarded to the node once. Write-only; never returned, logged or audited.
         password:
           type: string
           writeOnly: true
           minLength: 1
           maxLength: 256
-          pattern: "^[^\\r\\n]+$"
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^\\r\\n]+$"
         use_login_of:
           description: Reuse the login of another camera on the same storage node.
           $ref: "#/components/schemas/Identifier"

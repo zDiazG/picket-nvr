@@ -112,6 +112,9 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Changed
 
+- Hub OpenAPI: a camera login in create, probe, test, credentials and patch must have a username of
+  1 to 128 characters without ":" or a line break, and a password of 1 to 256 characters without a
+  line break. Other values are refused with 400 `invalid_request`, as the storage node refuses them.
 - Storage OpenAPI and hub role: `PATCH /v1/cameras/{camera}` refuses an address whose host
   differs from the stored one (compared case-insensitively) with 422 `login_required` unless
   the request carries a login. The stored login used to be reused on the new host. A port or
