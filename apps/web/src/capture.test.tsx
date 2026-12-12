@@ -82,8 +82,8 @@ describe('CaptureControl', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
-    // The first check, then one every ten seconds while the recording runs.
-    expect(hub.find('GET', '/cameras/cam01/capture').length).toBeGreaterThanOrEqual(3);
+    // The first check on open, then one each ten seconds while the recording runs: at 10, 20 and 30 s.
+    expect(hub.find('GET', '/cameras/cam01/capture')).toHaveLength(4);
   });
 
   it('says what the hub refused without showing a code', async () => {
