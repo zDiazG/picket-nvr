@@ -483,7 +483,9 @@ def _link_new(temporary: Path, target: Path) -> bool:
 def _is_live_root(root: Path, live: Path) -> bool:
     """True when root is the live root, by path or by the same device and inode, or lies inside it."""
     resolved, resolved_live = root.resolve(), live.resolve()
-    if resolved == resolved_live or resolved.is_relative_to(resolved_live):
+    # A target inside the live root, the live root itself, or a parent that contains it: all three would
+    # write into or over live media.
+    if resolved == resolved_live or resolved.is_relative_to(resolved_live) or resolved_live.is_relative_to(resolved):
         return True
     try:
         a, b = os.stat(root), os.stat(live)

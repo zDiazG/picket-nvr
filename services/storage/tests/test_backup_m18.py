@@ -703,6 +703,15 @@ class RestoreDestination(Node):
             self.assertTrue(backup._is_live_root(other, self.root))
         self.assertFalse(backup._is_live_root(self.scratch_root(), self.root))
 
+    def test_a_media_root_that_contains_the_live_root_is_refused_before_any_write(self) -> None:
+        archive = self.create(clips=self.clips)
+        args = self.restore_args(archive, media_root=self.base)   # builds the argument list before the snapshot
+        before = sorted(str(p) for p in self.base.rglob("*"))
+        code, _out, err = self.run_cli(*args)
+        self.assertEqual(code, backup.EXIT_REFUSED)
+        self.assertIn("live root", err)
+        self.assertEqual(sorted(str(p) for p in self.base.rglob("*")), before)
+
     def test_restore_into_the_archived_live_root_is_refused(self) -> None:
         archive = self.create(clips=self.clips)
         for relative in self.clips:
