@@ -28,6 +28,7 @@ the host still had, which fails closed.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -42,8 +43,12 @@ ROLES = ("admin", "viewer")
 ACTIONS = ("view_live", "view_archive", "ptz")
 
 
+UNWRITABLE = "the access journal cannot be written"
+
+
 class JournalError(ValueError):
-    """The journal holds a line that cannot be read or applied."""
+    """The journal holds a line that cannot be read or applied, or an entry cannot be written. A
+    write error raises it, and the caller then leaves its change uncommitted."""
 
 
 def _stamp(now: float) -> str:
@@ -56,15 +61,26 @@ class AccessJournal:
         self.now = now
 
     def record(self, kind: str, **fields) -> None:
+        """Append one entry and fsync it. When the write fails, the file is cut back to its size before the
+        write, so a partial line never stays in it, and JournalError is raised."""
         if kind not in KINDS:
             raise JournalError(f"unknown journal kind {kind!r}")
         line = json.dumps({"at": _stamp(self.now()), "kind": kind, **fields}, sort_keys=True) + "\n"
-        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
-            data, offset = line.encode("utf-8"), 0
-            while offset < len(data):
-                offset += os.write(fd, data[offset:])
-            os.fsync(fd)
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        except OSError:
+            raise JournalError(UNWRITABLE) from None
+        try:
+            size = os.fstat(fd).st_size
+            try:
+                data, offset = line.encode("utf-8"), 0
+                while offset < len(data):
+                    offset += os.write(fd, data[offset:])
+                os.fsync(fd)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    os.ftruncate(fd, size)
+                raise JournalError(UNWRITABLE) from None
         finally:
             os.close(fd)
 

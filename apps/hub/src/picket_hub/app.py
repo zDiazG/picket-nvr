@@ -26,6 +26,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import VERSION
 from .archive import Archive, MAX_PLAYLIST_SPAN, format_utc, hls_playlist, json_playlist, parse_utc
 from .accounts_api import account_routes
+from .access_journal import JournalError
 from .auth import Accounts, AccountError, Session, Throttle, User, utc
 from .config import CameraConfig, Config
 from .camera_admin import camera_routes
@@ -274,6 +275,12 @@ def create_app(config: Config) -> FastAPI:
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError):
         return error_response(request, exc.status, exc.code, exc.message, exc.headers, exc.extra)
+
+    @app.exception_handler(JournalError)
+    async def journal_unavailable(request: Request, exc: JournalError):
+        # Raised before the database change it describes is committed, so nothing was changed.
+        return error_response(request, 503, "journal_unavailable",
+                              "the access journal cannot be written; nothing was changed")
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError):

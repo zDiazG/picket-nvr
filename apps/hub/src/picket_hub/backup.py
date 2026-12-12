@@ -302,6 +302,16 @@ def _write_private(path: Path, text: str) -> None:
         os.fsync(stream.fileno())
 
 
+def _read_journal(path: Path) -> str:
+    """The journal text, or "" when there is no such file. A file that cannot be read stops the restore."""
+    if not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise BackupError(f"the access journal cannot be read ({type(exc).__name__})") from None
+
+
 def _apply_journal(database: Path, entries: list[dict]) -> int:
     """Replay the access journal on the restored database and end its sessions. Refusing here leaves
     the host's state untouched, because the restore has not yet moved anything into place."""
@@ -342,8 +352,7 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, credential
     replaced: list[str] = []
     counts = {"databases": 0, "state_files": 0, "config_files": 0, "journal_entries": 0}
     # Read before the old state moves aside: the host's journal is never overwritten by the archive.
-    host_path = state_dir / JOURNAL_FILE
-    host_journal = host_path.read_text(encoding="utf-8") if host_path.is_file() else ""
+    host_journal = _read_journal(state_dir / JOURNAL_FILE)
     with contextlib.closing(tarfile.open(archive_path, "r:")) as archive:
         members = _members(archive)
         state_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -356,7 +365,7 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, credential
                     counts["databases" if name.endswith(".sqlite3") else "state_files"] += 1
             # The restored state gets the union of both journals, then the journal is replayed on the database.
             archived = staged_state / JOURNAL_FILE
-            archive_journal = archived.read_text(encoding="utf-8") if archived.is_file() else ""
+            archive_journal = _read_journal(archived)
             try:
                 journal = merge(archive_journal, host_journal)
                 journal_entries = parse(journal)
