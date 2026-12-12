@@ -56,6 +56,7 @@ const CODE_KEYS = {
   password_too_short: 'err.code.password_too_short',
   payload_too_large: 'err.code.payload_too_large',
   preset_not_found: 'err.code.preset_not_found',
+  presets_full: 'err.code.presets_full',
   presets_unsupported: 'err.code.presets_unsupported',
   probe_in_progress: 'err.code.probe_in_progress',
   ptz_busy: 'err.code.ptz_busy',

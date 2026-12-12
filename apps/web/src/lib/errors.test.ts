@@ -17,7 +17,7 @@ const HUB_CODES = [
   'missing_parameter', 'no_footage', 'no_movement', 'node_conflict', 'node_error', 'node_in_use', 'node_timeout',
   'node_unreachable', 'node_untrusted', 'not_acceptable', 'not_found', 'not_implemented', 'not_pending',
   'password_change_required', 'password_too_common', 'password_too_short', 'payload_too_large', 'preset_not_found',
-  'presets_unsupported', 'probe_in_progress', 'ptz_busy', 'ptz_control_expired', 'ptz_control_held',
+  'presets_full', 'presets_unsupported', 'probe_in_progress', 'ptz_busy', 'ptz_control_expired', 'ptz_control_held',
   'ptz_control_superseded', 'ptz_unavailable', 'ptz_unsupported', 'range_not_satisfiable', 'recent_sign_in_required',
   'registration_disabled', 'session_exists', 'settings_unavailable', 'setup_complete', 'setup_token_invalid',
   'stale_generation', 'stale_ptz_command', 'too_many_live_sessions', 'too_many_requests', 'unauthorized',

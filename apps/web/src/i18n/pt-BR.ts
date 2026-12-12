@@ -72,6 +72,7 @@ export const ptBR: Record<MessageKey, string> = {
   'err.code.journal_unavailable': 'O hub não conseguiu gravar o registro de acesso, então a mudança foi recusada e nada foi alterado. Tente de novo depois. Se continuar, verifique o log do hub.',
   'err.code.logs_unavailable': 'Este nó de armazenamento não envia os logs para o hub. Veja o log no próprio nó.',
   'err.code.node_in_use': 'Uma câmera ainda está atribuída a este nó de armazenamento. Mude ou remova essa câmera antes.',
+  'err.code.presets_full': 'A câmera não tem espaço para mais presets. Apague um preset antes.',
   'err.code.presets_unsupported': 'Esta câmera não suporta predefinições.',
   'err.code.probe_in_progress': 'Já há um teste em andamento para esta câmera. Espere terminar e tente de novo.',
   'err.code.ptz_busy': 'A câmera ainda está se movendo. Espere parar e tente de novo.',

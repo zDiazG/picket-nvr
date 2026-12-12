@@ -70,6 +70,7 @@ export const en = {
   'err.code.journal_unavailable': 'The hub could not write its access journal, so the change was refused and nothing changed. Try again later. If it keeps happening, check the hub log.',
   'err.code.logs_unavailable': 'This storage node does not send its logs to the hub. Read the log on the node itself.',
   'err.code.node_in_use': 'A camera is still assigned to this storage node. Move or remove that camera first.',
+  'err.code.presets_full': 'This camera has no free preset slots. Delete a preset first.',
   'err.code.presets_unsupported': 'This camera does not support presets.',
   'err.code.probe_in_progress': 'A test is already running for this camera. Wait for it to finish, then try again.',
   'err.code.ptz_busy': 'The camera is still moving. Wait until it stops, then try again.',
