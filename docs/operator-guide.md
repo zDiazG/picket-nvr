@@ -190,9 +190,10 @@ Hub and vision have no migration step.
    pre-upgrade backup is recorded, when the link points at neither release of the recorded upgrade, or
    when the previous release directory is gone.
 
-   The storage restore runs against an empty scratch media root, so it reports
-   `media root missing: clips were not restored` and exits 3. Rollback accepts exit 3 as a completed
-   restore with a warning. Pre-upgrade archives hold no clips, so that warning is expected for them.
+   The storage restore runs against an empty scratch media root. A pre-upgrade archive holds no media,
+   so the restore exits 0 without a warning. An archive that carries clips or a media range reports
+   `media root missing: clips were not restored` and exits 3, and rollback accepts that as a completed
+   restore with a warning.
 
    If an upgrade stopped before it finished, `upgrade` reports the unfinished upgrade and refuses to
    run again, except in one case. Without a recorded backup nothing on disk changed: a rerun of

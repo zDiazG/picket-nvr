@@ -613,6 +613,7 @@ class HelperComponentTests(unittest.TestCase):
                 "/var/lib/picket/storage", output, "/etc/picket/credentials", user)
 
     def restore_args(self, *extra):
+        # No media root argument: storage restores into a scratch root the helper makes in its stage.
         return ("restore", self.rel, self.archive, "/var/lib/picket/storage", "/etc/picket",
                 "/etc/picket/credentials", self.USER, *extra)
 
@@ -772,6 +773,8 @@ class HelperComponentTests(unittest.TestCase):
             ("traversal", ("verify", self.rel, "/var/lib/picket/../../etc/passwd", self.USER)),
             ("existing output", self.backup_args(output=archive)),
             ("backup as root", self.backup_args(user="root")),
+            ("old form with a media root", ("restore", self.rel, archive, "/var/lib/picket/storage", "/etc/picket",
+                                            "/srv/other", "/etc/picket/credentials", self.USER)),
             ("config dir outside", ("restore", self.rel, archive, "/var/lib/picket/storage", "/var/lib/picket",
                                     "/etc/picket/credentials", self.USER)),
             ("bad user", ("restore", self.rel, archive, "/var/lib/picket/storage", "/etc/picket",

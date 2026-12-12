@@ -92,10 +92,11 @@ def version_of(path: str | None) -> str | None:
 
 # Steps. Each is a verb of the root helper; nothing here runs a command itself.
 
-def backup_step(desc: Descriptor, release_dir: str, output: str) -> Step:
+def backup_step(desc: Descriptor, release_dir: str, output: str, media: tuple[str, str, str] | None = None) -> Step:
+    """media is (camera, start, end) in UTC with a zone: that range of continuous media is included."""
     return Step("back up configuration and state", "run-component",
                 ("backup", release_dir, desc.config_path, desc.dropin_dir, desc.state_dir, output, desc.credentials_dir,
-                 desc.service_user))
+                 desc.service_user) + (tuple(media) if media else ()))
 
 
 def verify_step(desc: Descriptor, release_dir: str, archive: str) -> Step:
