@@ -112,6 +112,9 @@ whole; each schema also carries its major version in its `$id`.
   session's fragmented MP4 stream. Any other name returns a file of the HLS playlist. Only the session's
   user or an administrator may read it.
 
+- The hub test suite compares the hub's route list with this document. A route the hub serves that this
+  document does not declare fails the test unless the route is listed as internal.
+
 ### Changed
 
 - Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`
@@ -122,11 +125,7 @@ whole; each schema also carries its major version in its `$id`.
   used to be saved with a default port, so a camera on another port looked offline. An
   address with a port is unchanged, and existing cameras are not touched.
 - Vision OpenAPI `PtzCommand` requires `lease_id` and `sequence`, so a command without
-  them no longer validates. The vision document stays at version 0.3.0 in this
-  unreleased set.
-
-- The hub test suite compares the hub's route list with this document. A route the hub serves that this
-  document does not declare fails the test unless the route is listed as internal.
+  them no longer validates.
 
 ### Removed
 
