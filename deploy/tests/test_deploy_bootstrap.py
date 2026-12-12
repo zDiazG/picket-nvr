@@ -491,10 +491,15 @@ class RoleMixin:
         self.assertEqual(runner.data_file().read_text(), "data-v1")
         self.assertTrue(self.host.readlink(self.desc.current_link).endswith("/0.0.9"))
 
-    def test_restore_names_no_media_root(self) -> None:
-        step = component.restore_step(self.desc, "/opt/picket/x/1", "/var/lib/picket/b.tar")
-        self.assertEqual(len(step.args), 7)
-        self.assertNotIn(None, step.args)
+    def test_restore_argv_never_contains_the_live_media_root(self) -> None:
+        # The helper gives storage a scratch media root in its stage; the live root must never be passed.
+        for replace in (False, True):
+            step = component.restore_step(self.desc, "/opt/picket/x/1", "/var/lib/picket/b.tar", replace)
+            self.assertEqual(step.args[0], "restore")
+            self.assertNotIn(self.desc.media_root, step.args)
+            self.assertNotIn(None, step.args)
+            self.assertEqual(len(step.args), 8 if replace else 7, step.args)
+            self.assertEqual(step.args[5:7], (self.desc.credentials_dir, self.desc.service_user))
 
     def test_upgrade_before_first_start_switches_the_release(self) -> None:
         self.installed_previous(state=False, active=False)
