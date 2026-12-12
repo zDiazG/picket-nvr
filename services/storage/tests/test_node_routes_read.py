@@ -125,6 +125,12 @@ class Coverage(Fixture):
         self.assertNotIn(before, str(body))
         self.assertNotIn(after, str(body))
 
+    def test_a_window_between_neighbours_lists_no_recorded_interval(self) -> None:
+        self.add_timed(at(55, hour=11), at(0), 300_000)
+        self.add_timed(at(10), at(15), 300_000)
+        body = self.query(start=at(2), end=at(8))[2]
+        self.assertEqual(body["intervals"], [{"start_utc": at(2), "end_utc": at(8), "state": "gap"}])
+
     def test_a_short_last_segment_keeps_its_own_start_and_length(self) -> None:
         self.add_timed(at(0), at(5), 300_000)
         second = self.add_timed(at(5), at(10), 300_000)

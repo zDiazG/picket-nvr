@@ -367,6 +367,8 @@ class Index:
                     run["source_node_id"] = node
                 run_key = key
                 items.append(run)
+        # A run that only reaches the window through a neighbour holds no media in it: it is not listed.
+        items = [item for item in items if item["state"] != "recorded" or item["media_ids"]]
         reach = None
         for _media_id, start, end, *_ in parsed:
             if reach is not None and start - reach > tolerance:
