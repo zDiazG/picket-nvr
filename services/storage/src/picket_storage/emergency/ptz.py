@@ -230,8 +230,9 @@ class PtzController:
         except PtzError:
             ok = False   # another command held the camera for the whole wait
             timing = {}
-        LOG.debug("ptz timer stop camera=%r stop=%s soap_ms=%d", camera_id, "ok" if ok else "failed",
-                  round(timing.get("soap", 0.0) * 1000))
+        # A failed stop leaves the camera moving until its own timeout: that is worth a warning.
+        LOG.log(logging.DEBUG if ok else logging.WARNING, "ptz timer stop camera=%r stop=%s soap_ms=%d",
+                camera_id, "ok" if ok else "failed", round(timing.get("soap", 0.0) * 1000))
         self.audit("ptz", username, source, f"camera={camera_id} stop-timeout" + ("" if ok else " failed"))
 
     def presets(self, camera_id: str) -> list[dict]:

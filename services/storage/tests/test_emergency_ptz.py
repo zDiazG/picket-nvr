@@ -122,6 +122,19 @@ class Moves(PtzCase):
         self.assertEqual(self.post("stop").status, 502)
         self.assertTrue(any(d.endswith("stop failed") for d in self.audit_details()))
 
+    def test_a_failed_timer_stop_is_logged_as_a_warning(self) -> None:
+        self.post("move", {"pan": 1, "seconds": 0.3})
+        # the stop falls back to a zero-velocity ContinuousMove, so both operations must fail
+        self.camera.faults.onvif_missing = frozenset({"Stop", "ContinuousMove"})
+        with self.assertLogs("picket_storage.emergency.ptz", level="WARNING") as logs:
+            self.assertTrue(wait_for(lambda: any(d.endswith("stop-timeout failed") for d in self.audit_details())))
+        self.assertTrue(any("WARNING" in line and "stop=failed" in line for line in logs.output), logs.output)
+
+    def test_a_successful_timer_stop_is_not_a_warning(self) -> None:
+        self.post("move", {"pan": 1, "seconds": 0.3})
+        with self.assertNoLogs("picket_storage.emergency.ptz", level="WARNING"):
+            self.assertTrue(wait_for(lambda: any(d.endswith("stop-timeout") for d in self.audit_details())))
+
     def test_a_failed_move_attempts_a_stop(self) -> None:
         self.camera.faults.onvif_missing = frozenset({"ContinuousMove"})
         self.assertEqual(self.post("move", {"pan": 1}).status, 502)
