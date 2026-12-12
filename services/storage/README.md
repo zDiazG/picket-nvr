@@ -1,5 +1,30 @@
 # Storage node
 
+## Contents
+
+- [Status](#status)
+- [Requirements](#requirements)
+- [Configuration](#configuration)
+- [Running the service](#running-the-service)
+- [Setting up a node](#setting-up-a-node)
+- [Recording](#recording)
+- [Media layout and index](#media-layout-and-index)
+- [Retention and recovery](#retention-and-recovery)
+- [Alerts](#alerts)
+- [Restreamer](#restreamer)
+- [Live relay](#live-relay)
+- [Manual capture](#manual-capture)
+- [Camera commands](#camera-commands)
+- [Camera management API](#camera-management-api)
+- [PTZ for the hub](#ptz-for-the-hub)
+- [Node API](#node-api)
+- [Media route](#media-route)
+- [HLS playback check](#hls-playback-check)
+- [Emergency access](#emergency-access)
+- [Backup and restore](#backup-and-restore)
+- [Tests](#tests)
+- [License](#license)
+
 The Picket NVR storage node, in Python. It records each camera around the clock
 from the profile its configuration names (normally the sub stream), applies
 retention, accepts clips and fallback segments from the vision node and verifies them.

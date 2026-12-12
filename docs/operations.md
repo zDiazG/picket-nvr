@@ -1,5 +1,22 @@
 # Operations
 
+## Contents
+
+- [Installing a storage node](#installing-a-storage-node)
+- [Vision role](#vision-role)
+- [Hub role](#hub-role)
+- [Release virtual environments](#release-virtual-environments)
+- [The media root](#the-media-root)
+- [One recorder per camera](#one-recorder-per-camera)
+- [Sound in the continuous archive](#sound-in-the-continuous-archive)
+- [The state directory](#the-state-directory)
+- [The API after a reboot](#the-api-after-a-reboot)
+- [Upgrade and rollback between releases](#upgrade-and-rollback-between-releases)
+- [Backup and restore](#backup-and-restore)
+- [Coverage and restore drills](#coverage-and-restore-drills)
+- [Soak and drills](#soak-and-drills)
+- [Release bundles](#release-bundles)
+
 This page covers installing the storage, vision and hub roles with the deploy tool, and
 upgrades and rollback of the storage node. Configuration keys are described in each
 component's README.
@@ -208,6 +225,7 @@ as the service user. It refuses while the unit runs unless `--online` is given.
 `picket-deploy restore --archive PATH [--replace]` restores an archive that lies inside
 `/var/lib/picket`. Credentials are never in an archive, only their names, and have to be put
 back by hand; a restore lists the missing ones as a warning.
+Use the isolated restore drill below to validate an archive before restoring persistent state.
 
 | Role | The archive holds | Left out |
 | --- | --- | --- |

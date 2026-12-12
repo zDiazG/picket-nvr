@@ -1,5 +1,16 @@
 # Hub
 
+## Contents
+
+- [Status](#status)
+- [Run](#run)
+  - [First run and accounts](#first-run-and-accounts)
+  - [Configuration](#configuration)
+- [Backup](#backup)
+- [How it works](#how-it-works)
+- [Test](#test)
+- [License](#license)
+
 The Picket NVR hub. It serves the web interface and the browser API under
 `/api/v1`, owns accounts and sessions, turns the camera's live stream from the storage node into
 a low-latency MP4 stream and HLS, and plays the 24/7 recording kept by the storage node.
@@ -16,7 +27,7 @@ reauthentication, user and grant administration, the audit log, the registration
 cameras and camera management (add, edit, delete, 24/7 profile, login, probe, port discovery, stream test), live
 view (low-latency MP4 and HLS), PTZ and presets, manual capture and clip listing, coverage,
 archive playlist, media relay, still image, the node list and node health, the system overview,
-the instance appearance, per-user preferences, `/health`, `/about`.
+the instance appearance, per-user preferences, browser notification settings, `/health`, `/about`.
 Every other operation of the contract answers `501` with the standard error body.
 
 Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`POST`, `PATCH` and
@@ -24,7 +35,8 @@ Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`PO
 logs, metrics, camera motion, vision node, audio on the HLS fallback, WebSocket live transport,
 sending mail. The hub talks to one storage node.
 
-The deploy tool has no hub role yet, so the steps below are manual.
+For service installation and upgrades, use the [deploy tool Hub role](../../docs/operations.md#hub-role).
+The steps below run the hub manually.
 
 ## Run
 

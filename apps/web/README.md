@@ -1,5 +1,34 @@
 # Web interface
 
+## Contents
+
+- [Features](#features)
+  - [Accounts and sign-in](#accounts-and-sign-in)
+  - [Users (admin)](#users-admin)
+  - [Cameras (admin)](#cameras-admin)
+  - [Live grid (/)](#live-grid-)
+  - [Sound](#sound)
+  - [Camera page (/camera/{id})](#camera-page-cameraid)
+  - [Clip titles](#clip-titles)
+  - [Media page (/media)](#media-page-media)
+  - [Events and exports](#events-and-exports)
+  - [Notifications](#notifications)
+  - [Side menu, themes and shell](#side-menu-themes-and-shell)
+  - [Animations](#animations)
+- [Pages](#pages)
+- [Languages](#languages)
+- [Develop](#develop)
+  - [Mock mode](#mock-mode)
+  - [API types](#api-types)
+- [Build and serve](#build-and-serve)
+- [Import configuration](#import-configuration)
+- [Hub dependencies](#hub-dependencies)
+- [Planned, not built](#planned-not-built)
+- [Contract gaps (hub.openapi.yaml 0.9.0)](#contract-gaps-hubopenapiyaml-090)
+- [Status](#status)
+- [Continuous integration](#continuous-integration)
+- [License](#license)
+
 The Picket NVR web interface, built with TypeScript, React, Vite and Tailwind. The hub
 serves the production build.
 

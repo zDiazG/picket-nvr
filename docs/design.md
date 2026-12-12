@@ -1,5 +1,11 @@
 # Design
 
+## Contents
+
+- [Logo and icons](#logo-and-icons)
+- [Icon animation](#icon-animation)
+- [Animation settings](#animation-settings)
+
 ## Logo and icons
 
 The Picket mark is a watching eye on a globe. A picket is a forward lookout, so the eye keeps

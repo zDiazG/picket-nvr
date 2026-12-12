@@ -1,5 +1,22 @@
 # Operator guide
 
+## Contents
+
+- [Roles](#roles)
+- [What each role needs](#what-each-role-needs)
+  - [Storage node](#storage-node)
+  - [Hub](#hub)
+  - [Vision node](#vision-node)
+- [Where files live](#where-files-live)
+- [First admin of a hub](#first-admin-of-a-hub)
+- [Backups](#backups)
+  - [Storage node](#storage-node-1)
+  - [Hub and vision node](#hub-and-vision-node)
+- [Upgrade and rollback](#upgrade-and-rollback)
+  - [Steps](#steps)
+- [Checking a host](#checking-a-host)
+- [Status of the roles](#status-of-the-roles)
+
 This guide is for the administrator of a Picket NVR instance. It describes the roles, what each
 one needs, where its files are, how to back it up, and how to upgrade and roll it back.
 
@@ -25,7 +42,7 @@ Limits of the current release:
 - Several storage nodes or vision nodes with camera assignment are not supported yet.
 - Run one recorder for each camera. Do not record the same camera with a second storage node or
   another recorder. The storage node does not detect a second recorder.
-- These are not built: one-time codes (TOTP), motion and object detection, notifications, event
+- These are not built: one-time codes (TOTP), motion and object detection, closed-tab notifications, event
   review, starting new exports, node enrolment through the hub API, logs and metrics. The hub answers
   `501` for these routes.
 
@@ -112,33 +129,12 @@ The archive holds:
 
 The archive does not hold:
 
-- the media. Back up the media disk with your own tools.
+- the rest of the media library. Back up the media disk with your own tools.
 - the credentials. Put the camera logins and the TLS key back by hand after a restore.
 
-To restore an archive, run:
-
-```sh
-picket-deploy restore --archive PATH [--replace]
-```
-
-The archive must lie inside `/var/lib/picket`. `--replace` moves the existing state aside with a
-timestamp. Check a backup with a restore drill:
-
-```sh
-python3 tools/drills/restore.py ARCHIVE
-```
-
-Exit code 0 means the archive verifies, the restore finishes with the media intact, and the rebuilt
-index matches the media sidecars. Exit code 1 prints the reason. The archive must hold at least one
-segment, so back up with `--clip` or `--segment-id`.
-
-To check that a camera's recordings cover a window:
-
-```sh
-python3 tools/drills/coverage.py --index PATH --camera ID [--end ISO8601Z] [--hours 72] [--gap-seconds 5] [--min-share 0.99] [--json FILE]
-```
-
-Exit code 0 means the window passes.
+Follow [Backup and restore](operations.md#backup-and-restore) for the restore commands.
+Check recovery in a separate media root with the [coverage and restore drills](operations.md#coverage-and-restore-drills).
+The restore drill needs an archive containing at least one selected segment.
 
 ### Hub and vision node
 
@@ -201,5 +197,4 @@ that expire within 30 days.
 
 ## Status of the roles
 
-The validation status of each component is in the [roadmap](roadmap.md#component-status). The deploy tool's
-vision and hub roles are tested on a fake host only.
+The validation status of each component is in the [roadmap](roadmap.md#component-status). Storage and hub have been installed on real hosts. The vision role still needs a real deployment check.
