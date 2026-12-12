@@ -115,7 +115,7 @@ COMPONENT_MODULES = {
     "hub": {"backup": "picket_hub.backup", "verify": "picket_hub.backup", "restore": "picket_hub.backup"},
     "vision": {"backup": "picket_vision.backup", "verify": "picket_vision.backup", "restore": "picket_vision.backup"},
 }
-COMPONENT_ARITY = {"backup": (7, 7), "verify": (3, 3), "restore": (6, 7), "migrate": (4, 4)}
+COMPONENT_ARITY = {"backup": (7, 10), "verify": (3, 3), "restore": (6, 7), "migrate": (4, 4)}
 CONFIG_FILE_MAX = 1024 * 1024
 ARCHIVE_MAX = 8 * 1024 * 1024 * 1024
 CREDENTIAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
@@ -991,7 +991,7 @@ class Helper:
         if not low <= len(args) <= high:
             raise Refused(f"wrong number of arguments for run-component {action}")
         release = self._existing(args[0], f"/opt/picket/{role}", "release directory")
-        user_at = 5 if action == "restore" else -1
+        user_at = 5 if action == "restore" else 6 if action == "backup" else -1
         user = self.owner_arg(args[user_at], "user")
         if user == "root":
             raise Refused("component commands run as the service user, never as root")
