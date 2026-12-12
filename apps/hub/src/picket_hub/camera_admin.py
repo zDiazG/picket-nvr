@@ -327,6 +327,9 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
             if isinstance(exc, StorageStatus) and exc.status == 409 and CODE.match(exc.code or ""):
                 await run_in_threadpool(audit, request, session, "camera.delete", camera_id, "failure")
                 raise ApiError(409, exc.code, (exc.message or "the storage node refused the removal")[:500]) from None
+            # The storage node answers not_found for a camera it does not have. It answers the same code for
+            # an unknown route ("no such route", server.py), and the code alone cannot tell the two apart. A
+            # route the node does not serve is therefore read as an already removed camera. Known limit, no fix here.
             if isinstance(exc, StorageStatus) and exc.status == 404 and exc.code == "not_found":
                 nodes = [{"node_id": config.storage.node_id, "role": "storage", "outcome": "accepted"}]   # already gone
             else:
