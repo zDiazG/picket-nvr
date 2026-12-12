@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
+from .access_journal import FILE_NAME as JOURNAL_FILE, AccessJournal
 from .config import SessionConfig
 from .common_passwords import COMMON_PASSWORDS
 from .db import Database
@@ -154,6 +155,8 @@ class Accounts:
         self.db = db
         self.config = config
         self.now = now
+        # Beside the database: every removal of access is journaled before it is committed.
+        self.journal = AccessJournal(db.path.parent / JOURNAL_FILE, now, database=db.path)
 
     # -- users -------------------------------------------------------------------------------
     def user_count(self) -> int:
@@ -251,6 +254,14 @@ class Accounts:
                 sets, args = sets + ["email=?", "email_verified=0"], args + [email]
             sets += ["role=?", "status=?", "updated_utc=?"]
             args += [new_role, new_status, utc(self.now())]
+            # Only a change that takes access away is journaled: a demotion from admin, or a status other than active.
+            revoked = {}
+            if row["role"] == "admin" and new_role != "admin":
+                revoked["role"] = new_role
+            if new_status != "active" and new_status != row["status"]:
+                revoked["status"] = new_status
+            if revoked:
+                self.journal.record("user", user_id=user_id, **revoked)
             db.execute(f"UPDATE users SET {', '.join(sets)} WHERE id=?", (*args, user_id))
             if (row["role"] == "admin" and new_role != "admin") or new_status != "active":
                 db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
@@ -264,11 +275,13 @@ class Accounts:
                 raise NotFound()
             if row["role"] == "admin" and row["status"] == "active" and _active_admins(db, user_id) == 0:
                 raise Conflict("the last active admin cannot be deleted", "last_admin")
+            self.journal.record("user", user_id=user_id, deleted=True)
             db.execute("DELETE FROM users WHERE id=?", (user_id,))
 
     def approve(self, user_id: str, role: str, grants: list[tuple[str, list[str]]]) -> dict:
         if role not in ROLES:
             raise AccountError("the role must be admin or viewer", "unsupported_role")
+        self._check_grants(grants)   # refused before anything changes
         with self.db.connect() as db:
             row = db.execute("SELECT status FROM users WHERE id=?", (user_id,)).fetchone()
             if row is None:
@@ -288,6 +301,7 @@ class Accounts:
                 raise NotFound()
             if row["status"] != "pending":
                 raise Conflict("only a pending user can be rejected", "not_pending")
+            self.journal.record("user", user_id=user_id, deleted=True)
             db.execute("DELETE FROM users WHERE id=?", (user_id,))
 
     def reset_password(self, user_id: str, password: str) -> None:
@@ -300,6 +314,8 @@ class Accounts:
         password_hash = hash_password(password)
         emergency_hash = emergency_verifier(password)
         with self.db.connect() as db:
+            self.journal.record("password", user_id=user_id, password_hash=password_hash,
+                                emergency_verifier=emergency_hash, must_change_password=True)
             db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, must_change_password=1, "
                        "updated_utc=? WHERE id=?", (password_hash, emergency_hash, utc(self.now()), user_id))
             db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
@@ -316,6 +332,8 @@ class Accounts:
         password_hash = hash_password(new)
         emergency_hash = emergency_verifier(new)
         with self.db.connect() as db:
+            self.journal.record("password", user_id=session.user.id, password_hash=password_hash,
+                                emergency_verifier=emergency_hash, must_change_password=False)
             db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, must_change_password=0, "
                        "updated_utc=? WHERE id=?", (password_hash, emergency_hash, utc(self.now()), session.user.id))
             db.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (session.user.id, session.token_hash))
@@ -329,6 +347,7 @@ class Accounts:
         with self.db.connect() as db:
             if db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is None:
                 raise NotFound()
+            self.journal.record("sessions", user_id=user_id)
             db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
 
     def set_password(self, user_name: str, password: str) -> None:
@@ -336,9 +355,13 @@ class Accounts:
         password_hash = hash_password(password)
         emergency_hash = emergency_verifier(password)
         with self.db.connect() as db:
-            row = db.execute("SELECT id FROM users WHERE user_name=?", (user_name,)).fetchone()
+            row = db.execute("SELECT id, must_change_password FROM users WHERE user_name=?", (user_name,)).fetchone()
             if row is None:
                 raise AccountError("no such user")
+            # The command sets the password only, so the must-change flag is journaled as it is stored.
+            self.journal.record("password", user_id=row["id"], password_hash=password_hash,
+                                emergency_verifier=emergency_hash,
+                                must_change_password=bool(row["must_change_password"]))
             db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, updated_utc=? WHERE id=?",
                        (password_hash, emergency_hash, utc(self.now()), row["id"]))
             db.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
@@ -364,15 +387,30 @@ class Accounts:
 
     # -- grants ------------------------------------------------------------------------------
     @staticmethod
-    def _replace_grants(db, user_id: str, grants: list[tuple[str, list[str]]]) -> None:
+    def _check_grants(grants: list[tuple[str, list[str]]]) -> None:
         for _camera, actions in grants:
             if not set(actions) <= set(ACTIONS):
                 raise AccountError("this hub supports only view_live, view_archive and ptz", "unsupported_action")
+
+    def _replace_grants(self, db, user_id: str, grants: list[tuple[str, list[str]]]) -> None:
+        self._check_grants(grants)
+        before = {(r["camera_id"], r["action"]) for r in
+                  db.execute("SELECT camera_id, action FROM grants WHERE user_id=?", (user_id,))}
+        wanted = {(camera_id, action) for camera_id, actions in grants for action in actions}
+        # Only removals are journaled. A grant made after a backup is not restored, which fails closed.
+        for camera_id, action in sorted(before - wanted):
+            self.journal.record("grant", user_id=user_id, camera_id=camera_id, action=action)
         db.execute("DELETE FROM grants WHERE user_id=?", (user_id,))
-        for camera_id, actions in grants:
-            for action in actions:
-                db.execute("INSERT OR IGNORE INTO grants(user_id, camera_id, action) VALUES (?,?,?)",
-                           (user_id, camera_id, action))
+        for camera_id, action in sorted(wanted):
+            db.execute("INSERT OR IGNORE INTO grants(user_id, camera_id, action) VALUES (?,?,?)",
+                       (user_id, camera_id, action))
+
+    def revoke_camera_grants(self, db, camera_id: str) -> None:
+        """Remove every grant on a camera that is being removed, and journal each one as revoked."""
+        rows = db.execute("SELECT user_id, action FROM grants WHERE camera_id=?", (camera_id,)).fetchall()
+        for row in rows:
+            self.journal.record("grant", user_id=row["user_id"], camera_id=camera_id, action=row["action"])
+        db.execute("DELETE FROM grants WHERE camera_id=?", (camera_id,))
 
     def replace_grants(self, user_id: str, grants: list[tuple[str, list[str]]]) -> list[dict]:
         with self.db.connect() as db:
@@ -510,7 +548,10 @@ class Accounts:
                        "absolute_expires, recent_until) VALUES (?,?,?,?,?,?,?)", row)
         return token, Session(user, row[0], csrf, now, now, row[5], row[6])
 
-    def load_session(self, token: str) -> Session | None:
+    def load_session(self, token: str, *, renew: bool = True) -> Session | None:
+        """The live session for a token, or None. `renew=False` checks the session without moving its
+        idle timer: a background check, such as a stream asking again, must not keep an unattended
+        browser session alive. Expiry, revocation and a disabled account apply either way."""
         now = int(self.now())
         token_hash = self._hash(token)
         with self.db.connect() as db:
@@ -526,7 +567,7 @@ class Accounts:
                 db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
                 return None
             last_seen = row["last_seen"]
-            if now - last_seen >= 30:   # keep write traffic low
+            if renew and now - last_seen >= 30:   # keep write traffic low
                 db.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, token_hash))
                 last_seen = now
         user = User(row["user_id"], row["user_name"], row["display_name"], row["role"], row["status"],

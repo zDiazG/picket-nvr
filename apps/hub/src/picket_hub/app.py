@@ -26,10 +26,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import VERSION
 from .archive import Archive, MAX_PLAYLIST_SPAN, format_utc, hls_playlist, json_playlist, parse_utc
 from .accounts_api import account_routes
+from .access_journal import JournalError
 from .auth import Accounts, AccountError, Session, Throttle, User, utc
 from .config import CameraConfig, Config
 from .camera_admin import camera_routes
 from .contract_routes import in_contract
+from .node_errors import failure_parts
 from .db import Database
 from .live import STREAM_NAME, CodecUnsupported, LiveManager, LiveUnavailable, TooManySessions
 from .nodes import NodeMonitor, camera_state, node_routes
@@ -194,7 +196,7 @@ def storage_error(exc: Exception) -> ApiError:
         if exc.status in (400, 409) and exc.code:
             return ApiError(400 if exc.status == 400 else 409, exc.code if re.fullmatch(r"[a-z][a-z0-9_]*", exc.code)
                             else "bad_request", exc.message or "the storage node refused the request")
-    return ApiError(503, "node_unreachable", "the storage node cannot be reached")
+    return ApiError(*failure_parts(exc))
 
 
 def prepare_setup_token(hub: "Hub") -> None:
@@ -273,6 +275,12 @@ def create_app(config: Config) -> FastAPI:
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError):
         return error_response(request, exc.status, exc.code, exc.message, exc.headers, exc.extra)
+
+    @app.exception_handler(JournalError)
+    async def journal_unavailable(request: Request, exc: JournalError):
+        # Raised before the database change it describes is committed, so nothing was changed.
+        return error_response(request, 503, "journal_unavailable",
+                              "the access journal cannot be written; nothing was changed")
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError):
@@ -498,8 +506,12 @@ def create_app(config: Config) -> FastAPI:
 
     async def owned_live_session(session_id: str, session: Session):
         """The live session, touched, for its owner or an admin who still holds the grant."""
-        found = hub.live.touch(session_id) if UUID.match(session_id) else None
-        if found is None or (found.user_id != session.user.id and not session.user.is_admin):
+        # Ownership is decided before the session is touched: a stranger's request must not extend it.
+        known = hub.live.sessions.get(session_id) if UUID.match(session_id) else None
+        if known is None or (known.user_id != session.user.id and not session.user.is_admin):
+            raise ApiError(404, "not_found", "no such live session")
+        found = hub.live.touch(session_id)
+        if found is None:
             raise ApiError(404, "not_found", "no such live session")
         if "view_live" not in await run_in_threadpool(hub.accounts.actions_for, session.user, found.camera_id):
             hub.live.end(session_id)
@@ -518,9 +530,10 @@ def create_app(config: Config) -> FastAPI:
 
             async def still_allowed() -> bool:
                 """The same checks the stream passed when it opened: the browser session is valid and
-                the account still holds the live grant. Asked again while the stream stays open."""
+                the account still holds the live grant. Asked again while the stream stays open. The
+                check does not renew the browser session's idle timer."""
                 def check() -> bool:
-                    current = hub.accounts.load_session(token) if token else None
+                    current = hub.accounts.load_session(token, renew=False) if token else None
                     return (current is not None and not current.user.must_change_password
                             and "view_live" in hub.accounts.actions_for(current.user, found.camera_id))
                 return await run_in_threadpool(check)

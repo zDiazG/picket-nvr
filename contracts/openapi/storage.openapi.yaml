@@ -1444,7 +1444,7 @@ components:
         code:
           type: string
           pattern: "^[a-z][a-z0-9_]*$"
-          examples: [not_found, window_too_large, checksum_conflict]
+          examples: [not_found, unknown_route, window_too_large, checksum_conflict]
         message:
           type: string
           maxLength: 500
