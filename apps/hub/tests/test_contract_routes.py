@@ -4,6 +4,8 @@ is either declared there or listed as internal with a reason."""
 from pathlib import Path
 
 import yaml
+from fastapi import APIRouter, FastAPI
+from starlette.routing import Route, WebSocketRoute
 
 from picket_hub.contract_routes import CONTRACT_VERSION, INTERNAL, OPERATIONS
 from tests.conftest import make_config, running
@@ -11,6 +13,7 @@ from tests.conftest import make_config, running
 API = "/api/v1"
 SPEC = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "hub.openapi.yaml"
 METHODS = ("get", "put", "post", "patch", "delete")
+HTTP_METHODS = {method.upper() for method in METHODS}
 
 
 def specification() -> dict:
@@ -22,15 +25,44 @@ def declared() -> set[tuple[str, str]]:
             for method in item if method in METHODS}
 
 
+def routes_of(routes):
+    """The routes in a route table. Newer FastAPI wraps an included router in one object that holds
+    the router's own routes, so those are read in its place."""
+    for route in routes:
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            yield from routes_of(inner.routes)
+        else:
+            yield route
+
+
 def served(app) -> set[tuple[str, str]]:
-    """The operations the hub serves, from its own OpenAPI document. The catch-all that answers 501
-    and 404 is left out. A route hidden from the schema would not be checked."""
+    """The operations the hub serves, from its route table. A route hidden from the OpenAPI schema is
+    still listed. The catch-all that answers 501 and 404 is left out, and a websocket route is listed
+    as WS, which no declared operation matches."""
     found = set()
-    for path, item in app.openapi()["paths"].items():
-        if not path.startswith(API) or "{rest}" in path:
+    for route in routes_of(app.routes):
+        path = getattr(route, "path", "")
+        if not path.startswith(API) or "{rest" in path:
             continue
-        found |= {(method.upper(), path[len(API):]) for method in item if method in METHODS}
+        if isinstance(route, WebSocketRoute):
+            found.add(("WS", path[len(API):]))
+        elif isinstance(route, Route):
+            found |= {(method, path[len(API):]) for method in route.methods if method in HTTP_METHODS}
     return found
+
+
+def test_a_route_hidden_from_the_schema_is_still_served_and_listed():
+    app = FastAPI()
+    router = APIRouter(prefix=API)
+
+    @router.get("/hidden", include_in_schema=False)
+    def hidden():
+        return {}
+
+    app.include_router(router)
+    assert ("GET", "/hidden") in served(app)
+    assert not any(path.endswith("/hidden") for path in app.openapi()["paths"])
 
 
 def test_the_route_list_is_the_declared_operations():
