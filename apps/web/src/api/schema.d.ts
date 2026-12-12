@@ -2210,7 +2210,12 @@ export interface components {
             vendor?: string;
             /** @description Read the stream after applying and roll back on failure. Absent means true. */
             verify?: boolean;
-        };
+            /** @description Login with password, forwarded to the node once. Write-only; never returned, logged or audited. */
+            username?: string;
+            password?: string;
+            /** @description Reuse the login of another camera on the same storage node. */
+            use_login_of?: components["schemas"]["Identifier"];
+        } & (unknown | unknown | unknown);
         Group: {
             id: components["schemas"]["Identifier"];
             name: string;
