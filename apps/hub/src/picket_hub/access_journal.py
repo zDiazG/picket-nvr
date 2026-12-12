@@ -26,8 +26,8 @@ A restore replays the entries in order: a grant entry deletes that grant, a user
 role or status it names, a deleted account goes with its grants, and a password entry sets the
 hash, the emergency verifier and the must-change flag it names. Sessions are not replayed: a
 restore ends all of them, so every browser signs in again. The journal holds the hash and the
-verifier, so it is kept at the database's file mode or stricter, and `record` refuses a journal that
-is more open than the database.
+verifier, so it is kept no more open than the database file, and `record` refuses a journal that is
+more open than the database file or that the process user does not own.
 
 Entries are written before the database change they describe is committed. If the process stops in
 between, the journal may hold a revocation the database never made. The restore then removes access
@@ -54,6 +54,7 @@ ACTIONS = ("view_live", "view_archive", "ptz")
 
 UNWRITABLE = "the access journal cannot be written"
 WIDER = "the access journal is more open than the database"
+OWNER = "the access journal is owned by another user; run the hub and its admin commands as the service user"
 
 
 class JournalError(ValueError):
@@ -73,12 +74,14 @@ class AccessJournal:
 
     def record(self, kind: str, **fields) -> None:
         """Append one entry and fsync it. When the write fails, the file is cut back to its size before the
-        write, so a partial line never stays in it, and JournalError is raised."""
+        write when possible, and JournalError is raised. A crash in the middle of a write can leave a partial
+        last line; parse skips it."""
         if kind not in KINDS:
             raise JournalError(f"unknown journal kind {kind!r}")
         line = json.dumps({"at": _stamp(self.now()), "kind": kind, **fields}, sort_keys=True) + "\n"
         try:
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            # O_NOFOLLOW: a symlink at the journal's path is refused, not written through.
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         except OSError:
             raise JournalError(UNWRITABLE) from None
         try:
@@ -96,17 +99,20 @@ class AccessJournal:
         finally:
             os.close(fd)
 
-
     def _check_mode(self, fd: int) -> None:
-        """The journal may not be more open than the database: a permission bit the database file lacks is
-        refused. The hub creates both files 0600, so this only fails when someone widened the journal."""
+        """The journal must belong to the process user, and may not be more open than the database: a permission
+        bit the database file lacks is refused. The hub creates both files 0600, so this only fails when someone
+        widened the journal or ran a command as another user, which created the file under that user."""
+        stat_result = os.fstat(fd)
+        if stat_result.st_uid != os.geteuid():
+            raise JournalError(OWNER)
         if self.database is None:
             return
         try:
             allowed = stat.S_IMODE(os.stat(self.database).st_mode)
         except OSError:
             raise JournalError(UNWRITABLE) from None
-        if stat.S_IMODE(os.fstat(fd).st_mode) & ~allowed:
+        if stat.S_IMODE(stat_result.st_mode) & ~allowed:
             raise JournalError(WIDER)
 
 
@@ -151,6 +157,24 @@ def _check(entry: dict) -> None:
         raise JournalError("unknown kind")
     if not isinstance(entry.get("user_id"), str):
         raise JournalError("no user")
+
+
+def prune(entries: list[dict]) -> list[dict]:
+    """The entries that still change the restored state. Only the last password entry of each account counts,
+    and an account that is deleted in the journal takes none of its password entries. Replay gives the same result
+    with them removed, so the restored journal stays short."""
+    deleted = {e["user_id"] for e in entries if e["kind"] == "user" and e.get("deleted")}
+    last: dict[str, int] = {}
+    for index, entry in enumerate(entries):
+        if entry["kind"] == "password":
+            last[entry["user_id"]] = index
+    return [entry for index, entry in enumerate(entries)
+            if entry["kind"] != "password" or (entry["user_id"] not in deleted and last[entry["user_id"]] == index)]
+
+
+def dump(entries: list[dict]) -> str:
+    """The journal text for these entries, one sorted JSON object per line."""
+    return "".join(json.dumps(entry, sort_keys=True) + "\n" for entry in entries)
 
 
 def merge(older: str, newer: str) -> str:

@@ -21,7 +21,8 @@ restored with warnings, 2 refused.
 
 A restore never overwrites the host's access journal. It merges the journal in the archive with
 the host's copy and replays the result on the restored database, so revoked grants, roles and
-accounts stay revoked, and a password changed after the backup keeps its new hash. A grant made
+accounts stay revoked, and a password changed after the backup keeps its new hash. Only the last password
+entry of each account is replayed, and a deleted account's password entries are dropped. A grant made
 after the backup is not restored: the journal records revocations and password changes only. It
 also ends every session, and the live state is not carried over, so each browser signs in again.
 See access_journal.py.
@@ -47,7 +48,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from .access_journal import FILE_NAME as JOURNAL_FILE
-from .access_journal import JournalError, merge, parse, replay
+from .access_journal import JournalError, dump, merge, parse, prune, replay
 
 COMPONENT = "hub"
 FORMAT = 1
@@ -368,11 +369,10 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, credential
             archived = staged_state / JOURNAL_FILE
             archive_journal = _read_journal(archived)
             try:
-                journal = merge(archive_journal, host_journal)
-                journal_entries = parse(journal)
+                journal_entries = prune(parse(merge(archive_journal, host_journal)))
             except JournalError as exc:
                 raise BackupError(f"the access journal cannot be read: {exc}") from None
-            _write_private(archived, journal)
+            _write_private(archived, dump(journal_entries))
             database = staged_state / "hub.sqlite3"
             if journal_entries and not database.is_file():
                 raise BackupError("the archive has access changes but no hub database to apply them to")
