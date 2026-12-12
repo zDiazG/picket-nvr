@@ -837,14 +837,14 @@ export interface paths {
         post?: never;
         /**
          * Remove a camera from every node, choosing what happens to its footage.
-         * @description keep_footage is required, so the choice is never implied. When true, storage keeps the footage until retention removes it. The storage node removes the camera's managed entry and credential file and stops its recorder; the camera's grants and live sessions go with it. Each node's result is reported; when the storage node does not answer or refuses, the answer is 207 with status failed, the camera stays as it was and the request can be repeated. keep_footage=false is refused with 422 footage_removal_unsupported until media deletion with a camera exists (ADR-0014). A camera that the hub's own configuration file defines, or that the storage node's main configuration file or an operator drop-in defines, is refused with 409 (camera_configured, defined_by_main_file, defined_by_operator). Audited.
+         * @description keep_footage is required, so the choice is never implied. When true, storage keeps the footage until retention removes it. The storage node removes the camera's managed entry and credential file and stops its recorder; the camera's grants and live sessions go with it. Each node's result is reported; when the storage node does not answer or refuses, the answer is 207 with status failed and the camera stays as it was. When the storage node has removed the camera but the access journal cannot record the revocation of its grants, the answer is 207 with status partial: the camera stays listed with its grants until the request is repeated. The request can be repeated in both cases. keep_footage=false is refused with 422 footage_removal_unsupported until media deletion with a camera exists (ADR-0014). A camera that the hub's own configuration file defines, or that the storage node's main configuration file or an operator drop-in defines, is refused with 409 (camera_configured, defined_by_main_file, defined_by_operator). Audited.
          */
         delete: operations["deleteCamera"];
         options?: never;
         head?: never;
         /**
          * Change a camera's name, group, 24/7 profile, address or vendor.
-         * @description group_id changes on the hub only. storage_profile, address, vendor and name are forwarded to the storage node, which applies them to new segments only, restarts only this camera's recorder and rolls back when the stream test fails (422 with the node's code). Detection settings stay on the node settings routes. A bare host (no port) is refused with 400 port_required by the storage node, and the hub passes that on. Audited.
+         * @description group_id changes on the hub only. storage_profile, address, vendor and name are forwarded to the storage node, which applies them to new segments only, restarts only this camera's recorder and rolls back when the stream test fails (422 with the node's code). Detection settings stay on the node settings routes. A bare host (no port) is refused with 400 port_required by the storage node, and the hub passes that on. A change to address, vendor, verify or the login (username, password, use_login_of) needs a recent sign-in, otherwise the answer is 403 recent_sign_in_required. Audited.
          */
         patch: operations["patchCamera"];
         trace?: never;
@@ -2922,6 +2922,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description The access journal cannot be written (code journal_unavailable). The change is refused and the database is unchanged. A change recorded in the journal before the failure stays there and takes effect when a backup is restored. */
+        JournalUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description The node the route needs does not answer, or has no recent data. The code is node_unreachable, camera_offline or, for PTZ, ptz_unavailable (the node answers but the camera's control connection is down). */
         NodeUnreachable: {
             headers: {
@@ -3111,6 +3120,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["JournalUnavailable"];
         };
     };
     startTotpEnrolment: {
@@ -3445,6 +3455,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            503: components["responses"]["JournalUnavailable"];
         };
     };
     patchUser: {
@@ -3476,6 +3487,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            503: components["responses"]["JournalUnavailable"];
         };
     };
     approveUser: {
@@ -3508,6 +3520,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Refused"];
+            503: components["responses"]["JournalUnavailable"];
         };
     };
     rejectUser: {
@@ -3532,6 +3545,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            503: components["responses"]["JournalUnavailable"];
         };
     };
     resetUserPassword: {
@@ -3560,6 +3574,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["JournalUnavailable"];
         };
     };
     resetUserTotp: {
@@ -3606,6 +3621,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["JournalUnavailable"];
         };
     };
     putUserGrants: {
@@ -3637,6 +3653,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Refused"];
+            503: components["responses"]["JournalUnavailable"];
         };
     };
     listGrants: {
@@ -4405,7 +4422,7 @@ export interface operations {
                     "application/json": components["schemas"]["CameraApplyResult"];
                 };
             };
-            /** @description A node did not remove the camera. status is failed and the camera is unchanged. */
+            /** @description A node did not remove the camera: status is failed and the camera is unchanged. The storage node removed the camera but the access journal cannot record the grant revocations: status is partial, and repeating the request finishes the removal. */
             207: {
                 headers: {
                     [name: string]: unknown;
