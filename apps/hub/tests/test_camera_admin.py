@@ -116,6 +116,40 @@ def test_patch_passes_on_node_conflicts(hub, storage):
     assert hub.request("PATCH", f"{API}/cameras/nope", json={"name": "x"}).status_code == 404
 
 
+def test_patch_forwards_a_login_flat_and_never_keeps_it(hub, storage):
+    storage.answers[("PATCH", "/v1/cameras/cam01")] = (200, {"camera": node_camera("cam01"), "applied": APPLIED})
+    response = hub.request("PATCH", f"{API}/cameras/cam01",
+                           json={"address": "192.0.2.99:8000", "username": "u", "password": SECRET})
+    assert response.status_code == 200, response.text
+    assert storage.writes[-1] == {"method": "PATCH", "path": "/v1/cameras/cam01",
+                                  "body": {"address": "192.0.2.99:8000", "username": "u", "password": SECRET}}
+    assert SECRET not in response.text and SECRET not in hub_db_text(hub)
+    assert SECRET not in hub.get(f"{API}/audit").text
+    # a login alone is a credential change on the same host: the node is called
+    assert hub.request("PATCH", f"{API}/cameras/cam01", json={"use_login_of": "cam02"}).status_code == 200
+    assert storage.writes[-1]["body"] == {"use_login_of": "cam02"}
+
+
+def test_patch_passes_on_the_nodes_login_required(hub, storage):
+    storage.answers[("PATCH", "/v1/cameras/cam01")] = (422, {"code": "login_required", "message": "a new host needs "
+                                                             "a login", "request_id": "x"})
+    response = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.99:8000"})
+    assert response.status_code == 422 and response.json()["code"] == "login_required"
+
+
+@pytest.mark.parametrize("login", [
+    {"username": "u"},
+    {"password": SECRET},
+    {"username": "u", "password": SECRET, "use_login_of": "cam02"},
+])
+def test_patch_login_must_be_a_pair_or_a_reference(hub, storage, login):
+    writes = len(storage.writes)
+    refused = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.99:8000", **login})
+    assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
+    assert SECRET not in refused.text
+    assert len(storage.writes) == writes
+
+
 def test_credentials_are_write_only_and_audited_without_the_value(hub, storage):
     storage.answers[("PUT", "/v1/cameras/cam01/credentials")] = (200, {"camera": node_camera("cam01"),
                                                                        "applied": APPLIED})

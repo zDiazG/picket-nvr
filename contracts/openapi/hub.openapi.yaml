@@ -5393,6 +5393,36 @@ components:
         verify:
           description: Read the stream after applying and roll back on failure. Absent means true.
           type: boolean
+        username:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+          pattern: "^[^:\\r\\n]+$"
+          description: Login with password, forwarded to the node once. Write-only; never returned, logged or audited.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+          pattern: "^[^\\r\\n]+$"
+        use_login_of:
+          description: Reuse the login of another camera on the same storage node.
+          $ref: "#/components/schemas/Identifier"
+      oneOf:
+        - not:
+            anyOf:
+              - required: [username]
+              - required: [password]
+              - required: [use_login_of]
+        - required: [username, password]
+          not:
+            required: [use_login_of]
+        - required: [use_login_of]
+          not:
+            anyOf:
+              - required: [username]
+              - required: [password]
     Group:
       type: object
       required: [id, name, camera_ids]
