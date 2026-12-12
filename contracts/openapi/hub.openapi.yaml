@@ -251,6 +251,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /me/totp:
     post:
       operationId: startTotpEnrolment
@@ -767,6 +769,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/totp:
     delete:
       operationId: resetUserTotp
@@ -3826,8 +3830,8 @@ components:
     JournalUnavailable:
       description: >
         The access journal cannot be written (code journal_unavailable). The change is refused and the
-        database is unchanged. A removal of access recorded in the journal before the failure stays there
-        and takes effect when a backup is restored.
+        database is unchanged. A change recorded in the journal before the failure stays there and takes
+        effect when a backup is restored.
       content:
         application/json:
           schema:

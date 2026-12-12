@@ -110,9 +110,13 @@ whole; each schema also carries its major version in its `$id`.
   `journal_unavailable`. The change is refused and the database is unchanged. `DELETE /cameras/{camera_id}`
   answers 207 with status `partial` when the storage node removed the camera but the access journal
   cannot record the grant revocations; repeating the request finishes the removal.
+- Hub OpenAPI: `POST /users/{user_id}/password-reset` and `PUT /me/password` can answer 503
+  `journal_unavailable`. The password is unchanged, and the change is recorded so a restored backup keeps it.
 
 ### Changed
 
+- Storage OpenAPI: a route the node does not serve answers 404 `unknown_route`. It answered `not_found`,
+  the code of a camera the node does not have. The `Error` example list names `unknown_route`.
 - Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`
   (it was `secondary`), matching `main`. Requests still accept `primary` and `secondary`
   as aliases of `main` and `sub`.
