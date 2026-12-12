@@ -37,7 +37,9 @@ name==version with --hash=sha256 values, pip runs with --require-hashes, --only-
 --no-deps, and no index, config file or cache is read or kept. Last, root makes the venv root-owned
 and not writable by others. The venv is not checked again at start: root ownership is the protection.
 It is not part of the release tree digest (.tree-sha256), which covers the source tree only. A venv that already exists is
-refused, and a failed build removes its partial venv. Network access to the package index (PyPI by
+refused, and a failed build removes its partial venv. An existing release directory is kept only when its files still
+match .tree-sha256; a mismatch or a missing record is refused. Stage directories a crashed install left behind are
+removed on the next install. Network access to the package index (PyPI by
 default) is needed at this step only.
 
 Exit status: 0 done, 2 refused (bad verb or argument), 1 failed.
@@ -170,14 +172,29 @@ class Failed(Exception):
     """The request was valid but the system call failed."""
 
 
-def tree_digest(base: Path) -> str:
+# Top-level names the deploy adds after the tree is installed: the digest record, the lock file and the venv.
+RELEASE_MARKERS = frozenset({".tree-sha256", "requirements.lock", "venv"})
+# Stage directories the helper makes for an install: tempfile.mkdtemp(prefix=".picket-tree-").
+STAGE_NAME = re.compile(r"^\.picket-tree-[a-z0-9_]{8}\Z")
+
+
+def tree_digest(base: Path, skip_top: frozenset[str] = frozenset()) -> str:
+    """Digest of the files under base, without bytecode or __pycache__, and without the top-level
+    names in skip_top. A symlink or any other entry that is not a file or directory is an error."""
     outer = hashlib.sha256()
     for current, dirs, files in os.walk(base):
-        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
-        for name in sorted(files):
+        top = Path(current) == Path(base)
+        for d in dirs:
+            if Path(current, d).is_symlink():
+                raise ValueError(f"unsupported entry in release tree: {Path(current, d).relative_to(base)}")
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not (top and d in skip_top))
+        files = sorted(f for f in files if not (top and f in skip_top))
+        for name in files:
             if name.endswith(".pyc"):
                 continue
             path = Path(current) / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"unsupported entry in release tree: {path.relative_to(base)}")
             inner = hashlib.sha256(path.read_bytes()).hexdigest()
             outer.update(f"{path.relative_to(base).as_posix()}\0{inner}\n".encode())
     return outer.hexdigest()
@@ -414,7 +431,9 @@ class Helper:
         real, prefix = self.resolve(dest, media_ok=False)
         if not inside(dest, "/opt/picket") or dest == "/opt/picket":
             raise Refused("trees install under /opt/picket only")
+        self._sweep_stages(real.parent)
         if os.path.lexists(real):
+            self._check_existing_tree(real)
             return "kept existing tree"
         source = self.real(self.check_text_path(src))
         if not source.is_dir() or source.is_symlink() or os.lstat(source).st_uid not in self.trusted_uids:
@@ -450,6 +469,33 @@ class Helper:
         finally:
             shutil.rmtree(stage, ignore_errors=True)
         return "installed"
+
+    def _check_existing_tree(self, real: Path) -> None:
+        """An existing release directory is kept only while its files still match the digest recorded when
+        it was installed. Anything else, including a directory with no record, is refused."""
+        marker = real / ".tree-sha256"
+        if real.is_symlink() or not real.is_dir() or marker.is_symlink() or not marker.is_file():
+            raise Refused("release directory exists without a .tree-sha256 record; move it aside or check it by hand")
+        recorded = marker.read_text(encoding="utf-8").strip()
+        try:
+            actual = tree_digest(real, RELEASE_MARKERS)
+        except ValueError as exc:
+            raise Refused(f"release directory exists and cannot be verified: {exc}") from None
+        if actual != recorded:
+            raise Refused("release directory exists with other content than its .tree-sha256 record")
+
+    def _sweep_stages(self, parent: Path) -> None:
+        """Remove the stage directories a crashed install left in the release parent. Only directories
+        the helper itself makes are removed: the name must match, the entry must be a real directory and
+        it must belong to root (the helper's uid). Anything else with a similar name is left alone."""
+        if not parent.is_dir() or parent.is_symlink():
+            return
+        for entry in os.scandir(parent):
+            if not STAGE_NAME.match(entry.name):
+                continue
+            info = os.lstat(entry.path)
+            if stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid():
+                shutil.rmtree(entry.path)
 
     def _copy_tree_nofollow(self, source: Path, target: Path) -> None:
         """Copy a tree entry by entry. Every file is opened with O_NOFOLLOW and rechecked, so a

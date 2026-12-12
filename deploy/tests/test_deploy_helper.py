@@ -231,6 +231,44 @@ class HelperTests(unittest.TestCase):
         self.assertFalse((self.root / "opt/picket/storage/1.0").exists())
         self.assertEqual(list((self.root / "opt/picket/storage").iterdir()), [])
 
+    def test_install_tree_refuses_an_existing_tree_that_differs_from_its_record(self) -> None:
+        self.make_tree()
+        (self.root / "opt/picket/storage").mkdir()
+        self.helper.dispatch(["install-tree", "/work/src", "/opt/picket/storage/1.0"])
+        dest = self.root / "opt/picket/storage/1.0"
+        (dest / "pkg/mod.py").write_text("x = 2\n")
+        self.refused("install-tree", "/work/src", "/opt/picket/storage/1.0")
+        self.assertEqual((dest / "pkg/mod.py").read_text(), "x = 2\n", "the refused tree is left as it is")
+
+    def test_install_tree_refuses_an_existing_directory_without_a_record_or_with_a_link(self) -> None:
+        self.make_tree()
+        (self.root / "opt/picket/storage/1.0/pkg").mkdir(parents=True)
+        self.refused("install-tree", "/work/src", "/opt/picket/storage/1.0")   # no .tree-sha256 at all
+        self.helper.dispatch(["install-tree", "/work/src", "/opt/picket/storage/2.0"])
+        (self.root / "opt/picket/storage/2.0/pkg/extra").symlink_to(self.outside)
+        self.refused("install-tree", "/work/src", "/opt/picket/storage/2.0")
+
+    def test_install_tree_sweeps_only_the_helpers_own_stage_directories(self) -> None:
+        self.make_tree()
+        parent = self.root / "opt/picket/storage"
+        parent.mkdir()
+        own = parent / ".picket-tree-abcd1234"          # what a crashed install leaves
+        own.mkdir()
+        (own / "half.py").write_text("partial")
+        (parent / ".picket-tree-keep").mkdir()           # wrong length: not the helper's name
+        (parent / ".picket-tree-ABCD1234").mkdir()        # upper case: not the helper's name
+        (parent / "picket-tree-abcd1234").mkdir()         # no leading dot
+        (parent / ".picket-tree-abcdefgh").write_text("a file, not a stage")
+        outside_dir = self.outside / "precious"
+        outside_dir.mkdir()
+        (outside_dir / "keep.txt").write_text("keep")
+        (parent / ".picket-tree-zz99zz99").symlink_to(outside_dir)   # a link with the right name
+        self.assertEqual(self.helper.dispatch(["install-tree", "/work/src", "/opt/picket/storage/1.0"]), "installed")
+        names = sorted(p.name for p in parent.iterdir())
+        self.assertEqual(names, [".picket-tree-ABCD1234", ".picket-tree-abcdefgh", ".picket-tree-keep",
+                                 ".picket-tree-zz99zz99", "1.0", "picket-tree-abcd1234"])
+        self.assertEqual((outside_dir / "keep.txt").read_text(), "keep", "a link is never followed")
+
     # units, tmpfiles, accounts, packages, systemctl
     def good_unit(self) -> str:
         return unit.render_unit(fakes.make_descriptor())

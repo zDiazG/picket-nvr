@@ -177,7 +177,8 @@ Hub and vision have no migration step.
    `upgrading` entry that records whether the unit was running; once the backup is verified, the entry
    also names the backup. A failure at any step restores the backup when the migration had started,
    switches `current` back and restarts the previous release. The new release directory stays
-   installed.
+   installed. An existing release directory is reused only while its files still match its
+   `.tree-sha256` record; otherwise the upgrade is refused before the unit stops.
 
 3. To roll back to the release before the last upgrade, run:
 
@@ -196,7 +197,7 @@ Hub and vision have no migration step.
    restore with a warning.
 
    If an upgrade stopped before it finished, `upgrade` reports the unfinished upgrade and refuses to
-   run again, except in one case. Without a recorded backup nothing on disk changed: a rerun of
+   run again, except in one case. Without a recorded backup no migration ran and the new release directory may exist: a rerun of
    `upgrade` clears the entry, starts the unit again if it was running before the upgrade, and then
    asks for a new run. With a recorded backup, run `picket-deploy rollback --yes` while `current`
    points at either release; it restores the backup and starts the unit if it was running. In any

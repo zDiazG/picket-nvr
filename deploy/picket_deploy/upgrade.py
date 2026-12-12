@@ -15,8 +15,8 @@ the deploy history.
 The record holds an "upgrading" entry from before the unit stops, with whether the unit was
 running, and the backup once it is verified. Recovery runs for any exception and restores the
 record as it was once the previous version runs again. If the recovery itself fails, or the process
-dies mid-upgrade, the entry stays. A rerun then clears it when no backup exists yet (nothing on disk
-changed; the unit is started again if it was running) and otherwise refuses. Rollback restores the
+dies mid-upgrade, the entry stays. A rerun then clears it when no backup exists yet (no migration ran;
+the unit is started again if it was running) and otherwise refuses. Rollback restores the
 backup from either side of the link.
 """
 
@@ -30,7 +30,7 @@ from pathlib import Path
 from . import component, records
 from .apply import EXIT_FAILED, EXIT_LOCKED, EXIT_OK, EXIT_REFUSED, LockError, append_history, deploy_lock
 from .descriptor import Descriptor
-from .host import Host
+from .host import RELEASE_MARKERS, Host
 from .runner import RootRunner, RunnerError, Step
 
 class Unhealthy(RuntimeError):
@@ -91,6 +91,21 @@ def _checks(desc: Descriptor, host: Host, out, reader=None) -> tuple[int, int] |
         if not same:
             out(f"upgrade: refused, version {desc.release_version} is installed with other content; "
                 f"bump {desc.role}.release_version")
+            return None
+    if host.exists(desc.install_dir):
+        # The helper keeps an existing release directory only if it still matches its record. Checking here
+        # refuses before the unit stops; the helper checks again when it installs.
+        if installed is None:
+            out(f"upgrade: refused, {desc.install_dir} exists without its .tree-sha256 record; "
+                "move it aside or check it by hand")
+            return None
+        try:
+            intact = host.tree_digest(desc.install_dir, RELEASE_MARKERS) == installed.strip()
+        except ValueError as exc:
+            out(f"upgrade: refused, {desc.install_dir} cannot be verified: {exc}")
+            return None
+        if not intact:
+            out(f"upgrade: refused, {desc.install_dir} differs from its .tree-sha256 record")
             return None
     new_layout = component.release_layout(host, source, desc.role)
     if new_layout is None:
@@ -206,12 +221,12 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
 
 
 def _unfinished(desc, host, runner, state_dir, record, marker, prev, health_timeout, out, now) -> int:
-    """A previous upgrade did not finish. Before its backup nothing on disk changed: the unit runs again
-    as it was and the entry goes. After the backup the data may have been migrated, so this run
+    """A previous upgrade did not finish. Before its backup no migration ran: the unit runs again as it
+    was and the entry goes. After the backup the data may have been migrated, so this run
     refuses and rollback restores the backup."""
     span = f"upgrade from {marker.get('from')} to {marker.get('to')} (recorded {marker.get('time')})"
     if prev == marker.get("from") and not record.get("pre_upgrade_backup"):
-        out(f"upgrade: the {span} stopped before its backup; nothing on disk changed")
+        out(f"upgrade: the {span} stopped before its backup; no migration ran; the new release directory may exist")
         if marker.get("was_active"):
             began = now()
             out(f"upgrade: start {desc.unit_name}")

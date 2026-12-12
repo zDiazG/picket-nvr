@@ -300,6 +300,7 @@ class RecordedSwitchTests(Base):
         rerun = fakes.FakeComponent(self.host, self.desc)
         self.assertEqual(self.go(rerun), EXIT_REFUSED)
         self.assertEqual(rerun.log[:1], ["systemctl:start"], "the rerun starts the unit and changes nothing else")
+        self.assertIn("no migration ran; the new release directory may exist", "\n".join(self.log))
         self.assertNotIn("install-tree", rerun.log)
         self.assertEqual(self.active(), "active")
         self.assertEqual((self.current(), self.data(), self.format()), ("/opt/picket/storage/0.0.9", "data-v1", "1"))
@@ -338,6 +339,34 @@ class RecordedSwitchTests(Base):
         self.assertEqual((self.current(), self.data(), self.format(), self.active()),
                          ("/opt/picket/storage/0.0.9", "data-v1", "1", "active"))
         self.assertIsNone(records.load(self.sb.state)["storage"]["upgrading"])
+
+
+class ExistingReleaseTests(Base):
+    """A release directory that already exists is reused only while it matches its own record."""
+
+    def test_a_directory_that_matches_its_record_is_reused(self) -> None:
+        c = self.component()
+        c.do_install_tree(f"{fakes.SOURCE}/src", "/opt/picket/storage/0.1.0")
+        self.assertEqual(self.go(c), EXIT_OK)
+        self.assertEqual(self.current(), "/opt/picket/storage/0.1.0")
+
+    def test_a_directory_that_differs_from_its_record_is_refused_before_the_unit_stops(self) -> None:
+        c = self.component()
+        c.do_install_tree(f"{fakes.SOURCE}/src", "/opt/picket/storage/0.1.0")
+        (self.host.real("/opt/picket/storage/0.1.0/picket_storage/__init__.py")).write_text("TAMPERED = 1\n")
+        self.assertEqual(self.go(c), EXIT_REFUSED)
+        self.assertNotIn("systemctl:stop", c.log)
+        self.assertIn("differs from its .tree-sha256 record", "\n".join(self.log))
+        self.assertEqual((self.current(), self.active()), ("/opt/picket/storage/0.0.9", "active"))
+        self.assertIsNone(records.load(self.sb.state).get("storage", {}).get("upgrading"))
+
+    def test_a_directory_without_a_record_is_refused_before_the_unit_stops(self) -> None:
+        c = self.component()
+        self.host.real("/opt/picket/storage/0.1.0/picket_storage").mkdir(parents=True)
+        self.assertEqual(self.go(c), EXIT_REFUSED)
+        self.assertNotIn("systemctl:stop", c.log)
+        self.assertIn("exists without its .tree-sha256 record", "\n".join(self.log))
+        self.assertEqual(self.active(), "active")
 
 
 class UpgradeRefusalTests(Base):
