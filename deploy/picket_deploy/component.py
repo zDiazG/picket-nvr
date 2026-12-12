@@ -103,8 +103,8 @@ def verify_step(desc: Descriptor, release_dir: str, archive: str) -> Step:
 
 
 def restore_step(desc: Descriptor, release_dir: str, archive: str, replace: bool = False) -> Step:
-    # No media root here. Storage refuses the live root its archive names (S4), so the helper gives
-    # storage an empty scratch media root in its private stage. Deploy archives carry no clips.
+    # No media root here. Storage refuses the live root its archive names, so the helper gives
+    # storage an empty scratch media root in its private stage. Pre-upgrade archives hold no clips.
     args = ("restore", release_dir, archive, desc.state_dir, desc.etc_dir, desc.credentials_dir,
             desc.service_user) + (("--replace",) if replace else ())
     return Step("restore the backup", "run-component", args)

@@ -12,16 +12,19 @@ previous version. The new release directory stays installed. Rollback restores t
 pre-upgrade backup and switches back on request. Both take the deploy lock and append to
 the deploy history.
 
-The record names the backup and an "upgrading" entry before the link moves. Recovery runs for
-any exception and restores the record as it was once the previous version runs again. If the
-recovery itself fails, or the process dies mid-upgrade, the entry stays: a rerun refuses and
-names the state. Rollback is the way back when the link points at the new version.
+The record holds an "upgrading" entry from before the unit stops, with whether the unit was
+running, and the backup once it is verified. Recovery runs for any exception and restores the
+record as it was once the previous version runs again. If the recovery itself fails, or the process
+dies mid-upgrade, the entry stays. A rerun then clears it when no backup exists yet (nothing on disk
+changed; the unit is started again if it was running) and otherwise refuses. Rollback restores the
+backup from either side of the link.
 """
 
 from __future__ import annotations
 
 import json
 import time
+import traceback
 from pathlib import Path
 
 from . import component, records
@@ -46,14 +49,16 @@ def _systemctl(action: str, desc: Descriptor) -> Step:
     return Step(f"{action} {desc.unit_name}", "systemctl", (action, desc.unit_name))
 
 
-def _begin(state_dir: Path, desc: Descriptor, prev: str, new: str, archive: str | None, now) -> None:
-    """Record the upgrade before the link moves. A rerun then sees it unfinished, and a rollback can
-    find the backup even when this process dies before it writes anything else."""
-    fields = {"previous": prev, "pre_upgrade_backup": None,
-              "upgrading": {"from": prev, "to": new, "time": _stamp(now)}}
-    if archive is not None:
-        fields["pre_upgrade_backup"] = {"path": archive, "from": prev, "to": new, "time": _stamp(now)}
-    records.update_component(state_dir, desc.role, **fields)
+def _begin(state_dir: Path, desc: Descriptor, prev: str, new: str, was_active: bool, now) -> None:
+    """Record the upgrade before the unit stops. A process that dies after that point leaves this
+    entry, which says whether the unit was running, so the next run can act on it."""
+    records.update_component(state_dir, desc.role, previous=prev, pre_upgrade_backup=None,
+                             upgrading={"from": prev, "to": new, "time": _stamp(now), "was_active": was_active})
+
+
+def _record_backup(state_dir: Path, desc: Descriptor, prev: str, new: str, archive: str, now) -> None:
+    records.update_component(state_dir, desc.role,
+                             pre_upgrade_backup={"path": archive, "from": prev, "to": new, "time": _stamp(now)})
 
 
 def upgrade(desc: Descriptor, host: Host, runner: RootRunner, state_dir: Path, *, start: bool = False,
@@ -123,15 +128,7 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
     record = records.load(state_dir).get(desc.role)
     marker = (record or {}).get("upgrading")
     if marker:
-        out(f"upgrade: refused, the upgrade from {marker.get('from')} to {marker.get('to')} "
-            f"(recorded {marker.get('time')}) did not finish; the link points at {prev}")
-        if prev == marker.get("to"):
-            out(f"upgrade: rollback --yes restores the backup and returns to {marker.get('from')}")
-        else:
-            out("upgrade: check the unit and the data against the pre-upgrade backup, then remove the "
-                "\"upgrading\" entry from deploy.json")
-        append_history(state_dir, "upgrade", "refused", [], "unfinished upgrade")
-        return EXIT_REFUSED
+        return _unfinished(desc, host, runner, state_dir, record, marker, prev, health_timeout, out, now)
     if record and record.get("current") not in (None, prev):
         out(f"upgrade: refused, the link points at {prev} and the record says {record['current']}; "
             "reconcile the link or the record")
@@ -161,6 +158,7 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
         return result
 
     try:
+        _begin(state_dir, desc, prev, new, was_active, now)
         if has_state:
             for step in component.backup_dir_steps(desc, host):
                 do(step)
@@ -171,7 +169,7 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
             do(component.backup_step(desc, prev_dir, archive))
             do(component.verify_step(desc, prev_dir, archive))
             progress["backup"] = True
-        _begin(state_dir, desc, prev, new, archive if progress["backup"] else None, now)
+            _record_backup(state_dir, desc, prev, new, archive, now)
         do(Step(f"install release {new}", "install-tree", (source, new_dir)))
         if desc.uses_venv:
             for step in component.venv_steps(desc, new_dir):
@@ -190,6 +188,9 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
             if not ok:
                 raise Unhealthy(f"health check failed: {detail}")
     except Exception as exc:
+        if not isinstance(exc, (RunnerError, Unhealthy)):
+            out("upgrade: unexpected error, traceback follows")
+            out(traceback.format_exc().rstrip())
         return _recover(desc, host, runner, state_dir, exc, prev_dir, archive, was_active, progress, done,
                         health_timeout, out, now, before)
 
@@ -202,6 +203,39 @@ def _upgrade(desc, host, runner, state_dir, start, health_timeout, out, now) -> 
     append_history(state_dir, "upgrade", "ok", done, f"{prev} to {new}{migrated}")
     out(f"upgrade: {prev} to {new} done{migrated}" + ("" if was_active or start else "; the unit was not running and was left stopped"))
     return EXIT_OK
+
+
+def _unfinished(desc, host, runner, state_dir, record, marker, prev, health_timeout, out, now) -> int:
+    """A previous upgrade did not finish. Before its backup nothing on disk changed: the unit runs again
+    as it was and the entry goes. After the backup the data may have been migrated, so this run
+    refuses and rollback restores the backup."""
+    span = f"upgrade from {marker.get('from')} to {marker.get('to')} (recorded {marker.get('time')})"
+    if prev == marker.get("from") and not record.get("pre_upgrade_backup"):
+        out(f"upgrade: the {span} stopped before its backup; nothing on disk changed")
+        if marker.get("was_active"):
+            began = now()
+            out(f"upgrade: start {desc.unit_name}")
+            runner.run(_systemctl("start", desc))
+            ok, detail = component.health(host, desc, began, health_timeout, reader=_root_reader(runner))
+            if not ok:
+                append_history(state_dir, "upgrade", "resume-unhealthy", [], detail)
+                out(f"upgrade: {desc.unit_name} is not healthy ({detail}); the entry stays, check the unit")
+                return EXIT_FAILED
+        records.update_component(state_dir, desc.role, previous=None, upgrading=None)
+        append_history(state_dir, "upgrade", "resumed", [], f"cleared the unfinished upgrade to {marker.get('to')}")
+        out("upgrade: cleared the unfinished upgrade; run upgrade again to retry")
+        return EXIT_REFUSED
+    out(f"upgrade: refused, the {span} did not finish; the link points at {prev}")
+    if record.get("pre_upgrade_backup") and prev in (marker.get("from"), marker.get("to")):
+        out(f"upgrade: rollback --yes restores the backup taken before the upgrade and returns to {marker.get('from')}")
+    elif record.get("pre_upgrade_backup"):
+        out("upgrade: the link points at neither version; check the unit and the data against the backup "
+            "named in pre_upgrade_backup in deploy.json, then remove the \"upgrading\" entry by hand")
+    else:
+        out("upgrade: no backup was recorded; check the unit and the data, then remove the \"upgrading\" "
+            "entry from deploy.json by hand")
+    append_history(state_dir, "upgrade", "refused", [], "unfinished upgrade")
+    return EXIT_REFUSED
 
 
 def _recover(desc, host, runner, state_dir, exc, prev_dir, archive, was_active, progress, done, health_timeout, out,
@@ -257,12 +291,14 @@ def rollback(desc: Descriptor, host: Host, runner: RootRunner, state_dir: Path, 
 
 def _rollback(desc, host, runner, state_dir, yes, health_timeout, out, now) -> int:
     entry = records.load(state_dir).get(desc.role, {})
-    pre, previous = entry.get("pre_upgrade_backup"), entry.get("previous")
+    pre, previous, marker = entry.get("pre_upgrade_backup"), entry.get("previous"), entry.get("upgrading")
     if not pre or not previous:
         out("rollback: refused, no pre-upgrade backup is recorded")
         return EXIT_REFUSED
     current = component.version_of(host.readlink(desc.current_link))
-    if current != pre.get("to"):
+    # An unfinished upgrade may stop with the link on either side: rollback restores from both.
+    allowed = (pre.get("from"), pre.get("to")) if marker else (pre.get("to"),)
+    if current not in allowed:
         out(f"rollback: refused, the backup belongs to the upgrade to {pre.get('to')} and the current version is {current}")
         return EXIT_REFUSED
     prev_dir = f"{desc.install_root}/{previous}"
@@ -276,16 +312,18 @@ def _rollback(desc, host, runner, state_dir, yes, health_timeout, out, now) -> i
         out(f"rollback: refused without --yes. It restores the backup taken before the upgrade ({pre['time']}) and "
             f"discards everything the node wrote since, then switches back to {previous}")
         return EXIT_REFUSED
-    was_active = _active(host, desc)
+    running = _active(host, desc)
+    # An unfinished upgrade records whether the unit ran before its stop; the restore starts it again.
+    restart = bool(marker.get("was_active")) if marker else running
     done: list[Step] = []
     try:
-        for step in ([_systemctl("stop", desc)] if was_active else []) + [
+        for step in ([_systemctl("stop", desc)] if running else []) + [
                 component.restore_step(desc, prev_dir, pre["path"], replace=True),
                 Step(f"point {desc.current_link} at {prev_dir}", "set-symlink", (desc.current_link, prev_dir))]:
             out(f"rollback: {step.description}")
             runner.run(step)
             done.append(step)
-        if was_active:
+        if restart:
             began = now()
             out(f"rollback: start {desc.unit_name}")
             runner.run(_systemctl("start", desc))
