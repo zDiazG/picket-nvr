@@ -83,15 +83,19 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   const requestStart = bounds.startMs;
   const requestEnd = following ? dayBounds(today, timeZone).endMs : bounds.endMs;
   const weekStart = dayBounds(addDays(today, -RECENT_DAYS), timeZone).startMs;
+  // The clip load runs to the end of today whatever the bar shows, so the recent list does not
+  // narrow when the bar is pinned to a past day. Markers outside the bar are not drawn.
+  const todayEnd = dayBounds(today, timeZone).endMs;
   const clipRange = useMemo(
-    () => ({ fromMs: Math.min(requestStart, weekStart), toMs: requestEnd }),
-    [requestStart, weekStart, requestEnd],
+    () => ({ fromMs: Math.min(requestStart, weekStart), toMs: todayEnd }),
+    [requestStart, weekStart, todayEnd],
   );
   // One clip load serves the timeline markers and the recent list; the last answer stays while a new range loads.
   const clips = useRetained(useClips(id, clipRange, 60_000));
   const clipData = clips.status === 'ready' ? clips.data : null;
   const markers = useMemo(() => clipData ?? [], [clipData]);
-  const recentData = useMemo(() => clipData?.filter((c) => c.startMs >= weekStart) ?? null, [clipData, weekStart]);
+  // A clip counts when it overlaps the week, so one that began before the week and ran into it is listed.
+  const recentData = useMemo(() => clipData?.filter((c) => (c.endMs ?? c.startMs) > weekStart) ?? null, [clipData, weekStart]);
   const recentClips: Resource<ClipItem[]> = recentData ? { status: 'ready', data: recentData } : clips;
 
   /** Moves the right edge; reaching the present edge again follows the present. */

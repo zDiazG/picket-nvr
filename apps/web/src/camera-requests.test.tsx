@@ -121,6 +121,32 @@ describe('camera page requests', () => {
     expect(screen.queryByText(/loading/i)).toBeNull();
   });
 
+  it('keeps today\'s clips in the recent list when the bar is pinned to yesterday', async () => {
+    let lastTo = '';
+    const { hub } = await openCamera({
+      'GET /cameras/cam01/clips': ({ url }) => {
+        // Answers the clips that overlap the requested range, as the hub does.
+        const from = Date.parse(url.searchParams.get('from') ?? '');
+        const to = Date.parse(url.searchParams.get('to') ?? '');
+        lastTo = url.searchParams.get('to') ?? '';
+        const hit = [CLIP].filter((c) => Date.parse(c.end) > from && Date.parse(c.start) < to);
+        return json(200, { camera_id: 'cam01', clips: hit, next_cursor: null });
+      },
+    });
+    await waitFor(() => expect(screen.getAllByText(/Front door ·/).length).toBeGreaterThan(0));
+    // Pin the bar to yesterday: today's clip must stay in the recent list.
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier by a day' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(hub.find('GET', '/cameras/cam01/clips').length).toBeGreaterThanOrEqual(1);
+    expect(lastTo).toBe('2026-11-15T00:00:00Z');
+    expect(screen.getAllByText(/Front door ·/).length).toBeGreaterThan(0);
+  });
+
   it('a burst of position updates inside one second does not render the page again', async () => {
     const { bar } = await openCamera();
     fireEvent.pointerUp(bar, { clientX: xAt('2026-11-14T10:00:00Z') });
