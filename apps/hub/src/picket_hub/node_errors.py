@@ -7,7 +7,9 @@ one cause has one code on every route:
 * a timeout, where the node may have applied the request: 504 node_timeout
 * an identity the hub could not prove: 503 node_untrusted
 * a 409 from the node: 409 node_conflict
-* a 404 or a 400 from the node: 404 not_found, 400 invalid_request
+* a 404 from the node: 404 not_found, except the node's unknown_route, which is a node that does not
+  match this hub: 502 node_error
+* a 400 from the node: 400 invalid_request
 * anything else (a 5xx, a status the hub does not know, an interrupted or unreadable answer):
   502 node_error
 
@@ -21,7 +23,9 @@ import re
 from .storage_client import StorageRefused, StorageStatus, StorageUnavailable
 
 RETRY_AFTER = {"Retry-After": "5"}
-URL_CREDENTIALS = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
+# The userinfo ends at the last "@" before the path, so a password that contains "@" is covered. A raw "/" in
+# the password ends the match early; the hub writes logins into URLs percent-encoded, so a "/" arrives as %2F.
+URL_CREDENTIALS = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/]*@")
 
 
 def redact(text: str) -> str:
@@ -39,7 +43,7 @@ def failure_parts(exc: Exception) -> tuple[int, str, str, dict]:
 def _parts(exc: Exception) -> tuple[int, str, str, dict]:
     if isinstance(exc, StorageStatus):
         message = (exc.message or "the storage node refused the request")[:300]
-        if exc.status == 404:
+        if exc.status == 404 and exc.code != "unknown_route":
             return 404, "not_found", message, {}
         if exc.status == 400:
             return 400, "invalid_request", message, {}
