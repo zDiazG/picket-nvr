@@ -130,6 +130,10 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Removed
 
+- Vision OpenAPI: the live relay operations (`POST /v1/cameras/{camera}/live`, and `GET`, `PUT` and
+  `DELETE` on `/v1/live-sessions/{session}`) and their `LiveSession` and `LiveSessionRequest`
+  schemas. The vision node never implemented them and no code calls them; the video comes from the
+  storage node's live relay. The vision document stays at version 0.3.0 in this unreleased set.
 - Hub `UserNotifySettings.browser.system_notification`. Whether a browser shows notifications is
   chosen on each device, because the permission belongs to the browser.
 
