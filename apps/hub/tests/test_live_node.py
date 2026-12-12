@@ -265,6 +265,24 @@ def test_an_unknown_route_on_the_node_is_a_failure_and_not_a_removal(hub, storag
     assert body["status"] == "failed" and body["nodes"][0]["outcome"] == "refused"
     assert hub.get(f"{API}/cameras/cam03").status_code == 200
 
+def test_a_404_that_is_not_no_such_camera_is_a_failure_and_keeps_the_camera_and_its_grants(hub, storage):
+    add_camera(hub, storage)
+    with closing(sqlite3.connect(hub.config.data_dir / "hub.sqlite3")) as db:
+        user = db.execute("SELECT id FROM users LIMIT 1").fetchone()[0]
+        db.execute("INSERT INTO grants(user_id, camera_id, action) VALUES (?, 'cam03', 'view_live')", (user,))
+        db.commit()
+    storage.answers[("DELETE", "/v1/cameras/cam03")] = (404, {"code": "not_found", "message": "no such route",
+                                                              "request_id": "x"})
+    response = delete(hub)
+    assert response.status_code == 207, response.text
+    body = response.json()
+    assert body["status"] == "failed" and body["nodes"][0]["outcome"] == "refused"
+    assert body["nodes"][0]["code"] == "not_found" and body["nodes"][0]["message"] == "no such route"
+    assert hub.get(f"{API}/cameras/cam03").status_code == 200
+    assert rows(hub, "SELECT COUNT(*) FROM grants WHERE camera_id='cam03'") == [(1,)], "the grants stay"
+    assert rows(hub, "SELECT outcome FROM audit WHERE action='camera.delete'") == [("failure",)]
+
+
 def test_only_a_recently_signed_in_admin_may_delete(hub, storage):
     add_camera(hub, storage)
     hub.client.cookies.clear()
