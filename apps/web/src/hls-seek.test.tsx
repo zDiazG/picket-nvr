@@ -49,6 +49,15 @@ describe('archive playback starts at the requested instant', () => {
     expect(video.currentTime).toBe(0);
   });
 
+  it('seeks on a later level when the first one has no program date time', () => {
+    const video = mount(at('2026-11-14T10:09:30Z'));
+    act(() => instances[0]!.emit(LEVEL_LOADED, levelAt(null)));
+    expect(video.currentTime).toBe(0);
+    // The first level gave no time to seek by, so the seek has not happened yet and a later level still does it.
+    act(() => instances[0]!.emit(LEVEL_LOADED, levelAt(at('2026-11-14T10:05:00Z'))));
+    expect(video.currentTime).toBe(270);
+  });
+
   it('leaves the start alone on a live or unrequested player and sends no fixed start position', () => {
     const video = mount();
     act(() => instances[0]!.emit(LEVEL_LOADED, levelAt(at('2026-11-14T10:05:00Z'))));
