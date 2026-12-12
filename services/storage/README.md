@@ -498,7 +498,9 @@ writes one tar archive. It holds:
   and `--end` (UTC with a zone, end exclusive). Every segment that overlaps the range is
   copied with its sidecar. No pins are written, because pins live in the media root. A
   selected segment that is removed during the backup, or whose copy does not match its
-  sidecar, refuses the archive and leaves no archive file behind.
+  sidecar, refuses the archive and leaves no archive file behind. A range is not combined
+  with `--clip` or `--segment-id` (exit 2). The sidecars outside the range are not checked,
+  so a damaged one elsewhere does not refuse the archive.
 - `manifest.json` with the SHA-256 and size of every file, the instance ID, the creation
   time, the format version, and the names of the credential files.
 

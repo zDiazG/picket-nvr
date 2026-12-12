@@ -150,15 +150,18 @@ def _select_clips(root: Path, instance_id: str, clips: list[str], segment_ids: l
             data = json.loads(sidecar.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise BackupError(f"sidecar unreadable: {sidecar.name}") from exc
-        try:
-            # A clip is named by its clip ID. Clips written before the writer used that ID as
-            # segment_id still carry a clip_id that names the file, so they are selected by it.
-            name = data["clip_id"] if data.get("kind") == "clip" else data["segment_id"]
-            ok = (data["instance_id"] == instance_id and name == sidecar.stem
-                  and str(data["relative_path"]).endswith(".mp4"))
-            size, digest, relative = int(data["byte_length"]), str(data["sha256"]), str(data["relative_path"])
-        except (KeyError, TypeError, ValueError):
-            ok = False
+        ok = False
+        if isinstance(data, dict):
+            try:
+                # A clip is named by its clip ID. Clips written before the writer used that ID as
+                # segment_id still carry a clip_id that names the file, so they are selected by it.
+                segment_id = str(data["segment_id"])
+                name = data["clip_id"] if data.get("kind") == "clip" else segment_id
+                ok = (data["instance_id"] == instance_id and name == sidecar.stem
+                      and str(data["relative_path"]).endswith(".mp4"))
+                size, digest, relative = int(data["byte_length"]), str(data["sha256"]), str(data["relative_path"])
+            except (KeyError, TypeError, ValueError):
+                ok = False
         if not ok:
             raise BackupError(f"sidecar is not a committed item of this instance: {sidecar.name}")
         media_path = _under(root, relative, "media path")
@@ -166,10 +169,10 @@ def _select_clips(root: Path, instance_id: str, clips: list[str], segment_ids: l
             raise BackupError(f"sidecar and media path disagree: {sidecar.name}")
         if not media_path.is_file() or media_path.stat().st_size != size:
             raise BackupError(f"media is missing or has the wrong size: {relative}")
-        if data["segment_id"] in seen:
+        if segment_id in seen:
             continue
-        seen.add(data["segment_id"])
-        items.append({"segment_id": data["segment_id"], "relative": relative, "size": size, "sha256": digest,
+        seen.add(segment_id)
+        items.append({"segment_id": segment_id, "relative": relative, "size": size, "sha256": digest,
                       "media": media_path, "sidecar": sidecar})
     return items
 
@@ -183,19 +186,26 @@ def _select_range(root: Path, instance_id: str, camera: str, start: datetime, en
         raise BackupError("the media range is empty: the end must be after the start")
     items = []
     for sidecar in sorted((root / "continuous" / camera).rglob("*.json")):
+        # Only the sidecars that overlap the range are checked in full; a segment outside it may be
+        # damaged without refusing this backup. Its times decide whether it overlaps, so they must parse.
         try:
             data = json.loads(sidecar.read_text(encoding="utf-8"))
+            seg_start, seg_end = parse_utc(data["start_utc"]), parse_utc(data["end_utc"])
+        except (OSError, KeyError, TypeError, ValueError, AttributeError):
+            raise BackupError(f"sidecar is not a committed item of this instance: {sidecar.name}") from None
+        if seg_end <= start or seg_start >= end:
+            continue
+        try:
             ok = (data["instance_id"] == instance_id and data["kind"] == "continuous"
                   and data["camera_id"] == camera and data["segment_id"] == sidecar.stem
                   and str(data["relative_path"]).endswith(".mp4"))
-            seg_start, seg_end = parse_utc(data["start_utc"]), parse_utc(data["end_utc"])
             size, digest, relative = int(data["byte_length"]), str(data["sha256"]), str(data["relative_path"])
-        except (OSError, KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError):
             ok = False
         if not ok:
             raise BackupError(f"sidecar is not a committed item of this instance: {sidecar.name}")
-        if seg_end <= start or seg_start >= end:
-            continue
+        # The root may be a symlink: both sides are compared as resolved paths.
+        sidecar = sidecar.resolve()
         media_path = _under(root, relative, "media path")
         if media_path.with_suffix(".json") != sidecar:
             raise BackupError(f"sidecar and media path disagree: {sidecar.name}")
@@ -225,6 +235,8 @@ def create(*, config_path: Path, state_dir: Path, output: Path, dropin_dir: Path
     if output.exists():
         raise BackupError("the output file already exists")
     output.parent.mkdir(parents=True, exist_ok=True)
+    if media_range is not None and (clips or segment_ids):
+        raise BackupError("a media range cannot be combined with clips or segment IDs: back them up separately")
     wanted = bool(clips or segment_ids or media_range)
     if wanted:
         try:
@@ -468,6 +480,18 @@ def _link_new(temporary: Path, target: Path) -> bool:
     return True
 
 
+def _is_live_root(root: Path, live: Path) -> bool:
+    """True when root is the live root, by path or by the same device and inode, or lies inside it."""
+    resolved, resolved_live = root.resolve(), live.resolve()
+    if resolved == resolved_live or resolved.is_relative_to(resolved_live):
+        return True
+    try:
+        a, b = os.stat(root), os.stat(live)
+    except OSError:
+        return False
+    return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+
 def _media_group(arc: str) -> str:
     """The count group of an archived media file: clips for clips/, continuous for a media range."""
     return "clips" if arc.startswith("media/clips/") else "continuous"
@@ -483,7 +507,7 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, media_root
         raise BackupError("restore needs --media-root: name a scratch media root")
     root = media_root
     archived = manifest.get("media_root")
-    if isinstance(archived, str) and archived and root.resolve() == Path(archived).resolve():
+    if isinstance(archived, str) and archived and _is_live_root(root, Path(archived)):
         raise BackupError("the media root is the live root named in the archive; restore into a scratch root")
     stamp = _stamp(now)
 
@@ -606,7 +630,8 @@ def restore(archive_path: Path, *, state_dir: Path, config_dir: Path, media_root
         present = {p.name for p in credentials_dir.iterdir()}
     missing_credentials = sorted(set(manifest["credentials"]) - present)
     warnings = []
-    if media_state != "intact":
+    has_media = any(p.startswith("media/") and p.endswith(".mp4") for p in entries)
+    if media_state != "intact" and has_media:
         warnings.append(f"media root {media_state}: clips were not restored; initialize media, then reindex")
     if missing_credentials:
         warnings.append("credentials missing: " + ", ".join(missing_credentials))

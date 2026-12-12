@@ -97,6 +97,9 @@ def publish_segment(
     """
     if closed_utc is None and (start_utc is None or end_utc is None):
         raise ValueError("give start_utc and end_utc, or closed_utc")
+    if kind == "clip" and not clip_id:
+        quarantine(root, staged, "not published: a clip needs its clip ID")
+        raise media.MediaError("a clip needs its clip ID")
     failpoint("before_publish", failpoint_at)
     try:
         info = media.probe(staged)
