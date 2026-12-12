@@ -106,7 +106,7 @@ class Base(unittest.TestCase):
 
     def cached(self, offset: int, length: int = 10, camera: str = "cam01", size: int = 400) -> recording.CachedSegment:
         """A segment in the cache, placed as a restart finds one: a media file and its record under
-        ``cache/<camera>/``. Only the mode decision reads the cache; fallback never adds to it."""
+        ``cache/<camera>/``. Nothing adds to the cache at run time, so this places one directly."""
         self.counter += 1
         start, end = T0 + timedelta(seconds=offset), T0 + timedelta(seconds=offset + length)
         segment_id = uuid7(recording.to_ms(end))
@@ -548,16 +548,19 @@ class Restart(Base):
         self.assertEqual(list((spool_dir / ".tmp").iterdir()), [])
         self.assertFalse((spool_dir / "broken.json").exists())
 
-    def test_pending_cache_segments_are_adopted_and_strays_removed(self) -> None:
+    def test_cache_leftovers_move_to_the_spool_on_restart_and_strays_are_removed(self) -> None:
         self.build()
         self.manager.policies["cam01"] = RecordingPolicy("motion", 5, 5)
         seg = self.cached(0)
         stray = self.dir / "cache" / "cam01" / "stray.mp4"
         stray.write_bytes(b"x")
         self.build()
-        self.assertTrue(seg.path.exists())
+        self.assertEqual([i.id for i in self.spooled()], [seg.id], "keep every segment while detection is not built")
+        self.assertFalse(seg.path.exists())
+        self.assertFalse(seg.path.with_suffix(".json").exists())
         self.assertFalse(stray.exists())
-        self.assertEqual(self.manager.state()["cache"]["segments"], 1)
+        self.assertEqual(self.manager.state()["cache"]["segments"], 0)
+        self.assertEqual(self.manager.drain(), 1)
 
     def test_an_item_survives_a_restart_and_is_delivered_once(self) -> None:
         self.segment(0)
@@ -727,7 +730,8 @@ class MissingSpoolFile(Base):
         self.segment(10)
         first, second = self.spooled()
         first.path.unlink()
-        self.assertEqual(self.manager.drain(), 1)
+        with self.assertLogs("picket_vision.recording", "WARNING"):
+            self.assertEqual(self.manager.drain(), 1)
         self.assertEqual(self.spooled(), [], "the missing item's record is dropped with it")
         self.assertNotIn(first.id, self.fake.store)
         self.assertEqual(list(self.fake.store), [second.id])
@@ -735,12 +739,25 @@ class MissingSpoolFile(Base):
         self.assertEqual((state["spool"]["missing"], state["uploaded"]), (1, 1))
         self.assertEqual(state["last_error"], "spooled file missing")
 
+    def test_a_missing_item_is_logged_with_its_id_and_camera_but_not_its_path(self) -> None:
+        self.segment(0)
+        first = self.spooled()[0]
+        first.path.unlink()
+        with self.assertLogs("picket_vision.recording", "WARNING") as logs:
+            self.manager.drain()
+        self.assertEqual(len(logs.records), 1)
+        message = logs.output[0]
+        self.assertIn(first.id, message)
+        self.assertIn("cam01", message)
+        self.assertNotIn(str(self.dir), message, "the warning names the item, not its path")
+
     def test_a_missing_item_is_not_a_link_failure(self) -> None:
         self.segment(0)
         self.segment(10)
         first, _ = self.spooled()
         first.path.unlink()
-        self.manager.drain()
+        with self.assertLogs("picket_vision.recording", "WARNING"):
+            self.manager.drain()
         self.assertIsNone(self.manager.down_since, "only a real link error marks storage down")
         self.assertFalse(self.manager.fallback_active)
         self.assertNotIn("storage-unreachable", [key for key, _ in self.manager.conditions(self.clock.now)])

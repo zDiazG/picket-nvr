@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -162,6 +163,14 @@ class PlainHttp(Base):
         self.file.unlink()
         with self.assertRaises(uploader.SpoolFileMissing):
             self.client.put_segment(self.file, metadata)
+        self.assertEqual(self.state.requests, [])
+
+    def test_a_file_removed_after_the_size_check_opens_no_connection(self) -> None:
+        # _put checks the size and _request opens the file: a removal in between must not connect.
+        self.file.unlink()
+        with mock.patch.object(self.client, "_connect", side_effect=AssertionError("connected")):
+            with self.assertRaises(uploader.SpoolFileMissing):
+                self.client._request("PUT", "/v1/segments/x", {}, self.file)
         self.assertEqual(self.state.requests, [])
 
     def test_unreachable_storage_is_transient_and_ping_false(self) -> None:

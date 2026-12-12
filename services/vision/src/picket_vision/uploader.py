@@ -216,6 +216,15 @@ class HttpsUploader:
                 raise UploadError("the storage certificate does not carry the expected storage node name")
 
     def _request(self, method: str, target: str, headers: dict[str, str], body: Path | bytes | None) -> tuple[int, bytes]:
+        # The file is opened before the connection exists: a file that vanished since the caller
+        # checked it is reported without a connection or a request. An open handle stays readable
+        # if the file is removed later, so the send below cannot see the spool item disappear.
+        stream = None
+        if isinstance(body, Path):
+            try:
+                stream = body.open("rb")
+            except FileNotFoundError:
+                raise SpoolFileMissing("the spooled file is not on disk") from None
         conn = self._connect()
         try:
             conn.putrequest(method, target)
@@ -225,20 +234,18 @@ class HttpsUploader:
             self._check_peer(conn)
             if isinstance(body, bytes):
                 conn.send(body)
-            elif body is not None:
-                with body.open("rb") as stream:
-                    while chunk := stream.read(CHUNK):
-                        conn.send(chunk)
+            elif stream is not None:
+                while chunk := stream.read(CHUNK):
+                    conn.send(chunk)
             response = conn.getresponse()
             return response.status, response.read(1 << 16)
         except UploadError:
             raise
-        except FileNotFoundError:
-            # Only the spool file's open can raise this here; sockets do not.
-            raise SpoolFileMissing("the spooled file is not on disk") from None
         except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
             raise UploadError(f"storage unreachable ({type(exc).__name__})") from None
         finally:
+            if stream is not None:
+                stream.close()
             conn.close()
 
     def ping(self) -> bool:

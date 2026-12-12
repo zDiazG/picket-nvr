@@ -6,8 +6,8 @@ events) to what it holds. This node therefore uploads everything it captured for
 profile and tells storage where activity was. It holds two things, both bounded:
 
 * the **cache**: closed main-profile segments (keyframe-aligned fragmented MP4) that wait for a
-  local keep or drop decision. No path adds to it while detection is not built, so it holds
-  only what an earlier run left, and
+  local keep or drop decision. While detection is not built nothing enters it: at start,
+  ``_adopt_cache`` moves what an earlier run left into the spool. Anything else in it is removed, and
 * the **spool**: closed segments waiting for upload as continuous segments, and kept clips.
 
 Normal operation. Every closing segment goes to the spool and drains oldest first through the
@@ -22,11 +22,12 @@ decides what to keep from these windows. A permanent refusal drops the report's 
 them; an unknown camera is retried.
 
 Local mode fallback. When storage has been unreachable for so long that the spool is nearly
-full (bytes or age), uploading everything can no longer be honoured, and ``local-mode-fallback``
-is raised until storage answers again. While detection is not built, every mode keeps every
-segment in the spool during fallback, as mode ``all`` does: the running node creates no activity
-windows to judge a segment by. The mode decision that keeps or drops by activity window (widened by the camera's pre
-and post capture) is kept for when detection exists.
+full (bytes or age), ``local-mode-fallback`` is raised until storage answers again. The spool
+keeps taking segments meanwhile, and its own bounds still drop the oldest footage when it is full.
+Nothing in the running service creates activity windows, so no mode can judge a segment yet: every
+mode spools every segment, in fallback too, as mode ``all`` does. The mode decision that keeps or
+drops a segment by activity window (widened by the camera's pre and post capture) is kept for
+when detection exists.
 
 Headroom. When free space on the cache filesystem falls under ``headroom_seconds`` of the
 measured write rate, each tick deletes at most the oldest hour of footage, from the cache, and
@@ -41,6 +42,7 @@ from __future__ import annotations
 
 import errno
 import json
+import logging
 import os
 import re
 import shutil
@@ -57,6 +59,8 @@ from .config import RecordingPolicy
 from .ids import uuid7, valid_camera_id, valid_uuid
 from .timeutil import format_utc, parse_utc
 from .uploader import Receipt, SpoolFileMissing, UploadError, UploadRejected, Uploader
+
+log = logging.getLogger(__name__)
 
 KINDS = ("motion", "object", "event")
 MODE_KINDS = {"motion": ("motion",), "events": ("event", "object")}
@@ -487,7 +491,8 @@ class RecordingManager:
         return directory
 
     def _adopt_cache(self) -> None:
-        """After a restart, segments with a record wait again; anything else is removed."""
+        """After a restart, segments an earlier run left in the cache go to the spool, which keeps
+        every segment while detection is not built. Files without a complete record are removed."""
         known: set[Path] = set()
         for record in sorted(self.cache_dir.glob("*/*.json")):
             try:
@@ -497,8 +502,9 @@ class RecordingManager:
                                         parse_utc(data["end_utc"]), path, path.stat().st_size)
             except (OSError, ValueError, KeyError):
                 continue
-            self.pending.setdefault(segment.camera_id, []).append(segment)
             known.update({record, path})
+            with self.lock:
+                self._to_spool_segment(segment)
         for leftover in self.cache_dir.rglob("*"):
             if leftover.is_file() and leftover not in known:
                 leftover.unlink(missing_ok=True)
@@ -533,8 +539,8 @@ class RecordingManager:
         with self.lock:
             self.stats.ingested += 1
             self.writes.append((self.clock(), segment.size))
-            # Detection is not built, so no mode can judge a segment yet. Every mode therefore keeps
-            # its footage in the spool, in fallback too, the same as mode all.
+            # Detection is not built, so no mode can judge a segment yet: every mode spools every
+            # closed segment, the same as mode all.
             self._to_spool_segment(segment)
         return segment
 
@@ -736,8 +742,8 @@ class RecordingManager:
 
     def _headroom(self, now: datetime) -> None:
         """Free space under ``headroom_seconds`` of write rate: delete, at most the oldest hour of
-        footage per tick, cache first. The spool holds the only copy of fallback footage and the
-        filesystem may be short for reasons unrelated to Picket (a large download), so it is
+        footage per tick, cache first. The spool holds the only copy of footage storage has not
+        received, and the filesystem may be short for reasons unrelated to Picket (a large download), so it is
         touched last: once the cache has nothing left, the node raises ``spool-at-risk`` and
         deletes from the spool only after the condition has stood for ``spool_grace`` seconds."""
         rate = self.write_rate(now)
@@ -808,6 +814,8 @@ class RecordingManager:
                 continue
             except SpoolFileMissing:
                 # Nothing was sent and the link is fine: count the loss, drop the record, go on.
+                log.warning("spooled file missing: item %s, camera %s; dropped from the spool",
+                            item.id, item.camera_id)
                 self.spool.remove(item)
                 with self.lock:
                     self.stats.spool_missing += 1
@@ -885,7 +893,7 @@ class RecordingManager:
                 found.append(("storage-unreachable", "Storage is unreachable; segments wait in the spool."))
             if self.local_mode_active:
                 found.append(("local-mode-fallback", "Storage has been unreachable longer than the spool can hold; "
-                                                     "recording by mode on this node until it answers."))
+                                                     "new segments still go to the spool until it answers."))
             recent = timedelta(seconds=ALERT_WINDOW_S)
             if self.spool.last_drop is not None and now - self.spool.last_drop < recent:
                 found.append(("spool-dropping", "The spool is full or expired; the oldest footage was dropped."))
