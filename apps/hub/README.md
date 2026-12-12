@@ -152,6 +152,13 @@ is lost, so the restored account can have less access than it had on the host. I
 writes an entry and before it commits the change, the restore removes access that the database still had.
 An administrator grants that access again.
 
+If the hub cannot write the journal (the file cannot be opened, written or synced), it refuses the change
+with `503` `journal_unavailable` and leaves the database as it was. A partial line from the failed write is
+cut off. Deleting a camera that the storage node has already removed answers `207` with status `partial`:
+the camera and its grants stay listed until the same request is repeated and the journal can record the
+revocation. An entry written before a failed change, such as the first of several grant removals, stays in
+the journal; a restore then removes that access, which fails closed.
+
 ## How it works
 
 - **Accounts.** Argon2id hashes, sessions, settings and the audit log in SQLite under `data_dir`. A
@@ -284,6 +291,8 @@ An administrator grants that access again.
   - `409` `node_conflict`: the node refused the change because it conflicts with its current state. Reload
     and try again.
   - `502` `node_error`: the node reported an error or sent an answer the hub cannot read. Check the node's log.
+    A connection the node drops after it was made gives this code too. The node may have applied the
+    request, so check the camera before you retry.
 
   Where a route passes on a code the node defines for a refusal, such as `ptz_unavailable` or
   `port_required`, the hub sends that code instead.

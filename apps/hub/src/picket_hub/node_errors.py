@@ -16,12 +16,27 @@ for the rest. The module returns (status, code, message, headers) and never buil
 app module can import it without a cycle.
 """
 
+import re
+
 from .storage_client import StorageRefused, StorageStatus, StorageUnavailable
 
 RETRY_AFTER = {"Retry-After": "5"}
+URL_CREDENTIALS = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
+
+
+def redact(text: str) -> str:
+    """Remove user:password@ from URLs in text that may reach a browser."""
+    return URL_CREDENTIALS.sub(r"\1***@", text)
 
 
 def failure_parts(exc: Exception) -> tuple[int, str, str, dict]:
+    """(status, code, message, headers). Every message is redacted, because a node may echo a camera address
+    with its login in an error text."""
+    status, code, message, headers = _parts(exc)
+    return status, code, redact(message)[:500], headers
+
+
+def _parts(exc: Exception) -> tuple[int, str, str, dict]:
     if isinstance(exc, StorageStatus):
         message = (exc.message or "the storage node refused the request")[:300]
         if exc.status == 404:

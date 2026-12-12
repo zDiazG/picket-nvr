@@ -31,8 +31,9 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from .access_journal import JournalError
 from .auth import Session, utc
-from .node_errors import failure_parts
+from .node_errors import failure_parts, redact
 from .storage_client import StorageStatus, StorageUnavailable
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
@@ -128,9 +129,6 @@ class TestRequest(ProbeRequest):
     profile: Profile | None = None
 
 
-URL_CREDENTIALS = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
-
-
 def node_parts(exc: Exception) -> tuple[int, str, str, dict]:
     """(status, code, message, headers) for a failed node call. The node's own code is kept for the
     statuses that carry one for a camera change (400, 409, 422); a camera the node does not have is 404;
@@ -140,12 +138,7 @@ def node_parts(exc: Exception) -> tuple[int, str, str, dict]:
     if isinstance(exc, StorageStatus) and exc.status == 404:
         return 404, "not_found", "no such camera", {}
     status, code, message, headers = failure_parts(exc)
-    return status, code, redact(message)[:500], headers
-
-
-def redact(text: str) -> str:
-    """Remove user:password@ from URLs in text that may reach a browser."""
-    return URL_CREDENTIALS.sub(r"\1***@", text)
+    return status, code, message, headers
 
 
 def node_target(body: ProbeRequest) -> dict:
@@ -334,19 +327,30 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
             if isinstance(exc, StorageStatus) and exc.status == 409 and CODE.match(exc.code or ""):
                 await run_in_threadpool(audit, request, session, "camera.delete", camera_id, "failure")
                 raise ApiError(409, exc.code, (exc.message or "the storage node refused the removal")[:500]) from None
-            if isinstance(exc, StorageStatus) and exc.status == 404 and "camera" in (exc.message or ""):
+            if isinstance(exc, StorageStatus) and exc.status == 404 and exc.code == "not_found":
                 nodes = [{"node_id": config.storage.node_id, "role": "storage", "outcome": "accepted"}]   # already gone
             else:
                 outcome, code, message = node_failure(exc)
                 nodes = [{"node_id": config.storage.node_id, "role": "storage", "outcome": outcome,
                           "code": code, "message": message}]
         done = nodes[0]["outcome"] == "accepted"
+        pending = False
         if done:
-            await run_in_threadpool(forget, camera_id)
+            try:
+                await run_in_threadpool(forget, camera_id)
+            except JournalError:
+                # The node has removed the camera, but the grants stay until the journal can record their
+                # revocation. The camera stays listed, so repeating the request finishes the removal.
+                pending = True
+                nodes[0]["code"] = "journal_unavailable"
+                nodes[0]["message"] = ("the camera is removed from the storage node; its grant revocation is pending "
+                                       "because the access journal cannot be written; repeat the request")
             await hub().live.forget(camera_id)
-        await run_in_threadpool(audit, request, session, "camera.delete", camera_id, "success" if done else "failure")
-        response.status_code = 200 if done else 207
-        return {"status": "complete" if done else "failed", "camera": None, "nodes": nodes}
+        ok = done and not pending
+        await run_in_threadpool(audit, request, session, "camera.delete", camera_id, "success" if ok else "failure")
+        status = "complete" if ok else "partial" if done else "failed"
+        response.status_code = 200 if ok else 207
+        return {"status": status, "camera": None, "nodes": nodes}
 
     @api.put("/cameras/{camera_id}/credentials")
     async def put_credentials(camera_id: str, body: Credentials, request: Request, session: RecentAdmin):
