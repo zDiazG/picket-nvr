@@ -247,7 +247,7 @@ class PtzController:
     def goto_preset(self, camera_id: str, username: str, source: str, preset_token: object,
                     trace: dict | None = None) -> None:
         """Recall a preset the camera reports. A camera that does not support preset lists is
-        ptz-unavailable (409). On a camera that lists presets, an unknown token is refused with 404
+        presets-unsupported (409). On a camera that lists presets, an unknown token is refused with 404
         before the recall is sent, and a move in progress is left running. ``trace`` receives the
         waits and SOAP time of the list and the recall."""
         target = self._target(camera_id)
@@ -261,7 +261,7 @@ class PtzController:
                 listed = client.ptz_get_presets(target.profile_token)
             except onvif.OnvifUnsupported:
                 self.audit("ptz", username, source, detail + " unsupported")
-                raise PtzError(409, "ptz-unavailable") from None
+                raise PtzError(409, "presets-unsupported") from None
             except onvif.OnvifError:
                 raise PtzError(502, "camera-error") from None
             if preset_token not in {p["token"] for p in listed}:
@@ -272,7 +272,7 @@ class PtzController:
                     client.ptz_goto_preset(target.profile_token, preset_token)
                 except onvif.OnvifUnsupported:
                     self.audit("ptz", username, source, detail + " unsupported")
-                    raise PtzError(409, "ptz-unavailable") from None
+                    raise PtzError(409, "presets-unsupported") from None
                 except onvif.OnvifError as exc:
                     self.audit("ptz", username, source, f"{detail} failed={type(exc).__name__}")
                     raise PtzError(502, "camera-error") from None

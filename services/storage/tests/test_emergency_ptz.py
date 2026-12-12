@@ -247,11 +247,11 @@ class PresetRefusal(PtzCase):
         self.assertTrue(self.controller.moving("cam01"), "a refused preset does not stop a move in progress")
         self.controller.stop("cam01", "ana", IP)
 
-    def test_a_camera_without_preset_lists_is_ptz_unavailable_not_preset_not_found(self) -> None:
+    def test_a_camera_without_preset_lists_is_presets_unsupported_not_preset_not_found(self) -> None:
         self.camera.faults.onvif_missing = frozenset({"GetPresets"})
         response = self.post("preset", {"preset": "2"})
         self.assertEqual(response.status, 409)
-        self.assertEqual(json.loads(response.read_all())["code"], "ptz-unavailable")
+        self.assertEqual(json.loads(response.read_all())["code"], "presets-unsupported")
         self.assertEqual(self.ptz_calls("GotoPreset"), [])
 
 

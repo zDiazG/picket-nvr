@@ -510,6 +510,17 @@ class PresetWrites(PtzCase):
         self.assertEqual((status, body["code"]), (409, "presets_unsupported"))
         self.assertEqual(self.camera.ptz_log, [])
 
+    def test_a_recall_on_a_camera_that_drops_its_preset_list_is_409_not_503(self) -> None:
+        self.build()
+        self.probe()
+        self.camera.faults.onvif_missing = frozenset({"GetPresets"})
+        status, response, error = self.send({"command_id": COMMAND.format(1), "action": "recall_preset",
+                                             "preset_id": "1"})
+        self.assertEqual((status, error["code"], response.getheader("Retry-After")),
+                         (409, "presets_unsupported", None))
+        self.assertEqual(self.log("GotoPreset"), [])
+        self.assertTrue(any("unsupported" in d for d in self.audit_details()), self.audit_details())
+
     def test_saves_and_removals_are_audited_with_the_preset_token(self) -> None:
         self.build()
         self.probe()

@@ -308,6 +308,8 @@ def _failure(exc: PtzError) -> ApiError:
         return ApiError(404, "preset_not_found", "the camera reports no such preset")
     if exc.code == "ptz-busy":
         return ApiError(409, "ptz_busy", "another command for this camera is still running")
+    if exc.code == "presets-unsupported":
+        return ApiError(409, "presets_unsupported", "the camera reports no presets")
     if exc.status == 400:
         return ApiError(400, "no_movement" if exc.code == "no-movement" else "invalid_field",
                         "the command is outside what the node accepts")
@@ -317,8 +319,6 @@ def _failure(exc: PtzError) -> ApiError:
 def _preset_failure(exc: PtzError) -> ApiError:
     if exc.code == "presets-full":
         return ApiError(409, "presets_full", f"the camera already holds {MAX_PRESETS} presets")
-    if exc.code == "presets-unsupported":
-        return ApiError(409, "presets_unsupported", "the camera reports no presets")
     return _failure(exc)
 
 
