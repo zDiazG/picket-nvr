@@ -9,17 +9,20 @@ import { describeHubCode, describeHubError } from './errors.ts';
 /** Every error code the hub sends (apps/hub/src). Each must have wording in both catalogs. */
 const HUB_CODES = [
   'appearance_locked', 'camera_configured', 'camera_exists', 'camera_offline', 'capture_duration_out_of_range',
-  'capture_grant_required', 'capture_not_active', 'capture_source_unavailable', 'channel_unavailable', 'codec_unsupported',
-  'csrf_failed', 'email_taken', 'error', 'footage_removal_unsupported', 'forbidden', 'gone', 'internal_error',
-  'invalid_credentials', 'invalid_cursor', 'invalid_field', 'invalid_range', 'invalid_request', 'invalid_settings',
-  'invalid_timestamp', 'invalid_window', 'last_admin', 'length_required', 'method_not_allowed', 'missing_parameter',
-  'no_footage', 'no_movement', 'node_error', 'node_unreachable', 'not_acceptable', 'not_found', 'not_implemented',
-  'not_pending', 'password_change_required', 'password_too_common', 'password_too_short', 'payload_too_large',
-  'preset_not_found', 'ptz_control_expired', 'ptz_control_held', 'ptz_control_superseded', 'ptz_unavailable',
-  'range_not_satisfiable', 'recent_sign_in_required', 'registration_disabled', 'session_exists', 'setup_complete',
-  'setup_token_invalid', 'stale_ptz_command', 'too_many_live_sessions', 'too_many_requests', 'unauthorized',
+  'capture_grant_required', 'capture_not_active', 'capture_source_unavailable', 'channel_unavailable',
+  'codec_unsupported', 'contrast_too_low', 'csrf_failed', 'email_taken', 'error', 'export_quota_exceeded',
+  'footage_removal_unsupported', 'forbidden', 'gone', 'internal_error', 'invalid_credentials', 'invalid_cursor',
+  'invalid_field', 'invalid_range', 'invalid_request', 'invalid_settings', 'invalid_timestamp', 'invalid_window',
+  'journal_unavailable', 'last_admin', 'length_required', 'logs_unavailable', 'method_not_allowed',
+  'missing_parameter', 'no_footage', 'no_movement', 'node_conflict', 'node_error', 'node_in_use', 'node_timeout',
+  'node_unreachable', 'node_untrusted', 'not_acceptable', 'not_found', 'not_implemented', 'not_pending',
+  'password_change_required', 'password_too_common', 'password_too_short', 'payload_too_large', 'preset_not_found',
+  'presets_unsupported', 'probe_in_progress', 'ptz_busy', 'ptz_control_expired', 'ptz_control_held',
+  'ptz_control_superseded', 'ptz_unavailable', 'ptz_unsupported', 'range_not_satisfiable', 'recent_sign_in_required',
+  'registration_disabled', 'session_exists', 'settings_unavailable', 'setup_complete', 'setup_token_invalid',
+  'stale_generation', 'stale_ptz_command', 'too_many_live_sessions', 'too_many_requests', 'unauthorized',
   'unknown_camera', 'unknown_group', 'unknown_node', 'unknown_palette', 'unsupported_action', 'unsupported_role',
-  'user_name_taken', 'user_pending', 'web_not_built', 'window_too_large',
+  'user_name_taken', 'user_pending', 'web_not_built', 'window_too_large', 'zoom_unsupported',
 ];
 
 const hubError = (status: number, code: string, message = 'the hub message', retryAfter: number | null = null) =>
