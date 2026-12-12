@@ -120,12 +120,14 @@ export function ImportCamerasPage() {
     setFileNote(t('import.loaded', { name: file.name }));
     setText(await file.text());
     setOutcomes(null);
+    setRetryLogins({});
     setCleared(false);
   }
 
   async function apply() {
     setBusy(true);
     setOutcomes([]);
+    setRetryLogins({});
     const secrets = readSecrets(text, sharedMode === 'enter' ? { username: sharedUser.trim(), password: sharedPass } : null);
     const hadSecrets = hasPassword || (sharedMode === 'enter' && sharedPass !== '');
     try {
@@ -183,6 +185,7 @@ export function ImportCamerasPage() {
                 onChange={(e) => {
                   setText(e.target.value);
                   setOutcomes(null);
+                  setRetryLogins({});
                   setCleared(false);
                 }}
                 aria-invalid={parsed.syntax !== null || parsed.fileErrors.length > 0}
@@ -195,7 +198,7 @@ export function ImportCamerasPage() {
               </label>
               {fileNote && <span role="status" className="text-muted">{fileNote}</span>}
               {text !== '' && (
-                <button type="button" className="btn" onClick={() => { setText(''); setFileNote(null); setOutcomes(null); }}>{t('import.clearText')}</button>
+                <button type="button" className="btn" onClick={() => { setText(''); setFileNote(null); setOutcomes(null); setRetryLogins({}); }}>{t('import.clearText')}</button>
               )}
             </div>
             <details>

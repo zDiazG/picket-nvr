@@ -250,6 +250,72 @@ describe('import configuration', () => {
     expect(pageText()).not.toContain(SECRET);
   });
 
+  it('keeps the camera on the list when the retry is refused again, and asks for its login again', async () => {
+    const u = userEvent.setup();
+    let refusals = 2;
+    const h = hub({
+      // The hub refuses the address change twice, login or not, then accepts.
+      'PATCH /cameras/cam01': () => {
+        if (refusals > 0) {
+          refusals -= 1;
+          return apiError(422, 'login_required', 'give a login');
+        }
+        return json(200, {});
+      },
+    });
+    mount();
+    await screen.findByLabelText(/Paste a whole configuration/);
+    paste('[[camera]]\nid = "cam01"\nname = "Front gate"\nonvif = "192.0.2.21:8000"\n');
+    await u.click(await screen.findByLabelText(/Also update the address/));
+    await u.click(screen.getByRole('button', { name: /^Apply/ }));
+    const panel = await screen.findByRole('group', { name: 'Front gate' });
+    await u.type(within(panel).getByLabelText('New user name'), 'admin');
+    await u.type(within(panel).getByLabelText('New password'), SECRET);
+    await u.click(screen.getByRole('button', { name: 'Apply with these logins' }));
+    // Refused again: the row stays, and the login fields come back empty.
+    await waitFor(() => expect(h.find('PATCH', '/cameras/cam01')).toHaveLength(2));
+    const again = await screen.findByRole('group', { name: 'Front gate' });
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Results' })).toHaveTextContent('Front gate (Update): Needs a login'));
+    expect(screen.getByRole('list', { name: 'Results' }).querySelectorAll('li')).toHaveLength(1);
+    expect(within(again).getByLabelText('New password')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Apply with these logins' })).toBeDisabled();
+    await u.type(within(again).getByLabelText('New user name'), 'admin');
+    await u.type(within(again).getByLabelText('New password'), SECRET);
+    await u.click(screen.getByRole('button', { name: 'Apply with these logins' }));
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Results' })).toHaveTextContent('Front gate (Update): Done Updated.'));
+    expect(h.find('PATCH', '/cameras/cam01')).toHaveLength(3);
+    expect(pageText()).not.toContain(SECRET);
+  });
+
+  it('Clear text wipes the logins typed for a refused camera', async () => {
+    const u = userEvent.setup();
+    const h = hub({
+      'PATCH /cameras/cam01': ({ body }) => ('username' in (body as object) ? json(200, {}) : apiError(422, 'login_required', 'give a login')),
+    });
+    mount();
+    await screen.findByLabelText(/Paste a whole configuration/);
+    const text = '[[camera]]\nid = "cam01"\nname = "Front gate"\nonvif = "192.0.2.21:8000"\n';
+    paste(text);
+    await u.click(await screen.findByLabelText(/Also update the address/));
+    await u.click(screen.getByRole('button', { name: /^Apply/ }));
+    const panel = await screen.findByRole('group', { name: 'Front gate' });
+    await u.type(within(panel).getByLabelText('New user name'), 'admin');
+    await u.type(within(panel).getByLabelText('New password'), SECRET);
+    await u.click(screen.getByRole('button', { name: 'Clear text' }));
+    expect(screen.queryByRole('group', { name: 'Front gate' })).not.toBeInTheDocument();
+    expect(pageText()).not.toContain(SECRET);
+    // Paste the same text and apply again: the login fields start empty, and nothing typed before is sent.
+    paste(text);
+    await u.click(screen.getByRole('button', { name: /^Apply/ }));
+    const again = await screen.findByRole('group', { name: 'Front gate' });
+    expect(within(again).getByLabelText('New user name')).toHaveValue('');
+    expect(within(again).getByLabelText('New password')).toHaveValue('');
+    expect(h.find('PATCH', '/cameras/cam01').map((c) => c.body)).toEqual([
+      { name: 'Front gate', address: '192.0.2.21:8000' },
+      { name: 'Front gate', address: '192.0.2.21:8000' },
+    ]);
+  });
+
   it('keeps the plan to creating when the hub has no cameras yet, with no merge or replace choice', async () => {
     hub({}, ['admin'], []);
     mount();
