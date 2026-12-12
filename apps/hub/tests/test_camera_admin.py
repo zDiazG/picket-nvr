@@ -10,6 +10,17 @@ from tests.conftest import ORIGIN, PASSWORD, Browser
 
 API = "/api/v1"
 SECRET = "pw:with/odd@chars"
+# Logins the storage node refuses: each case has a username and a password, so only the limit fails.
+REFUSED_LOGINS = [
+    {"username": "u:x", "password": SECRET},
+    {"username": "u" * 129, "password": SECRET},
+    {"username": "u\n", "password": SECRET},
+    {"username": "", "password": SECRET},
+    {"username": "u", "password": "pw\nsecond"},
+    {"username": "u", "password": "pw\n"},
+    {"username": "u", "password": ""},
+    {"username": "u", "password": "p" * 257},
+]
 APPLIED = {"changed": True, "recorder_restarted": True, "restreamer_restarted": True, "verified": True,
            "effective": "new_segments"}
 
@@ -130,17 +141,28 @@ def test_patch_forwards_a_login_flat_and_never_keeps_it(hub, storage):
     assert storage.writes[-1]["body"] == {"use_login_of": "cam02"}
 
 
-@pytest.mark.parametrize("login", [
-    {"username": "u:x", "password": SECRET},
-    {"username": "u" * 129, "password": SECRET},
-    {"username": "u\n", "password": SECRET},
-    {"username": "", "password": SECRET},
-    {"username": "u", "password": "pw\nsecond"},
-    {"username": "u", "password": "p" * 257},
-])
+@pytest.mark.parametrize("login", REFUSED_LOGINS)
 def test_patch_login_limits_are_the_storage_nodes(hub, storage, login):
     writes = len(storage.writes)
     refused = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.99:8000", **login})
+    assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
+    assert SECRET not in refused.text and "pw\nsecond" not in refused.text
+    assert len(storage.writes) == writes
+
+
+@pytest.mark.parametrize("login", REFUSED_LOGINS)
+def test_create_login_limits_are_the_storage_nodes(hub, storage, login):
+    writes = len(storage.writes)
+    refused = hub.request("POST", f"{API}/cameras", json=create_body(connection={"address": "192.0.2.23", **login}))
+    assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
+    assert SECRET not in refused.text and "pw\nsecond" not in refused.text
+    assert len(storage.writes) == writes
+
+
+@pytest.mark.parametrize("login", REFUSED_LOGINS)
+def test_credentials_login_limits_are_the_storage_nodes(hub, storage, login):
+    writes = len(storage.writes)
+    refused = hub.request("PUT", f"{API}/cameras/cam01/credentials", json=login)
     assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
     assert SECRET not in refused.text and "pw\nsecond" not in refused.text
     assert len(storage.writes) == writes

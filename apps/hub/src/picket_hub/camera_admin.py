@@ -38,6 +38,11 @@ Token = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")]
 Profile = Literal["main", "sub", "primary", "secondary"]
 CANONICAL = {"main": "main", "sub": "sub", "primary": "main", "secondary": "sub"}
 CODE = re.compile(r"^[a-z][a-z0-9_]*$")
+# The storage node's limits on a camera login, the same in the contract. The end anchor is \z: pydantic
+# compiles these with the Rust regex engine, which has no \Z. The contract uses a lookahead instead, because
+# "$" matches before a final line break in Python, see hub.openapi.yaml.
+USERNAME_PATTERN = r"^[^:\r\n]{1,128}\z"
+PASSWORD_PATTERN = r"^[^\r\n]{1,256}\z"
 
 
 class Strict(BaseModel):
@@ -45,8 +50,8 @@ class Strict(BaseModel):
 
 
 class Login(Strict):
-    username: Annotated[str, StringConstraints(min_length=1, max_length=128)] | None = None
-    password: Annotated[str, StringConstraints(max_length=256)] | None = None
+    username: Annotated[str, StringConstraints(pattern=USERNAME_PATTERN)] | None = None
+    password: Annotated[str, StringConstraints(pattern=PASSWORD_PATTERN)] | None = None
     use_login_of: Identifier | None = None
 
     @model_validator(mode="after")
@@ -100,10 +105,8 @@ class CameraPatch(Strict):
     vendor: Annotated[str, StringConstraints(min_length=1, max_length=40)] | None = None
     verify: bool | None = None
     # Flat, as the node takes them. A new host needs a login: the node refuses the change otherwise.
-    # Same limits as the storage node. The end anchor is \z: pydantic compiles patterns with the Rust
-    # regex engine, which has no \Z (Python's re uses \Z for the same end-of-text position).
-    username: Annotated[str, StringConstraints(pattern=r"^[^:\r\n]{1,128}\z")] | None = None
-    password: Annotated[str, StringConstraints(pattern=r"^[^\r\n]{1,256}\z")] | None = None
+    username: Annotated[str, StringConstraints(pattern=USERNAME_PATTERN)] | None = None
+    password: Annotated[str, StringConstraints(pattern=PASSWORD_PATTERN)] | None = None
     use_login_of: Identifier | None = None
 
     @model_validator(mode="after")
