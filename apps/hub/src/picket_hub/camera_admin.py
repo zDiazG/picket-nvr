@@ -47,8 +47,8 @@ CODE = re.compile(r"^[a-z][a-z0-9_]*$")
 # "$" matches before a final line break in Python, see hub.openapi.yaml.
 USERNAME_PATTERN = r"^[^:\r\n]{1,128}\z"
 PASSWORD_PATTERN = r"^[^\r\n]{1,256}\z"
-# PATCH fields that change where the node connects or how it verifies the connection.
-RECENT_FIELDS = frozenset({"address", "vendor", "verify"})
+# PATCH fields that change where the node connects, how it verifies the connection or the login it uses.
+RECENT_FIELDS = frozenset({"address", "vendor", "verify", "username", "password", "use_login_of"})
 
 
 class Strict(BaseModel):

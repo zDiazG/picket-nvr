@@ -1868,7 +1868,9 @@ paths:
         restarts only this camera's recorder and rolls back when the stream test
         fails (422 with the node's code). Detection settings stay on the node settings
         routes. A bare host (no port) is refused with 400 port_required by the storage
-        node, and the hub passes that on. Audited.
+        node, and the hub passes that on. A change to address, vendor, verify or the login
+        (username, password, use_login_of) needs a recent sign-in, otherwise the answer is 403
+        recent_sign_in_required. Audited.
       security:
         - sessionCookie: []
           csrfToken: []

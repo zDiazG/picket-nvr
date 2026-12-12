@@ -194,8 +194,11 @@ def test_patch_login_must_be_a_pair_or_a_reference(hub, storage, login):
     assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
     assert SECRET not in refused.text
     assert len(storage.writes) == writes
-@pytest.mark.parametrize("change", [{"address": "192.0.2.99:8000"}, {"vendor": "other"}, {"name": "Porch", "verify": False}])
-def test_patch_of_the_connection_needs_a_recent_sign_in(hub, storage, change):
+@pytest.mark.parametrize("change", [
+    {"address": "192.0.2.99:8000"}, {"vendor": "other"}, {"name": "Porch", "verify": False},
+    {"username": "u", "password": SECRET}, {"use_login_of": "cam02"},
+])
+def test_patch_of_the_connection_or_login_needs_a_recent_sign_in(hub, storage, change):
     with closing(sqlite3.connect(hub.config.data_dir / "hub.sqlite3")) as db:
         db.execute("UPDATE sessions SET recent_until = 0")
         db.commit()

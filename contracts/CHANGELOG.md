@@ -119,6 +119,9 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Changed
 
+- Hub OpenAPI: `PATCH /cameras/{camera_id}` that changes the login (`username`, `password` or
+  `use_login_of`) needs a recent sign-in, as a change to `address`, `vendor` or `verify` already did.
+  Otherwise the answer is 403 `recent_sign_in_required`.
 - Hub OpenAPI: a camera login in create, probe, test, credentials and patch must have a username of
   1 to 128 characters without ":" or a line break, and a password of 1 to 256 characters without a
   line break. Other values are refused with 400 `invalid_request`, as the storage node refuses them.
