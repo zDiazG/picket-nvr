@@ -14,9 +14,8 @@ export type Interval = S['Interval'];
 export type LiveSessionRequest = S['LiveSessionRequest'];
 
 /**
- * hub.openapi.yaml describes live view as a WebSocket carrying fMP4. The MVP
- * hub serves HLS instead (see the README, "Contract gaps"). The response keeps the
- * documented fields and may add `playlist_path`, the manifest path to give hls.js.
+ * The answer is the session's status. The video is read from `connect_path` followed by
+ * `/live.mp4` (MSE), or from `playlist_path` (HLS, for hls.js).
  */
 export type LiveSession = S['LiveSession'] & { playlist_path?: string };
 
