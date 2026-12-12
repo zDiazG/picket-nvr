@@ -7,6 +7,7 @@ source is a closed port fails verification, which exercises the rollback.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -426,6 +427,73 @@ class Credentials(CameraApiFixture):
         status, _r, body = self.call("PUT", "/v1/cameras/cam02/credentials", {"username": "viewer\n", "password": "x"})
         self.assertEqual((status, body["code"]), (400, "invalid_field"))
         self.assertEqual(self.credential("camera-cam02").read_bytes(), before)
+
+
+class CredentialFiles(CameraApiFixture):
+    """Which credential files a change deletes: only this node's camera-* names that no camera, ntfy token or
+    TLS key uses. The main file names camera-tls as the TLS key and camera-ntfy as the ntfy token."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        main = self.node.base / "storage.toml"
+        text = main.read_text().replace('tls_key_credential = "storage-tls-key"', 'tls_key_credential = "camera-tls"')
+        main.write_text(text.replace('token_credential = "ntfy-token"', 'token_credential = "camera-ntfy"'))
+        managed = self.node.service.managed_credentials_dir
+        managed.mkdir(parents=True, exist_ok=True)
+        for name in ("camera-tls", "camera-ntfy", "camera-orphan"):
+            (managed / name).write_text("token\n")
+
+    def camera(self, camera_id: str) -> config.Camera:
+        return next(c for c in self.node.service.config.cameras if c.id == camera_id)
+
+    def manager(self) -> camera_api.Manager:
+        return camera_api.Manager(self.node.context)
+
+    def test_a_successful_change_sweeps_the_orphans_and_keeps_what_the_configuration_names(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        self.assertFalse(self.credential("camera-orphan").exists())
+        self.assertTrue(self.credential("camera-tls").exists())
+        self.assertTrue(self.credential("camera-ntfy").exists())
+        self.assertTrue(self.credential("camera-cam02").exists())
+
+    def test_a_remove_keeps_a_camera_name_that_the_ntfy_token_uses(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        camera = dataclasses.replace(self.camera("cam02"), credential="camera-ntfy")
+        result = self.manager().remove(camera, [])
+        self.assertFalse(result["credential_removed"])
+        self.assertTrue(self.credential("camera-ntfy").exists())
+        self.assertFalse(self.credential("camera-cam02").exists(), "the change also sweeps the camera's own file")
+
+    def test_a_remove_never_deletes_a_login_file_of_another_naming(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        legacy = self.credential("legacy-login")
+        legacy.write_text("admin:old\n")
+        camera = dataclasses.replace(self.camera("cam02"), credential="legacy-login")
+        result = self.manager().remove(camera, [])
+        self.assertFalse(result["credential_removed"])
+        self.assertEqual(legacy.read_text(), "admin:old\n")
+
+    def test_a_retired_credential_is_kept_while_the_tls_key_names_it(self) -> None:
+        loaded = config.load(self.node.base / "storage.toml")
+        previous = dataclasses.replace(self.camera("cam01"), credential="camera-tls")
+        target = dataclasses.replace(previous, credential="camera-other")
+        self.manager()._retire_credential(previous, target, loaded)
+        self.assertTrue(self.credential("camera-tls").exists())
+        previous = dataclasses.replace(previous, credential="camera-orphan")
+        self.manager()._retire_credential(previous, target, loaded)
+        self.assertFalse(self.credential("camera-orphan").exists())
+
+    def test_a_stream_test_of_a_stored_login_waits_for_no_change(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        body = {"camera_id": "cam02", "address": f"127.0.0.1:{closed_port()}"}
+        self.assertTrue(self.node.service.cameras_lock.acquire(blocking=False))
+        try:
+            status, _r, answer = self.call("POST", "/v1/cameras/test", body)
+        finally:
+            self.node.service.cameras_lock.release()
+        self.assertEqual((status, answer["code"]), (409, "change_in_progress"))
+        status, _r, answer = self.call("POST", "/v1/cameras/test", body)
+        self.assertEqual(status, 200, answer)
 
 
 class Probe(CameraApiFixture):

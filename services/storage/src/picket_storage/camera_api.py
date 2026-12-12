@@ -315,6 +315,7 @@ class Manager:
                 raise error
             verified = True
         self._retire_credential(previous_entry, target, new_config)
+        self._sweep_credentials(new_config)
         return self._applied(target, True, outcome, verified)
 
     def _retire_credential(self, previous: config_module.Camera | None, target: config_module.Camera,
@@ -324,12 +325,27 @@ class Manager:
         if previous is None or previous.credential == target.credential:
             return
         old = previous.credential
-        if not old.startswith("camera-") or any(c.credential == old for c in config.cameras):
+        if not old.startswith("camera-") or old in _referenced_credentials(config):
             return
-        path = self.credentials_dir / old
-        if path.parent == self.credentials_dir and path.is_file():
+        self._delete_managed(old)
+
+    def _delete_managed(self, name: str) -> None:
+        path = self.credentials_dir / name
+        if path.parent == self.credentials_dir and path.is_file() and not path.is_symlink():
             path.unlink()
             commands._fsync_dir(self.credentials_dir)
+
+    def _sweep_credentials(self, config: config_module.Config) -> None:
+        """Delete the node's own camera-* credential files that no camera, ntfy token or TLS key names.
+        Runs after a successful change, under the change lock. Files of other names are never touched."""
+        try:
+            names = os.listdir(self.credentials_dir)
+        except FileNotFoundError:
+            return
+        referenced = _referenced_credentials(config)
+        for name in names:
+            if name.startswith("camera-") and name not in referenced:
+                self._delete_managed(name)
 
     def remove(self, camera: config_module.Camera, remaining: list[dict]) -> dict:
         """Take one camera out of the managed drop-in, stop it and delete its own credential
@@ -351,13 +367,11 @@ class Manager:
                 self.managed_file.unlink()
             commands._fsync_dir(self.managed_dir)
         outcome = self.service.apply_cameras(new_config)
-        shared = any(c.credential == camera.credential for c in new_config.cameras)
-        credential = self.credentials_dir / camera.credential
         credential_removed = False
-        if not shared and credential.parent == self.credentials_dir and credential.is_file():
-            credential.unlink()
-            commands._fsync_dir(self.credentials_dir)
-            credential_removed = True
+        if camera.credential.startswith("camera-") and camera.credential not in _referenced_credentials(new_config):
+            credential_removed = (self.credentials_dir / camera.credential).is_file()
+            self._delete_managed(camera.credential)
+        self._sweep_credentials(new_config)
         return {"camera_id": camera.id, "removed": True,
                 "recorder_stopped": camera.id in outcome.get("removed", []),
                 "restreamer_restarted": bool(outcome.get("restreamer_restarted")),
@@ -421,6 +435,17 @@ def _login_credential(manager: Manager, config: config_module.Config, login: dic
             raise ApiError(422, "unknown_login", "the other camera has no credential file")
         return other.credential, None
     return None, (login["username"], login["password"])
+
+
+def _referenced_credentials(config: config_module.Config) -> set[str]:
+    """Every credential name the node's configuration uses: the cameras', the ntfy token and the TLS key."""
+    names = {camera.credential for camera in config.cameras}
+    if config.ntfy and config.ntfy.get("token_credential"):
+        names.add(config.ntfy["token_credential"])
+    tls_key = (config.raw.get("listen") or {}).get("tls_key_credential")
+    if isinstance(tls_key, str):
+        names.add(tls_key)
+    return names
 
 
 def _own_credential(config: config_module.Config, camera_id: str) -> str:
@@ -750,8 +775,9 @@ def test_camera(request: Request) -> Response:
     if token is not None and (not isinstance(token, str) or not TOKEN.match(token)):
         raise ApiError(400, "invalid_field", "profile_token is not valid")
     wants = _profile(body.get("profile", "sub"))
-    target = _target(context, body)
     service = context.service
+    with _change_lock(service):   # the login file and the camera list are read while no change is writing them
+        target = _target(context, body)
     runner = context.extra.get("command_runner") or commands.run_process
     began = time.monotonic()
     try:

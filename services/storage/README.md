@@ -317,8 +317,10 @@ runs at a time.
 
 `DELETE` removes the camera from the managed drop-in and stops its recorder. It removes
 the camera's streams, its stored PTZ login, and its credential file unless another
-camera uses that file. Media and sidecars stay and follow retention. A camera from the
-main file is 409 `defined_by_main_file`. An unknown camera is 404.
+camera, the ntfy token or the TLS key uses that file. Only files named `camera-*` in the
+credentials directory are deleted. After each successful change the node also deletes the
+`camera-*` files that nothing names any more. Media and sidecars stay and follow retention.
+A camera from the main file is 409 `defined_by_main_file`. An unknown camera is 404.
 
 ## PTZ for the hub
 
