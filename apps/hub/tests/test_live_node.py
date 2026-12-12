@@ -255,6 +255,16 @@ def test_a_camera_the_node_no_longer_has_is_removed_here(hub, storage):
     assert hub.get(f"{API}/cameras/cam03").status_code == 404
 
 
+def test_an_unknown_route_on_the_node_is_a_failure_and_not_a_removal(hub, storage):
+    add_camera(hub, storage)
+    storage.answers[("DELETE", "/v1/cameras/cam03")] = (404, {"code": "unknown_route", "message": "no such route",
+                                                              "request_id": "x"})
+    response = delete(hub)
+    assert response.status_code == 207
+    body = response.json()
+    assert body["status"] == "failed" and body["nodes"][0]["outcome"] == "refused"
+    assert hub.get(f"{API}/cameras/cam03").status_code == 200
+
 def test_only_a_recently_signed_in_admin_may_delete(hub, storage):
     add_camera(hub, storage)
     hub.client.cookies.clear()
