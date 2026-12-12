@@ -4,13 +4,15 @@ fails leaves the journal and the database as they were, and a restore refuses a 
 import json
 import logging
 import os
+import shutil
+import sqlite3
 import stat
 from unittest import mock
 
 import pytest
 
 from picket_hub import backup
-from picket_hub.access_journal import FILE_NAME as JOURNAL, AccessJournal, JournalError, merge, parse, replay
+from picket_hub.access_journal import FILE_NAME as JOURNAL, AccessJournal, JournalError, merge, parse, prune, replay
 from picket_hub.auth import Accounts
 from picket_hub.config import SessionConfig
 from picket_hub.db import Database
@@ -287,3 +289,91 @@ def test_a_password_change_that_cannot_be_journaled_answers_503_and_keeps_the_pa
         assert accounts.authenticate("alice", PASSWORD) is not None
         assert accounts.authenticate("alice", NEW_PASSWORD) is None
 
+
+
+# -- owner, symlink, pruning and the compensating entry -------------------------------------
+
+def test_a_journal_owned_by_another_user_refuses_the_change(accounts):
+    accounts.create_user("second", PASSWORD, "admin")   # keeps the last-admin rule satisfied
+    boss = accounts.create_user("boss", PASSWORD, "admin").id
+    with mock.patch.object(os, "geteuid", return_value=os.geteuid() + 1), pytest.raises(JournalError, match="owned by another user"):
+        accounts.update_user(boss, role="viewer")
+    assert accounts.journal.path.read_bytes() == b""
+    assert role_of(accounts, boss) == "admin"
+
+
+def test_a_journal_that_is_a_symlink_is_refused_and_its_target_is_not_written(accounts, tmp_path):
+    accounts.create_user("second", PASSWORD, "admin")   # keeps the last-admin rule satisfied
+    boss = accounts.create_user("boss", PASSWORD, "admin").id
+    target = tmp_path / "elsewhere.jsonl"
+    target.write_text("keep\n", encoding="utf-8")
+    accounts.journal.path.symlink_to(target)
+    with pytest.raises(JournalError):
+        accounts.update_user(boss, role="viewer")
+    assert target.read_text(encoding="utf-8") == "keep\n"
+    assert role_of(accounts, boss) == "admin"
+
+
+def test_a_restore_keeps_the_last_password_of_each_account_and_drops_a_deleted_accounts_passwords(tmp_path):
+    archive = archive_of(tmp_path, make_state(tmp_path, "source"))
+    host = make_state(tmp_path, "host")
+    def password(user, digit):
+        return line("password", user_id=user, password_hash=f"hash{digit}", emergency_verifier=f"verifier{digit}",
+                    must_change_password=False)
+    (host / JOURNAL).write_text("".join([
+        password("u1", 1), password("u1", 2), password("u2", 3),
+        line("user", user_id="u2", deleted=True), password("u2", 4), line("sessions", user_id="u1"),
+    ]), encoding="utf-8")
+    backup.restore(archive, state_dir=host, config_dir=tmp_path / "etc", replace=True)
+    kept = [json.loads(text) for text in (host / JOURNAL).read_text(encoding="utf-8").splitlines()]
+    assert [(e["kind"], e["user_id"]) for e in kept] == [("password", "u1"), ("user", "u2"), ("sessions", "u1")]
+    assert kept[0]["password_hash"] == "hash2"
+
+
+def test_prune_keeps_the_order_of_the_other_entries_and_the_last_password_of_each_account():
+    def grant():
+        return {"at": "t", "kind": "grant", "user_id": "u1", "camera_id": "c", "action": "view_live"}
+
+    def password(digit):
+        return {"at": "t", "kind": "password", "user_id": "u1", "password_hash": f"h{digit}",
+                "emergency_verifier": f"v{digit}", "must_change_password": False}
+
+    entries = [grant(), password(1), grant(), password(2), grant()]
+    assert prune(entries) == [entries[0], entries[2], entries[3], entries[4]]
+
+
+@pytest.mark.parametrize("how", ["reset", "own", "set"])
+def test_a_password_change_that_fails_after_its_entry_is_written_is_compensated(accounts, tmp_path, how):
+    accounts.create_user("second", PASSWORD, "admin")   # keeps the last-admin rule satisfied
+    alice = accounts.create_user("alice", PASSWORD, "viewer").id
+    session = None
+    if how == "own":
+        _, session = accounts.open_session(accounts.authenticate("alice", PASSWORD))
+    with accounts.db.connect() as db:
+        previous = tuple(db.execute("SELECT password_hash, emergency_verifier, must_change_password FROM users "
+                                    "WHERE id=?", (alice,)).fetchone())
+        db.execute("CREATE TRIGGER refuse_password BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    change = {"reset": lambda: accounts.reset_password(alice, NEW_PASSWORD),
+              "own": lambda: accounts.change_own_password(session, PASSWORD, NEW_PASSWORD),
+              "set": lambda: accounts.set_password("alice", NEW_PASSWORD)}[how]
+
+    with pytest.raises(sqlite3.Error):
+        change()
+
+    with accounts.db.connect() as db:
+        db.execute("DROP TRIGGER refuse_password")
+    entries = parse(accounts.journal.path.read_text(encoding="utf-8"))
+    assert len(entries) == 2, "the new entry, then the compensating entry with the previous values"
+    assert entries[1]["password_hash"] == previous[0]
+    assert entries[1]["emergency_verifier"] == previous[1]
+    assert entries[1]["must_change_password"] is bool(previous[2])
+    assert accounts.authenticate("alice", PASSWORD) is not None, "the database kept the old password"
+
+    # A restore replays the journal on a copy of the database: the old password is the one that works.
+    copy = tmp_path / "restored.sqlite3"
+    shutil.copy(accounts.db.path, copy)
+    restored = Accounts(Database(copy), SessionConfig())
+    with restored.db.connect() as db:
+        replay(db, entries)
+    assert restored.authenticate("alice", PASSWORD) is not None
+    assert restored.authenticate("alice", NEW_PASSWORD) is None

@@ -31,6 +31,9 @@ paths:
         and expiry before atomically replacing the cache. The snapshot may be valid
         for at most 86400 seconds. An initial snapshot is refused while local
         emergency accounts exist. The node rejects expired snapshots and sessions.
+        The node keeps the last snapshot it accepted and signs nobody in from one that has
+        expired, so verifiers from before a hub restore keep working here until the node
+        accepts a newer snapshot. The hub sends one at startup and then every 300 seconds.
       requestBody:
         required: true
         content:

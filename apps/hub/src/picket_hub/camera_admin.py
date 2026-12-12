@@ -150,12 +150,14 @@ class TestRequest(ProbeRequest):
 
 
 def node_parts(exc: Exception) -> tuple[int, str, str, dict]:
-    """(status, code, message, headers) for a failed node call. The node's own code is kept for the
-    statuses that carry one for a camera change (400, 409, 422); a camera the node does not have is 404;
-    everything else uses the shared mapping in node_errors.py."""
+    """(status, code, message, headers) for a failed node call on a camera route. The node's own code is kept for
+    the statuses that carry one for a camera change (400, 409, 422). A 404 with the node's not_found code means the
+    camera is not there, and only when the node says "no such camera" (the other 404s on a camera route are node
+    failures: an unknown_route, or a route the node does not have). Everything else uses node_errors.py."""
     if isinstance(exc, StorageStatus) and exc.status in (400, 409, 422) and CODE.match(exc.code or ""):
         return exc.status, exc.code, redact(exc.message or "the storage node refused the request")[:500], {}
-    if isinstance(exc, StorageStatus) and exc.status == 404:
+    if isinstance(exc, StorageStatus) and exc.status == 404 and exc.code == "not_found" \
+            and (exc.message or "") == "no such camera":
         return 404, "not_found", "no such camera", {}
     status, code, message, headers = failure_parts(exc)
     return status, code, message, headers
@@ -350,9 +352,10 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
             if isinstance(exc, StorageStatus) and exc.status == 409 and CODE.match(exc.code or ""):
                 await run_in_threadpool(audit, request, session, "camera.delete", camera_id, "failure")
                 raise ApiError(409, exc.code, (exc.message or "the storage node refused the removal")[:500]) from None
-            # not_found from the node means the camera is not there. An unknown route answers unknown_route, which
-            # is a node failure, so an old node that lacks this route does not look like a removed camera.
-            if isinstance(exc, StorageStatus) and exc.status == 404 and exc.code == "not_found":
+            # Only the node's "no such camera" means the camera is not there. Any other 404 is a node failure: an
+            # unknown_route, or a node that answers not_found for a route it does not have, must not look removed.
+            if isinstance(exc, StorageStatus) and exc.status == 404 and exc.code == "not_found" \
+                    and (exc.message or "") == "no such camera":
                 nodes = [{"node_id": config.storage.node_id, "role": "storage", "outcome": "accepted"}]   # already gone
             else:
                 outcome, code, message = node_failure(exc)

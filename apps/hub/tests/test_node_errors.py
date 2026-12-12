@@ -14,6 +14,7 @@ API = "/api/v1"
     (StorageStatus(409, "busy", "taken"), 409, "node_conflict"),
     (StorageStatus(400, "weird", "bad"), 400, "invalid_request"),
     (StorageStatus(404, "gone", "missing"), 404, "not_found"),
+    (StorageStatus(404, "unknown_route", "no such route"), 502, "node_error"),
     (StorageStatus(422, "invalid", "x"), 502, "node_error"),
     (StorageStatus(500, "internal", "boom"), 502, "node_error"),
     (StorageStatus(503, "unavailable", "x"), 502, "node_error"),
@@ -37,3 +38,17 @@ class TestRoutes:
                                                                  "request_id": "x"})
         response = hub.request("PATCH", f"{API}/cameras/cam01", json={"name": "Porch"})
         assert response.status_code == 502 and response.json()["code"] == "node_error"
+
+    def test_an_unknown_route_on_a_camera_route_is_a_node_error_and_not_a_missing_camera(self, hub, storage):
+        storage.answers[("PATCH", "/v1/cameras/cam01")] = (404, {"code": "unknown_route", "message": "no such route",
+                                                                 "request_id": "x"})
+        response = hub.request("PATCH", f"{API}/cameras/cam01", json={"name": "Porch"})
+        assert response.status_code == 502 and response.json()["code"] == "node_error"
+        assert "no such camera" not in response.text
+
+    def test_a_missing_camera_on_a_camera_route_is_still_not_found(self, hub, storage):
+        storage.answers[("PATCH", "/v1/cameras/cam01")] = (404, {"code": "not_found", "message": "no such camera",
+                                                                 "request_id": "x"})
+        response = hub.request("PATCH", f"{API}/cameras/cam01", json={"name": "Porch"})
+        assert (response.status_code, response.json()["code"]) == (404, "not_found")
+        assert response.json()["message"] == "no such camera"
