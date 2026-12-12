@@ -490,9 +490,16 @@ class RecordingManager:
         directory.mkdir(parents=True, exist_ok=True, mode=0o750)
         return directory
 
+    def _accepts(self, camera_id: str, start: datetime, end: datetime) -> bool:
+        """The gate every segment passes on its way in: a configured camera and a window that ends
+        after it starts. Adding and restarting use the same rule."""
+        return valid_camera_id(camera_id) and camera_id in self.policies and end > start
+
     def _adopt_cache(self) -> None:
         """After a restart, segments an earlier run left in the cache go to the spool, which keeps
-        every segment while detection is not built. Files without a complete record are removed."""
+        every segment while detection is not built. A leftover that would not be accepted now, such as
+        one for a camera no longer configured, is removed: a spool item the storage node refuses for an
+        unknown camera would hold back every later upload. Files without a complete record are removed."""
         known: set[Path] = set()
         for record in sorted(self.cache_dir.glob("*/*.json")):
             try:
@@ -501,6 +508,12 @@ class RecordingManager:
                 segment = CachedSegment(record.stem, data["camera_id"], parse_utc(data["start_utc"]),
                                         parse_utc(data["end_utc"]), path, path.stat().st_size)
             except (OSError, ValueError, KeyError):
+                continue
+            if not self._accepts(segment.camera_id, segment.start, segment.end):
+                record.unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
+                with self.lock:
+                    self.stats.refused += 1
                 continue
             known.update({record, path})
             with self.lock:
@@ -524,7 +537,7 @@ class RecordingManager:
         return self.add_segment(camera_id, path, end - timedelta(milliseconds=round(info.duration_s * 1000)), end)
 
     def add_segment(self, camera_id: str, path: Path, start: datetime, end: datetime) -> CachedSegment | None:
-        if not valid_camera_id(camera_id) or camera_id not in self.policies or end <= start:
+        if not self._accepts(camera_id, start, end):
             with self.lock:
                 self.stats.refused += 1
             path.unlink(missing_ok=True)

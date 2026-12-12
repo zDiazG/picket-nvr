@@ -562,6 +562,20 @@ class Restart(Base):
         self.assertEqual(self.manager.state()["cache"]["segments"], 0)
         self.assertEqual(self.manager.drain(), 1)
 
+    def test_a_leftover_for_a_camera_no_longer_configured_is_dropped_not_spooled(self) -> None:
+        # A spool item for an unknown camera would be held by storage's transient unknown_camera answer,
+        # and the drain stops at it. The restart applies the same gate as a new segment.
+        self.build()
+        gone = self.cached(0, camera="cam09")
+        kept = self.cached(10)
+        self.build()   # the new manager is configured for cam01 only
+        self.assertEqual([i.id for i in self.spooled()], [kept.id])
+        self.assertFalse(gone.path.exists())
+        self.assertFalse(gone.path.with_suffix(".json").exists())
+        self.assertEqual(self.manager.stats.refused, 1)
+        self.assertEqual(self.manager.drain(), 1)
+        self.assertEqual(list(self.fake.store), [kept.id], "the upload is not held back by the dropped leftover")
+
     def test_an_item_survives_a_restart_and_is_delivered_once(self) -> None:
         self.segment(0)
         self.build()
