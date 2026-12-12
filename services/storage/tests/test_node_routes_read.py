@@ -131,6 +131,14 @@ class Coverage(Fixture):
         body = self.query(start=at(2), end=at(8))[2]
         self.assertEqual(body["intervals"], [{"start_utc": at(2), "end_utc": at(8), "state": "gap"}])
 
+    def test_a_window_inside_a_hole_shorter_than_the_tolerance_lists_no_recorded_interval(self) -> None:
+        # The neighbours touch within the 2 s tolerance, so the hole is not a gap, but no media lies in the window:
+        # the run that joins them must not be listed as recorded.
+        self.add_timed(f"{D}12:00:00.000Z", f"{D}12:00:10.000Z", 10_000)
+        self.add_timed(f"{D}12:00:11.000Z", f"{D}12:00:20.000Z", 9_000)
+        body = self.query(start=f"{D}12:00:10.200Z", end=f"{D}12:00:10.800Z")[2]
+        self.assertEqual(body["intervals"], [])
+
     def test_a_short_last_segment_keeps_its_own_start_and_length(self) -> None:
         self.add_timed(at(0), at(5), 300_000)
         second = self.add_timed(at(5), at(10), 300_000)
