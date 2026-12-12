@@ -315,11 +315,16 @@ class HelperTests(unittest.TestCase):
         self.assertFalse((self.root / "etc/picket/root-helper.toml").exists())
 
     def component_helper(self):
-        """A helper whose component commands are recorded instead of run."""
+        """A helper whose component commands are recorded instead of run. A fake component writes the
+        archive a backup asks for and the state directory a restore fills, as the real one does."""
         calls: list[list[str]] = []
 
         def capture(argv):
             calls.append(argv)
+            if "--output" in argv:
+                Path(argv[argv.index("--output") + 1]).write_bytes(b"archive")
+            if "--state-dir" in argv and "restore" in argv:
+                Path(argv[argv.index("--state-dir") + 1]).mkdir(parents=True, exist_ok=True)
             return 0, '{"ok": true}', ""
 
         helper = self.module.Helper(root=self.root, trusted_uids={os.getuid()},
@@ -353,6 +358,81 @@ class HelperTests(unittest.TestCase):
             helper.dispatch(["run-component", "restore", "/opt/picket/hub/1.0", "/var/lib/picket/hub/b.tar",
                              "/var/lib/picket/hub-new", "/etc/picket", MEDIA, "/etc/picket/credentials",
                              "picket-hub", "--replace"])
+
+    def test_storage_restore_gets_an_empty_scratch_media_root_inside_the_stage(self) -> None:
+        (self.root / "opt/picket/storage/1.0").mkdir(parents=True)
+        (self.root / "var/lib/picket/storage").mkdir(parents=True)
+        (self.root / "var/lib/picket/storage/b.tar").write_text("archive")
+        (self.root / "etc/picket/credentials").mkdir(parents=True)
+        helper, calls = self.component_helper()
+        helper.dispatch(["run-component", "restore", "/opt/picket/storage/1.0", "/var/lib/picket/storage/b.tar",
+                         "/var/lib/picket/storage-new", "/etc/picket", "/etc/picket/credentials", "picket-storage"])
+        argv = calls[-1]
+        self.assertIn("picket_storage.backup", argv)
+        scratch = argv[argv.index("--media-root") + 1]
+        self.assertNotIn(MEDIA, scratch)
+        self.assertNotIn("/srv/media", scratch)
+        self.assertIn("picket-run-", scratch, "the scratch root is inside the private stage")
+
+    def test_storage_restore_with_a_media_root_argument_is_refused(self) -> None:
+        (self.root / "opt/picket/storage/1.0").mkdir(parents=True)
+        (self.root / "var/lib/picket/storage").mkdir(parents=True)
+        (self.root / "var/lib/picket/storage/b.tar").write_text("archive")
+        (self.root / "etc/picket/credentials").mkdir(parents=True)
+        self.register_media()
+        helper, calls = self.component_helper()
+        with self.assertRaises(self.module.Refused):
+            helper.dispatch(["run-component", "restore", "/opt/picket/storage/1.0", "/var/lib/picket/storage/b.tar",
+                             "/var/lib/picket/storage-new", "/etc/picket", MEDIA, "/etc/picket/credentials",
+                             "picket-storage"])
+        self.assertEqual(calls, [])
+
+    def storage_backup_arguments(self) -> list[str]:
+        (self.root / "opt/picket/storage/1.0").mkdir(parents=True, exist_ok=True)
+        (self.root / "etc/picket/storage.d").mkdir(parents=True, exist_ok=True)
+        (self.root / "etc/picket/storage.toml").write_text("x = 1\n")
+        (self.root / "etc/picket/credentials").mkdir(parents=True, exist_ok=True)
+        (self.root / "var/lib/picket/storage").mkdir(parents=True, exist_ok=True)
+        return ["run-component", "backup", "/opt/picket/storage/1.0", "/etc/picket/storage.toml",
+                "/etc/picket/storage.d", "/var/lib/picket/storage", "/var/lib/picket/storage/out.tar",
+                "/etc/picket/credentials", "picket-storage"]
+
+    def test_storage_backup_takes_a_media_range_as_ten_arguments(self) -> None:
+        helper, calls = self.component_helper()
+        helper.dispatch(self.storage_backup_arguments() + ["cam01", "2026-12-05T10:00:00Z", "2026-12-05T11:00:00Z"])
+        argv = calls[-1]
+        self.assertEqual(argv[argv.index("--camera") + 1:argv.index("--camera") + 6],
+                         ["cam01", "--start", "2026-12-05T10:00:00Z", "--end", "2026-12-05T11:00:00Z"])
+        self.assertTrue((self.root / "var/lib/picket/storage/out.tar").is_file())
+
+    def test_storage_backup_without_a_range_takes_seven_arguments(self) -> None:
+        helper, calls = self.component_helper()
+        helper.dispatch(self.storage_backup_arguments())
+        self.assertNotIn("--camera", calls[-1])
+
+    def test_a_backup_with_eight_or_nine_arguments_is_refused_before_anything_runs(self) -> None:
+        helper, calls = self.component_helper()
+        base = self.storage_backup_arguments()
+        for extra in (["cam01"], ["cam01", "2026-12-05T10:00:00Z"]):
+            with self.subTest(extra=extra), self.assertRaises(self.module.Refused):
+                helper.dispatch(base + extra)
+        self.assertEqual(calls, [], "nothing ran")
+
+    def test_a_media_range_is_refused_for_the_hub_and_the_vision_role(self) -> None:
+        for role, user in (("hub", "picket-hub"), ("vision", "picket-vision")):
+            (self.root / f"opt/picket/{role}/1.0").mkdir(parents=True, exist_ok=True)
+            (self.root / f"etc/picket/{role}.toml").write_text("x = 1\n")
+            (self.root / f"etc/picket/{role}.d").mkdir(parents=True, exist_ok=True)
+            (self.root / "etc/picket/credentials").mkdir(parents=True, exist_ok=True)
+            (self.root / f"var/lib/picket/{role}").mkdir(parents=True, exist_ok=True)
+        helper, calls = self.component_helper()
+        for role, user in (("hub", "picket-hub"), ("vision", "picket-vision")):
+            argv = ["run-component", "backup", f"/opt/picket/{role}/1.0", f"/etc/picket/{role}.toml",
+                    f"/etc/picket/{role}.d", f"/var/lib/picket/{role}", f"/var/lib/picket/{role}/out.tar",
+                    "/etc/picket/credentials", user, "cam01", "2026-12-05T10:00:00Z", "2026-12-05T11:00:00Z"]
+            with self.subTest(role=role), self.assertRaises(self.module.Refused):
+                helper.dispatch(argv)
+        self.assertEqual(calls, [], "nothing ran")
 
     def test_run_component_refusals(self) -> None:
         (self.root / "opt/picket/hub/1.0").mkdir(parents=True)

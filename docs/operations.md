@@ -227,17 +227,23 @@ picket-deploy --role storage backup --media-camera cam01 \
 ```
 
 A storage restore takes a scratch media root and refuses the live root named in the
-archive. The component's `restore` requires `--media-root` (see the storage README). The
-deploy restore of a storage archive does not pass a media root yet, so run the component's
-`restore` for a storage archive until it does. A restore that finishes with warnings exits
-3, and the deploy rollback accepts that status. Restoring a clips-only archive into a root
-with no media also exits 3: state and configuration come back, and the media waits.
+archive, and the component's `restore` requires `--media-root` (see the storage README).
+The deploy restore of a storage archive makes an empty scratch root inside its private
+stage and removes the stage afterwards. **Known limit:** the clips and range media of an
+archive are therefore not brought back by the deploy restore. State and configuration are.
+To get the media, run the component's `restore` yourself with a scratch root you keep.
+A restore that finishes with warnings exits 3, and the deploy rollback accepts that
+status. Restoring a clips-only archive into a root with no media also exits 3: state and
+configuration come back, and the media waits. An archive with no media exits 0 for a
+missing root, because there is no media to wait for.
 
 **Size limit.** The deploy tool stages an archive of at most 8 GiB (8,589,934,592 bytes,
 `ARCHIVE_MAX` in `deploy/picket-root-helper`) for `verify` and `restore`. The limit is not
-raised for media. A backup above it is still written, and the deploy tool then refuses to
-verify or restore it. Keep a media range below the limit. For a larger archive, run
-`python3 -m picket_storage.backup verify` and `restore` directly as the service user, which
+raised for media. A deploy backup whose media range makes an archive above 8 GiB still
+writes the archive, then its verify step refuses it, and the backup run reports `failed`.
+The archive stays in the backup directory and is not removed or verified by the deploy
+tool. Keep a media range below the limit. For a larger archive, run
+`python3 -m picket_storage.backup create` and `verify` directly as the service user, which
 has no such limit.
 
 ## Coverage and restore drills
