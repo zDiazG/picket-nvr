@@ -204,9 +204,9 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     // playlist start, so the offset is the difference between the two.
     const seekToResume = (details: LevelLoadedData['details']) => {
       if (seeked || resumeAt === null) return;
-      seeked = true;
       const firstAt = details.fragments[0]?.programDateTime;
       if (firstAt === null || firstAt === undefined) return;
+      seeked = true;
       const offset = Math.max(0, (resumeAt - firstAt) / 1000);
       video.currentTime = Number.isFinite(details.totalduration) ? Math.min(offset, details.totalduration) : offset;
     };
