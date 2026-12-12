@@ -399,6 +399,79 @@ describe('camera settings', () => {
     expect(h.find('PUT', '/cameras/cam01/credentials')[0]?.body).toEqual({ use_login_of: 'cam02' });
   });
 
+  // The hub never returns the address. It refuses a host change without a login (422 login_required) and writes nothing.
+  const hostRefusal = ({ body }: { body: unknown }) => {
+    const b = body as Record<string, unknown>;
+    if (b.address === 'nvr.local:554' && !('username' in b) && !('use_login_of' in b)) {
+      return apiError(422, 'login_required', 'The address changes the host: give a login.');
+    }
+    return json(200, detail());
+  };
+  /** The details form, the one that holds the address field and its Save button. */
+  const detailsForm = () => screen.getByRole('button', { name: 'Save changes' }).closest('form') as HTMLElement;
+
+  it('asks for a login when the hub refuses a host change, and sends it with the address', async () => {
+    const u = userEvent.setup();
+    const h = hub(['admin'], {
+      'GET /cameras/cam01': () => json(200, detail()),
+      'PATCH /cameras/cam01': hostRefusal,
+    });
+    mount('#/cameras/cam01');
+    await u.type(await screen.findByLabelText('Address (host or host:port)'), 'nvr.local:554');
+    await u.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The address now points to another host.');
+    const form = detailsForm();
+    expect(within(form).getByLabelText('New user name')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    await u.type(within(form).getByLabelText('New user name'), 'admin');
+    await u.type(within(form).getByLabelText('New password'), SECRET);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    await u.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(h.find('PATCH', '/cameras/cam01').map((c) => c.body)).toEqual([
+      { address: 'nvr.local:554' },
+      { address: 'nvr.local:554', username: 'admin', password: SECRET },
+    ]);
+    expect(within(detailsForm()).queryByLabelText('New password')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(SECRET);
+  });
+
+  it('takes the login of another camera for a host change', async () => {
+    const u = userEvent.setup();
+    const h = hub(['admin'], {
+      'GET /cameras/cam01': () => json(200, detail()),
+      'PATCH /cameras/cam01': hostRefusal,
+    });
+    mount('#/cameras/cam01');
+    await u.type(await screen.findByLabelText('Address (host or host:port)'), 'nvr.local:554');
+    await u.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByRole('alert');
+    const form = detailsForm();
+    await u.click(within(form).getByRole('radio', { name: 'Use the login of another camera' }));
+    await u.selectOptions(within(form).getByRole('combobox'), 'cam02');
+    await u.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(h.find('PATCH', '/cameras/cam01').map((c) => c.body)).toEqual([
+      { address: 'nvr.local:554' },
+      { address: 'nvr.local:554', use_login_of: 'cam02' },
+    ]);
+  });
+
+  it('needs no login fields for a port change the hub accepts on the same host', async () => {
+    const u = userEvent.setup();
+    const h = hub(['admin'], {
+      'GET /cameras/cam01': () => json(200, detail()),
+      'PATCH /cameras/cam01': () => json(200, detail()),
+    });
+    mount('#/cameras/cam01');
+    await u.type(await screen.findByLabelText('Address (host or host:port)'), 'nvr.local:8554');
+    await u.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(h.find('PATCH', '/cameras/cam01')[0]?.body).toEqual({ address: 'nvr.local:8554' });
+    expect(within(detailsForm()).queryByLabelText('New user name')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('is not offered to an operator', async () => {
     hub(['operator'], { 'GET /cameras/cam01': () => json(200, detail()) });
     mount('#/cameras/cam01');

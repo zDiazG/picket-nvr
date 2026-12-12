@@ -506,6 +506,8 @@ export const ptBR: Record<MessageKey, string> = {
   'camera.login.changing': 'Alterando',
   'camera.login.change': 'Alterar login',
   'camera.login.changed': 'Login alterado',
+  'camera.address.hint': 'Deixe vazio para manter o endereço atual. O endereço guardado não é mostrado.',
+  'camera.address.loginRequired': 'O endereço agora aponta para outro host. Informe abaixo um login desta câmera e salve de novo. Nada foi alterado.',
   'reauth.title': 'Confirme sua senha',
   'reauth.body': 'Esta alteração exige um login recente. Informe sua senha para continuar.',
   'reauth.wrong': 'Senha não aceita.',

@@ -504,6 +504,8 @@ export const en = {
   'camera.login.changing': 'Changing',
   'camera.login.change': 'Change login',
   'camera.login.changed': 'Login changed',
+  'camera.address.hint': 'Leave empty to keep the current address. The stored address is not shown.',
+  'camera.address.loginRequired': 'The address now points to another host. Enter a login for this camera below, then save again. Nothing was changed.',
   'reauth.title': 'Confirm your password',
   'reauth.body': 'This change needs a recent sign-in. Enter your password to continue.',
   'reauth.wrong': 'Password not accepted.',
