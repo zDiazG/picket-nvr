@@ -390,10 +390,6 @@ def create_app(config: Config) -> FastAPI:
         set_cookie(response, token)
         return hub.accounts.session_info(session)
 
-    @api.get("/session")
-    def current_session(session: AnySessionDep):
-        return me_body(session)
-
     @api.delete("/session", status_code=204)
     def sign_out(request: Request):
         session = read_session(request)

@@ -505,9 +505,8 @@ files wrongly without saying so.
 
 ## Contract gaps (hub.openapi.yaml 0.9.0)
 
-- Live view. The contract describes a WebSocket that carries fMP4. The hub serves HLS files and
-  a `live.mp4` stream for each session. Its live session answer adds `playlist_path`, which the
-  0.9.0 `LiveSession` does not declare. The player takes `playlist_path` and uses `connect_path`
+- Live view. The live session answer is the session's status (`connect_path`) and carries
+  `playlist_path`, the HLS playlist. The player takes `playlist_path` and uses `connect_path`
   only when the answer has no `playlist_path` (`liveManifestPath` in
   `src/components/LiveView.tsx`). The `live.mp4` stream is used only when the manifest path ends
   in `index.m3u8`.

@@ -111,6 +111,15 @@ whole; each schema also carries its major version in its `$id`.
   window. Answers without it stay valid, and readers keep the equal-division estimate for them.
   The storage node no longer lists in `media_ids` the neighbours that lie outside the window.
 
+- Hub OpenAPI 0.9.0: `LiveSession` gains the optional `playlist_path`, the path of the session's HLS
+  playlist (`/api/v1/live-sessions/{session_id}/index.m3u8`). The hub sends it with every live session.
+- Hub OpenAPI 0.9.0 declares `GET /live-sessions/{session_id}/{name}`. The name `live.mp4` returns the
+  session's fragmented MP4 stream. Any other name returns a file of the HLS playlist. Only the session's
+  user or an administrator may read it.
+
+- The hub test suite compares the hub's route list with this document. A route the hub serves that this
+  document does not declare fails the test unless the route is listed as internal.
+
 ### Changed
 
 - Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`
@@ -121,13 +130,24 @@ whole; each schema also carries its major version in its `$id`.
   used to be saved with a default port, so a camera on another port looked offline. An
   address with a port is unchanged, and existing cameras are not touched.
 - Vision OpenAPI `PtzCommand` requires `lease_id` and `sequence`, so a command without
-  them no longer validates. The vision document stays at version 0.3.0 in this
-  unreleased set.
+  them no longer validates.
 
 ### Removed
 
+- Vision OpenAPI: the live relay operations (`POST /v1/cameras/{camera}/live`, and `GET`, `PUT` and
+  `DELETE` on `/v1/live-sessions/{session}`) and their `LiveSession` and `LiveSessionRequest`
+  schemas. The vision node never implemented them and no code calls them; the video comes from the
+  storage node's live relay. The vision document stays at version 0.3.0 in this unreleased set.
 - Hub `UserNotifySettings.browser.system_notification`. Whether a browser shows notifications is
   chosen on each device, because the permission belongs to the browser.
+
+### Fixed
+
+- Hub OpenAPI: the live session routes describe the flow the hub runs. `GET /live-sessions/{session_id}`
+  returns the session as JSON (200) and is no longer a WebSocket upgrade. The video is read from
+  `GET /live-sessions/{session_id}/live.mp4` (fragmented MP4 for Media Source Extensions) and the HLS
+  playlist from `.../index.m3u8`. The live routes no longer list vision node calls the hub does not
+  make; the video comes from the storage node.
 
 ## [0.8.0] - 2026-11-15
 
