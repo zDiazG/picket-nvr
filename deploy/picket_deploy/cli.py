@@ -80,6 +80,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--print-sudoers", action="store_true", help="bootstrap: print the one sudoers rule unattended runs need")
     p.add_argument("--yes", action="store_true", help="rollback: confirm that state written since the upgrade is discarded")
     p.add_argument("--online", action="store_true", help="backup: allow it while the unit runs")
+    p.add_argument("--media-camera", help="backup, storage only: copy this camera's media for the range below")
+    p.add_argument("--media-start", help="backup: range start, UTC with a zone, e.g. 2026-12-05T10:00:00Z")
+    p.add_argument("--media-end", help="backup: range end, exclusive, UTC with a zone")
     p.add_argument("--archive", help="restore: absolute path of the backup archive")
     p.add_argument("--replace", action="store_true", help="restore: move existing state and configuration aside")
     p.add_argument("--health-timeout", type=float, default=30, help="seconds to wait for a healthy unit after a start")
@@ -159,7 +162,12 @@ def _lifecycle(args, desc, host, state_dir) -> int:
         out(f"{args.command}: {exc}")
         return apply_module.EXIT_REFUSED
     if args.command == "backup":
-        return backups_module.backup(desc, host, runner, state_dir, online=args.online, out=out)
+        given = [args.media_camera, args.media_start, args.media_end]
+        if any(given) and not all(given):
+            out("backup: --media-camera, --media-start and --media-end go together")
+            return apply_module.EXIT_REFUSED
+        media = tuple(given) if all(given) else None
+        return backups_module.backup(desc, host, runner, state_dir, online=args.online, out=out, media=media)
     if args.command == "restore":
         if not args.archive:
             out("restore: --archive is required")

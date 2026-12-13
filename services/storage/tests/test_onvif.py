@@ -351,6 +351,19 @@ class Quirks(Base):
         c.ptz_continuous_move("profile_main", pan=-0.25, seconds=0.8)
         self.assertEqual(waits, [], "a move long after the stop goes at once")
 
+    def test_take_timing_reports_this_commands_waits_and_then_resets(self) -> None:
+        cam = self.camera()
+        now = [100.0]
+        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, vendor="yoosee",
+                              sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+        c.ptz_stop("profile_main")
+        now[0] += 0.3
+        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
+        timing = c.take_timing()
+        self.assertAlmostEqual(timing["settle"], 0.6, places=2)
+        self.assertEqual(timing["interval"], 0.0)
+        self.assertEqual(c.take_timing(), {"settle": 0.0, "interval": 0.0, "soap": 0.0})
+
     def test_other_cameras_do_not_wait_after_a_stop(self) -> None:
         cam = self.camera()
         waits: list[float] = []

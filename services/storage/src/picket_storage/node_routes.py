@@ -158,6 +158,9 @@ def _interval(item: dict) -> dict:
     body = {"start_utc": format_utc(item["start"]), "end_utc": format_utc(item["end"]), "state": item["state"]}
     if "media_ids" in item:
         body["media_ids"] = item["media_ids"]
+    if "segments" in item:
+        body["segments"] = [{"media_id": s["media_id"], "start_utc": format_utc(s["start"]),
+                             "duration_ms": s["duration_ms"]} for s in item["segments"]]
     if item.get("origin"):
         body["origin"] = item["origin"]
         body["source_node_id"] = item["source_node_id"]
