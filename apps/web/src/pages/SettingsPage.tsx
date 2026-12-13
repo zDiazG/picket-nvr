@@ -13,6 +13,8 @@ import { formatBytes, formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { useSidebar, type SidebarMode } from '../lib/sidebar.ts';
 import { useAppearance } from '../appearance/provider.tsx';
+import type { Density } from '../appearance/builtins.ts';
+import { DENSITIES, DENSITY_KEY, InstanceAppearanceSettings, PaletteEditor } from './InstanceAppearanceSettings.tsx';
 import { describeHubError } from '../lib/errors.ts';
 import { LOCALES, useT, type Locale, type MessageKey } from '../i18n/index.ts';
 import { NODE_ROLE, ROLE, labelFor, themeText } from '../i18n/labels.ts';
@@ -397,7 +399,7 @@ function InstanceLanguageSetting() {
 
 function AppearanceSettings() {
   const t = useT();
-  const { resolved, appearance, settings, isAdmin, saveUserTheme, saveInstance } = useAppearance();
+  const { resolved, appearance, settings, isAdmin, saveUserTheme, saveUserSettings, saveInstance } = useAppearance();
   const [error, setError] = useState<string | null>(null);
   const palettes = appearance?.palettes ?? [];
   const options = ['graphite', 'amoled', 'light', ...palettes.map((p) => `palette:${p.id}`)];
@@ -441,6 +443,32 @@ function AppearanceSettings() {
         )}
         {error ? <p className="mt-2 text-xs text-danger" role="alert">{error}</p> : null}
       </Card>
+      <Card title={t('settings.density.userTitle')}>
+        <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={locked}>
+          <legend className="sr-only">{t('settings.density.legend')}</legend>
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="density"
+              checked={settings?.density == null}
+              onChange={() => run(() => saveUserSettings({ density: null }))}
+            />
+            {t('settings.theme.followInstance')}
+          </label>
+          {DENSITIES.map((d) => (
+            <label key={d} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="density"
+                checked={settings?.density === d}
+                onChange={() => run(() => saveUserSettings({ density: d as Density }))}
+              />
+              {t(DENSITY_KEY[d])}
+            </label>
+          ))}
+        </fieldset>
+        {locked ? <p className="mt-2 text-xs text-muted">{t('settings.density.locked')}</p> : <p className="mt-2 text-xs text-muted">{t('settings.density.accountHelp')}</p>}
+      </Card>
       <SidebarSetting />
       <Card title={t('settings.instanceDefault')}>
         {appearance ? (
@@ -463,11 +491,13 @@ function AppearanceSettings() {
                 </select>
               </label>
             ) : null}
+            {isAdmin ? <InstanceAppearanceSettings /> : null}
           </>
         ) : (
           <p className="text-muted">{t('settings.instanceUnavailable')}</p>
         )}
       </Card>
+      {isAdmin && appearance ? <PaletteEditor /> : null}
       <AnimationSettings />
     </div>
   );
