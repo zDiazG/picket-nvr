@@ -2599,7 +2599,7 @@ export interface components {
             /** @description The density for a user who has not chosen one. Default comfortable. */
             default_density?: components["schemas"]["Density"];
         };
-        /** @description The same document without the contrast metadata, which the hub computes. An omitted motion, time_zone, capture or default_language keeps the stored one. */
+        /** @description The same document without the contrast metadata, which the hub computes. An omitted motion, time_zone, capture, default_language or default_density keeps the stored one. */
         AppearanceWrite: {
             default_theme: components["schemas"]["ThemeRef"];
             default_scale: components["schemas"]["Scale"];
