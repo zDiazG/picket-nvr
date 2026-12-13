@@ -2840,11 +2840,18 @@ export interface components {
             media_ids?: components["schemas"]["MediaId"][];
             /** @description Node that produced the media of a recorded interval, when it was not recorded by this node's own recorder. Absent for recorder media. */
             source_node_id?: components["schemas"]["Identifier"];
+            /** @description Timing of each media ID of a recorded interval, in time order: the segment's real start and duration, as the node indexed them. Only the segments that overlap the requested window are listed, so `segments` and `media_ids` name the same media. A reader that finds no `segments` (an answer from an older node) must estimate each segment's time by dividing the interval, which is exact only for equal segments. */
+            segments?: components["schemas"]["IntervalSegment"][];
             /**
              * @description Origin of the media in a recorded interval. Absent means recorder.
              * @enum {unknown}
              */
             origin?: "recorder" | "fallback";
+        };
+        IntervalSegment: {
+            media_id: components["schemas"]["MediaId"];
+            start_utc: components["schemas"]["UtcTimestamp"];
+            duration_ms: number;
         };
     };
     responses: {

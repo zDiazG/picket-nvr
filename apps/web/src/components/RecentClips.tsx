@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { clipDetail, clipHeading, useClips, type ClipItem, type ClipKind } from '../lib/clips.ts';
+import { clipDetail, clipHeading, type ClipItem, type ClipKind } from '../lib/clips.ts';
+import type { Resource } from '../lib/resource.ts';
 import { useT } from '../i18n/index.ts';
 import { MiniSelect } from './MiniSelect.tsx';
 import { Thumb } from './Thumb.tsx';
@@ -58,11 +59,13 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
 /**
  * The latest clips of one camera from the last week: manual clips (including exports),
  * scheduled clips and motion detections, with the clip files of the storage node playing in
- * place. The Media page lists them across cameras with filters.
+ * place. The page loads them once for its timeline and passes them in. The Media page lists
+ * them across cameras with filters.
  */
-export function RecentClips({ cameraId, cameraName, timeZone, onPlay }: { cameraId: string; cameraName: string; timeZone: string; onPlay: (ms: number) => void }) {
+export function RecentClips({ cameraId, clips, cameraName, timeZone, onPlay }: {
+  cameraId: string; clips: Resource<ClipItem[]>; cameraName: string; timeZone: string; onPlay: (ms: number) => void;
+}) {
   const t = useT();
-  const clips = useClips(cameraId, null, 60_000);
   const [kind, setKind] = useState<'all' | ClipKind>('all');
   const [openId, setOpenId] = useState<string | null>(null);
 

@@ -126,8 +126,9 @@ do too. Markers of expired footage are dimmed.
   (30min unless an admin changed it; a length not in the menu starts as Custom). A custom length
   is a whole number of seconds or minutes from 5 s to 8 h. The user needs the live grant on
   the camera.
-- The server holds the deadline. The page asks for the state every 10 s and shows the time
-  left as a countdown, such as `-1:30:00`.
+- The server holds the deadline. While a recording runs, the page asks for its state every 10 s
+  and shows the time left as a countdown, such as `-1:30:00`. While none runs, the page asks once
+  when the control opens and again when the tab comes back to the front. It does not poll.
 - While recording, the button reads Recording and a click stops it. The menu gives way to the
   countdown. The fill and the REC dot pulse together every 1.6 s, a ring grows from the dot on
   each pulse, and a sheen crosses the label about every 3 s. With the recording animation switch

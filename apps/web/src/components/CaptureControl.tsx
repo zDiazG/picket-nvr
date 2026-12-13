@@ -77,16 +77,16 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
     }
   }, [cameraId, say]);
 
+  // Asked once when the control opens, and again when the tab comes back to the front.
   useEffect(() => {
     alive.current = true;
     const first = window.setTimeout(() => void refresh(), 0);
-    const poll = window.setInterval(() => void refresh(), REFRESH_MS);
-    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    const back = () => document.visibilityState === 'visible' && void refresh();
+    document.addEventListener('visibilitychange', back);
     return () => {
       alive.current = false;
       window.clearTimeout(first);
-      window.clearInterval(poll);
-      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', back);
     };
   }, [refresh]);
 
@@ -114,6 +114,17 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
 
   const recording = session !== null;
   useEffect(() => onActive?.(recording), [recording, onActive]);
+
+  // While a capture runs: its state every few seconds and the clock every second. Idle, nothing polls.
+  useEffect(() => {
+    if (!recording) return;
+    const poll = window.setInterval(() => void refresh(), REFRESH_MS);
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+    };
+  }, [recording, refresh]);
 
   // Moving the two blocks to their new places: each starts where it was and slides to where it is.
   const remember = () => {
