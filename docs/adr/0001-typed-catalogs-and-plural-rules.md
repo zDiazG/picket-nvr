@@ -1,5 +1,12 @@
 # ADR 0001: Typed message catalogs with Intl.PluralRules
 
+## Contents
+
+- [Context](#context)
+- [Decision](#decision)
+- [Alternatives](#alternatives)
+- [Consequences](#consequences)
+
 Status: accepted
 
 ## Context

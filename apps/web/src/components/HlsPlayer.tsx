@@ -1,4 +1,4 @@
-import Hls, { type ErrorData, type HlsConfig } from 'hls.js';
+import Hls, { type ErrorData, type HlsConfig, type LevelLoadedData } from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mseSupported, startMse } from '../lib/mse.ts';
 import { getAudioPreference, setAudioCamera, setAudioVolume, useAudioPreference } from '../lib/audio.ts';
@@ -40,6 +40,13 @@ interface Props {
    */
   onFailure?: (f: PlayerFailure) => void;
   onStatus?: (s: PlayerStatus) => void;
+  /**
+   * Wall clock (ms) the viewer asked for, on an archive playlist. The player starts there: after
+   * the playlist loads, and again after a rebuild, from the last wall time it reported (or this
+   * one before any). The playlist starts at the first segment that overlaps it, so the position
+   * inside that segment is reached by a seek, not by the playlist.
+   */
+  seekAt?: number;
 }
 
 export const LIVE_CONFIG: Partial<HlsConfig> = {
@@ -59,7 +66,6 @@ export const VOD_CONFIG: Partial<HlsConfig> = {
   maxBufferLength: 30,
   maxMaxBufferLength: 60,
   backBufferLength: 60,
-  startPosition: 0,
 };
 
 const REFUSED = new Set([401, 403, 404, 410]);
@@ -71,7 +77,7 @@ export function backoffMs(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 15_000);
 }
 
-export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, mediaRef, onTime, onFailure, onStatus }: Props) {
+export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, mediaRef, onTime, onFailure, onStatus, seekAt }: Props) {
   const tr = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const setVideo = useCallback(
@@ -83,9 +89,9 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
   );
   const [status, setStatus] = useState<PlayerStatus>('loading');
   // Callbacks change on every render; keep the latest in refs so the stream is not rebuilt.
-  const cb = useRef({ onTime, onFailure, onStatus });
+  const cb = useRef({ onTime, onFailure, onStatus, seekAt });
   useEffect(() => {
-    cb.current = { onTime, onFailure, onStatus };
+    cb.current = { onTime, onFailure, onStatus, seekAt };
   });
 
   // Sound. The preference is shared: this player is audible only when it is the camera named there.
@@ -154,6 +160,10 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let mediaRecovered = false;
+    // Where to resume: the requested instant, then the last wall time the player reported.
+    let resumeAt: number | null = cb.current.seekAt ?? null;
+    // Set once this attempt has been moved to resumeAt, so the seek runs once per (re)build.
+    let seeked = false;
 
     const set = (s: PlayerStatus) => {
       setStatus(s);
@@ -178,7 +188,11 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       mediaRecovered = false;
       set('playing');
     };
-    const onTimeUpdate = () => cb.current.onTime?.(video.currentTime, hls?.playingDate?.getTime() ?? null);
+    const onTimeUpdate = () => {
+      const wall = hls?.playingDate?.getTime() ?? null;
+      if (seeked && wall !== null && !video.seeking) resumeAt = wall;
+      cb.current.onTime?.(video.currentTime, wall);
+    };
     const onWaiting = () => {
       if (!video.paused) set('loading');
     };
@@ -186,10 +200,22 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('waiting', onWaiting);
 
+    // Moves the player to resumeAt. The playlist's first fragment carries the wall clock of the
+    // playlist start, so the offset is the difference between the two.
+    const seekToResume = (details: LevelLoadedData['details']) => {
+      if (seeked || resumeAt === null) return;
+      const firstAt = details.fragments[0]?.programDateTime;
+      if (firstAt === null || firstAt === undefined) return;
+      seeked = true;
+      const offset = Math.max(0, (resumeAt - firstAt) / 1000);
+      video.currentTime = Number.isFinite(details.totalduration) ? Math.min(offset, details.totalduration) : offset;
+    };
+
     const start = () => {
       if (disposed) return;
       hls?.destroy();
       hls = null;
+      seeked = false;
       set(attempt === 0 ? 'loading' : 'reconnecting');
 
       if (!Hls.isSupported()) {
@@ -233,6 +259,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       h.on(Hls.Events.MANIFEST_PARSED, () => {
         play();
       });
+      h.on(Hls.Events.LEVEL_LOADED, (_e, data: LevelLoadedData) => seekToResume(data.details));
     };
 
     // Live video goes through the hub's low-latency stream when the browser can play it; HLS is

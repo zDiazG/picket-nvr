@@ -1,5 +1,14 @@
 # Security review
 
+## Contents
+
+- [Scope and method](#scope-and-method)
+- [Findings](#findings)
+- [Claims in security.md that match the code](#claims-in-securitymd-that-match-the-code)
+- [Not reviewed](#not-reviewed)
+- [Follow-up items](#follow-up-items)
+- [Resolution](#resolution)
+
 This review checks the claims in [security.md](../security.md) against the tracked code, and
 looks for issues the document does not cover. It records what was traced, what was not, and
 what should change. It does not change code.

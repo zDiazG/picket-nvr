@@ -18,6 +18,7 @@ controller runs, so the node can probe cameras after it started or after a camer
 from __future__ import annotations
 
 import contextlib
+import logging
 import math
 import re
 import threading
@@ -38,6 +39,7 @@ MAX_PRESETS = 256
 PRESET_TOKEN = re.compile(r"^[A-Za-z0-9._:\-]{1,128}$")
 
 Audit = Callable[[str, str, str, str], None]   # event, username, source, detail
+LOG = logging.getLogger("picket_storage.emergency.ptz")
 
 
 class PtzError(Exception):
@@ -56,6 +58,11 @@ class PtzTarget:
     # The longest move the camera honours (its vendor quirk). The camera ends a longer ContinuousMove
     # on its own, so the timer, the audit line and the answer must not claim more than this.
     max_seconds: float | None = None
+
+
+def _take(trace: dict | None, client: object) -> None:
+    if trace is not None:
+        trace.update(client.take_timing())
 
 
 class PtzController:
@@ -142,8 +149,9 @@ class PtzController:
             timer.cancel()
 
     def move(self, camera_id: str, username: str, source: str, pan: object = 0, tilt: object = 0,
-             zoom: object = 0, seconds: object = DEFAULT_SECONDS) -> float:
-        """Start a move and return the duration used (clamped)."""
+             zoom: object = 0, seconds: object = DEFAULT_SECONDS, trace: dict | None = None) -> float:
+        """Start a move and return the duration used (clamped). ``trace``, when given, receives the
+        settle, interval and SOAP seconds of this command's camera calls."""
         target = self._target(camera_id)
         pan_v, tilt_v, zoom_v = self._speed(pan), self._speed(tilt), self._speed(zoom)
         if pan_v == tilt_v == zoom_v == 0.0:
@@ -161,12 +169,16 @@ class PtzController:
             if self._closed:
                 raise PtzError(503, "shutting-down")
             self._cancel(camera_id)
+            client = target.client_factory()
+            client.take_timing()   # time left by earlier calls on a shared client is not this command's
             try:
-                target.client_factory().ptz_continuous_move(target.profile_token, pan_v, tilt_v, zoom_v, duration)
+                client.ptz_continuous_move(target.profile_token, pan_v, tilt_v, zoom_v, duration)
             except onvif.OnvifError as exc:
+                _take(trace, client)
                 self.audit("ptz", username, source, f"{detail} failed={type(exc).__name__}")
                 self._stop_with_retries(target)   # the camera state is unknown after a failed move
                 raise PtzError(502, "camera-error") from None
+            _take(trace, client)
             timer = threading.Timer(duration, self._expire,
                                      (camera_id, username, source, self._generation[camera_id]))
             timer.daemon = True
@@ -179,19 +191,22 @@ class PtzController:
         """True while a move started here has not run out or been stopped."""
         return camera_id in self._timers
 
-    def stop(self, camera_id: str, username: str, source: str) -> None:
+    def stop(self, camera_id: str, username: str, source: str, trace: dict | None = None) -> None:
         target = self._target(camera_id)
         with self._exclusive(camera_id, self.stop_wait):
             self._cancel(camera_id)
-            ok = self._stop_with_retries(target)
+            client = target.client_factory()
+            client.take_timing()
+            ok = self._stop_with_retries(target, client)
+            _take(trace, client)
         self.audit("ptz", username, source, f"camera={camera_id} stop" + ("" if ok else " failed"))
         if not ok:
             raise PtzError(502, "camera-error")
 
-    def _stop_with_retries(self, target: PtzTarget) -> bool:
+    def _stop_with_retries(self, target: PtzTarget, client: object | None = None) -> bool:
         for attempt in range(STOP_ATTEMPTS):
             try:
-                target.client_factory().ptz_stop(target.profile_token)
+                (client or target.client_factory()).ptz_stop(target.profile_token)
                 return True
             except onvif.OnvifError:
                 if attempt + 1 < STOP_ATTEMPTS:
@@ -208,9 +223,16 @@ class PtzController:
                 if generation != self._generation[camera_id]:
                     return   # a stop or a newer move took over
                 self._timers.pop(camera_id, None)
-                ok = self._stop_with_retries(target)
+                client = target.client_factory()
+                client.take_timing()
+                ok = self._stop_with_retries(target, client)
+                timing = client.take_timing()
         except PtzError:
             ok = False   # another command held the camera for the whole wait
+            timing = {}
+        # A failed stop leaves the camera moving until its own timeout: that is worth a warning.
+        LOG.log(logging.DEBUG if ok else logging.WARNING, "ptz timer stop camera=%r stop=%s soap_ms=%d",
+                camera_id, "ok" if ok else "failed", round(timing.get("soap", 0.0) * 1000))
         self.audit("ptz", username, source, f"camera={camera_id} stop-timeout" + ("" if ok else " failed"))
 
     def presets(self, camera_id: str) -> list[dict]:
@@ -222,21 +244,40 @@ class PtzController:
         except onvif.OnvifError:
             raise PtzError(502, "camera-error") from None
 
-    def goto_preset(self, camera_id: str, username: str, source: str, preset_token: object) -> None:
+    def goto_preset(self, camera_id: str, username: str, source: str, preset_token: object,
+                    trace: dict | None = None) -> None:
+        """Recall a preset the camera reports. A camera that does not support preset lists is
+        presets-unsupported (409). On a camera that lists presets, an unknown token is refused with 404
+        before the recall is sent, and a move in progress is left running. ``trace`` receives the
+        waits and SOAP time of the list and the recall."""
         target = self._target(camera_id)
         if not isinstance(preset_token, str) or not PRESET_TOKEN.match(preset_token):
             raise PtzError(400, "bad-preset")
         detail = f"camera={camera_id} preset={preset_token[:64]}"
-        with self._exclusive(camera_id, self.lock_wait):
-            self._cancel(camera_id)
+        client = target.client_factory()
+        client.take_timing()   # reset before the list, so soap_ms counts the GetPresets call as well
+        try:
             try:
-                target.client_factory().ptz_goto_preset(target.profile_token, preset_token)
+                listed = client.ptz_get_presets(target.profile_token)
             except onvif.OnvifUnsupported:
                 self.audit("ptz", username, source, detail + " unsupported")
-                raise PtzError(409, "ptz-unavailable") from None
-            except onvif.OnvifError as exc:
-                self.audit("ptz", username, source, f"{detail} failed={type(exc).__name__}")
+                raise PtzError(409, "presets-unsupported") from None
+            except onvif.OnvifError:
                 raise PtzError(502, "camera-error") from None
+            if preset_token not in {p["token"] for p in listed}:
+                raise PtzError(404, "preset-not-found")
+            with self._exclusive(camera_id, self.lock_wait):
+                self._cancel(camera_id)
+                try:
+                    client.ptz_goto_preset(target.profile_token, preset_token)
+                except onvif.OnvifUnsupported:
+                    self.audit("ptz", username, source, detail + " unsupported")
+                    raise PtzError(409, "presets-unsupported") from None
+                except onvif.OnvifError as exc:
+                    self.audit("ptz", username, source, f"{detail} failed={type(exc).__name__}")
+                    raise PtzError(502, "camera-error") from None
+        finally:
+            _take(trace, client)
         self.audit("ptz", username, source, detail)
 
     def save_preset(self, camera_id: str, username: str, source: str, name: str,

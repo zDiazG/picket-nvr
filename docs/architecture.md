@@ -1,5 +1,13 @@
 # Architecture
 
+## Contents
+
+- [Components and boundaries](#components-and-boundaries)
+- [Storage ownership](#storage-ownership)
+- [The node API boundary](#the-node-api-boundary)
+- [mTLS identities](#mtls-identities)
+- [Contract version header](#contract-version-header)
+
 ## Components and boundaries
 
 ```text
@@ -9,8 +17,8 @@ browser ──HTTPS──> proxy ──HTTP──> hub ──mutual TLS──> s
                                                     go2rtc on loopback
 ```
 
-- **Storage node** (`services/storage/`). The only component that talks to cameras and the
-  only one that writes media. It runs go2rtc as a restreamer on loopback, one FFmpeg
+- **Storage node** (`services/storage/`). Owns durable recordings and writes the storage media root. It talks to cameras
+  directly. It runs go2rtc as a restreamer on loopback, one FFmpeg
   recorder per camera, the media index, retention, the integrity scrub, the node API and
   the emergency pages.
 - **Hub** (`apps/hub/`). Owns accounts, sessions, grants, the audit log and appearance
