@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import logging
 import os
 import signal
 import subprocess
@@ -51,6 +52,9 @@ AUDIO_PROBE_S = 20             # how long the audio probe may take; a main strea
 
 
 SUPERVISE_RESET_S = 60.0   # a recorder that ran this long before failing starts its backoff over
+AUDIO_STALL_RESTARTS = 3   # restarts in a row for a track without samples; a segment with sound resets the count
+
+LOG = logging.getLogger("picket_storage.recorder")
 
 
 @dataclass
@@ -113,6 +117,10 @@ class CameraRecorder:
         self.clock = clock
         self.audio_on_run = False
         self.silent_segments = 0
+        # An audio track that the published segments declare but do not fill: the child is restarted
+        # so the audio input reconnects. The count bounds restarts while the input stays dead.
+        self.audio_stalled = False
+        self.audio_stall_restarts = 0
         self.instance_id = instance_id
         self.node_id = node_id
         self.profile = profile
@@ -188,12 +196,41 @@ class CameraRecorder:
                 self.stats.last_published_utc = sidecar["end_utc"]
                 if self.audio_on_run:
                     self.silent_segments = 0 if sidecar.get("audio_codec") else self.silent_segments + 1
+                self._check_audio(sidecar)
                 if self.on_publish is not None:
                     self.on_publish(sidecar)
             except media.MediaError as exc:
                 self.stats.quarantined += 1
                 self.stats.last_error = str(exc)
         return offset + complete + 1
+
+    def _check_audio(self, sidecar: dict) -> None:
+        """A published segment whose audio track has no sample: the audio input stalled while FFmpeg
+        still declared the track, so the container probe reports sound that is not there. The child
+        is restarted (run_child ends it, run() restarts it with its backoff). Restarts in a row are
+        bounded, so a dead input does not cost a picture gap every few minutes."""
+        if not sidecar.get("audio_codec"):
+            return
+        try:
+            counts = media.packet_counts(self.root / sidecar["relative_path"])
+        except media.MediaError as exc:
+            self.stats.events.append(f"audio check failed: {exc}")
+            return
+        if counts.get("audio", 0) > 0:
+            self.audio_stall_restarts = 0
+            return
+        if counts.get("video", 0) == 0:
+            return   # no picture either: a different failure, not a stalled audio input
+        if self.audio_stall_restarts >= AUDIO_STALL_RESTARTS:
+            LOG.warning("camera %s: segment %s still has an audio track without samples after %d restarts; "
+                        "not restarting again until sound returns", self.camera_id, sidecar["segment_id"],
+                        self.audio_stall_restarts)
+            return
+        LOG.warning("camera %s: segment %s has an audio track without samples; restarting the recorder",
+                    self.camera_id, sidecar["segment_id"])
+        self.audio_stall_restarts += 1
+        self.audio_stalled = True
+        self.stats.events.append(f"audio track without samples in segment {sidecar['segment_id']}")
 
     def _progress(self, run_id: str) -> int:
         """A value that changes whenever this run's child writes: total bytes of its segment
@@ -244,6 +281,7 @@ class CameraRecorder:
         "stalled" or "stopped". Whatever happens, the child's group is gone on return."""
         self.audio_on_run = self._want_audio()
         self.silent_segments = 0
+        self.audio_stalled = False
         proc = subprocess.Popen(
             self._command(run_id, listing, audio=self.audio_on_run),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -271,12 +309,15 @@ class CameraRecorder:
                 if self._sound_changed():
                     why = "sound changed"
                     break
+                if self.audio_stalled:
+                    why = "audio stalled"
+                    break
                 if self.audio_source_url and not self.audio_on_run and self.clock() - checked >= AUDIO_RECHECK_S:
                     checked = self.clock()
                     if self._want_audio():   # the main stream has sound again: a run with it replaces this one
                         why = "sound changed"
                         break
-            if proc.poll() is None and why != "stalled":
+            if proc.poll() is None and why == "exited":   # the loop ended on the deadline or a stop
                 why = "stopped"
             self._terminate(proc)
             offset = self._publish_listed(listing, offset)
