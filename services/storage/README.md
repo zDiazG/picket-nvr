@@ -124,7 +124,9 @@ every tick (60 seconds by default). Recording continues in the meantime.
   without sound. A run without sound asks again every 300 seconds. A failed probe means
   no sound for that run. The picture is never held back for sound.
 - A child is restarted when no new bytes arrive for two segment lengths plus 30
-  seconds. The RTSP socket timeout is 15 seconds.
+  seconds. The RTSP socket timeout is 15 seconds. A child that exits is restarted after
+  a wait that starts at 1 second and doubles up to 30 seconds. A child that ran for 60
+  seconds or more resets the wait to 1 second.
 - Stopping sends SIGINT, so FFmpeg closes the open segment. SIGKILL follows after 30
   seconds. Each child runs in its own process group, and the group is reaped on every
   exit path.
