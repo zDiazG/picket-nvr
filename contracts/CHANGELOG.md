@@ -9,6 +9,11 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub density: `Density` (`comfortable` or `compact`). `Appearance.default_density` and its
+  write field (default `comfortable`) set the instance density; `UserSettings.density` (null follows the
+  instance) is the user's choice. Both are optional in writes, and an omitted value keeps the stored one.
+  `locked` covers density too: `PUT /me/settings` refuses a density with 403 `appearance_locked` while the
+  instance is locked.
 - Hub `UserSettings.language` (`Language`: `en` or `pt-BR`; null follows the instance) and
   `Appearance.default_language` (null follows the browser's language). Both are optional in
   writes; an omitted value keeps the stored one. A value outside the list is a 400

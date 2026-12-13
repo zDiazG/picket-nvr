@@ -11,6 +11,7 @@
 //   PICKET_CHROMIUM    optional Chromium executable, when no Playwright browser is installed
 //   PICKET_SWEEP_OUT   optional directory; when set, a full-page PNG is written per case
 //   PICKET_SWEEP_THEMES  comma list (default graphite,amoled,light)
+//   PICKET_SWEEP_DENSITIES  comma list (default comfortable,compact)
 //
 // Exit status: 0 when no route overflows, 1 when at least one does, 2 on setup failure.
 
@@ -20,6 +21,7 @@ import { join } from 'node:path';
 const BASE = (process.env.PICKET_WEB_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const OUT = process.env.PICKET_SWEEP_OUT ?? '';
 const THEMES = (process.env.PICKET_SWEEP_THEMES ?? 'graphite,amoled,light').split(',').map((s) => s.trim()).filter(Boolean);
+const DENSITIES = (process.env.PICKET_SWEEP_DENSITIES ?? 'comfortable,compact').split(',').map((s) => s.trim()).filter(Boolean);
 const VIEWPORTS = [
   { name: '360x740', width: 360, height: 740 },
   { name: '390x844', width: 390, height: 844 },
@@ -67,15 +69,15 @@ async function signIn(page) {
   await page.reload({ waitUntil: 'load' });
 }
 
-async function setTheme(page, theme) {
+async function setSettings(page, patch) {
   const me = await (await page.request.get(BASE + '/api/v1/me')).json();
   const csrf = findKey(me, 'csrf_token');
   const current = await (await page.request.get(BASE + '/api/v1/me/settings')).json();
   const res = await page.request.put(BASE + '/api/v1/me/settings', {
-    data: { ...current, theme },
+    data: { ...current, ...patch },
     headers: { 'X-CSRF-Token': csrf },
   });
-  if (!res.ok()) throw new Error(`theme ${theme} refused: HTTP ${res.status()}`);
+  if (!res.ok()) throw new Error(`settings ${JSON.stringify(patch)} refused: HTTP ${res.status()}`);
 }
 
 function findKey(obj, key) {
@@ -164,17 +166,17 @@ async function main() {
       await signIn(page);
       const ids = await cameraIds(page);
       const routes = [...staticRoutes(), ...ids.flatMap((id) => [`/camera/${id}`, `/cameras/${id}`])];
-      for (const theme of THEMES) {
-        await setTheme(page, theme);
+      for (const [theme, density] of THEMES.flatMap((th) => DENSITIES.map((d) => [th, d]))) {
+        await setSettings(page, { theme, density });
         await page.reload({ waitUntil: 'load' });
         for (const route of routes) {
           await page.goto(BASE + '/#' + route, { waitUntil: 'load' });
           await page.waitForTimeout(700);
           const m = await measure(page);
           const firstPaintBg = await page.evaluate(() => window.__firstPaintBg ?? null);
-          results.push({ viewport: vp.name, theme, route, ...m, firstPaintBg });
+          results.push({ viewport: vp.name, theme, density, route, ...m, firstPaintBg });
           if (OUT) {
-            const file = join(OUT, `${vp.name}_${theme}_${route.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'root'}.png`);
+            const file = join(OUT, `${vp.name}_${theme}_${density}_${route.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'root'}.png`);
             await page.screenshot({ path: file, fullPage: true });
           }
         }

@@ -1,3 +1,5 @@
+import type { components } from '../api/schema.d.ts';
+
 /**
  * Built-in appearance: the token tables of the three themes the hub knows (graphite, amoled,
  * light) and the state colors that stay fixed per base. The hub validates palettes against the
@@ -8,6 +10,9 @@
 
 export const TOKEN_NAMES = ['bg', 'surface', 'raised', 'border', 'text', 'muted', 'accent', 'accent_text', 'danger', 'ok'] as const;
 export type TokenName = (typeof TOKEN_NAMES)[number];
+
+/** The layout density the hub stores: comfortable (the default spacing) or compact. */
+export type Density = components['schemas']['Density'];
 export type TokenSet = Record<TokenName, string>;
 
 export type Base = 'graphite' | 'amoled' | 'light';

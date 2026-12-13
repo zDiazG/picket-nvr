@@ -58,6 +58,7 @@ function toWrite(a: Appearance, change: Partial<AppearanceWrite>): AppearanceWri
     accent: a.accent ? { color: a.accent.color } : null,
     locked: a.locked,
     palettes: a.palettes.map((p) => ({ id: p.id, name: p.name, base: p.base, tokens: p.tokens })),
+    default_density: a.default_density,
     ...change,
   };
 }

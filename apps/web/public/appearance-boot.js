@@ -20,6 +20,9 @@
       root.dataset.themeBase = c.base;
       root.style.setProperty('color-scheme', c.base === 'light' ? 'light' : 'dark');
     }
+    if (c.density === 'comfortable' || c.density === 'compact') {
+      root.dataset.density = c.density;
+    }
     if (typeof c.scale === 'number' && c.scale >= 85 && c.scale <= 130) {
       root.style.setProperty('font-size', c.scale + '%');
     }
