@@ -202,7 +202,7 @@ def test_storage_identity_must_match_the_configured_node(tmp_path, pki, media):
     # right chain, but the certificate names another storage node
     other_cert, other_key = pki.authority.issue("storage", "storage-other", usage="serverAuth")
     response, stub = serve_and_ask(tmp_path, pki, media, other_cert, other_key, pki.ca)
-    assert response.status_code == 503 and response.json()["code"] == "node_unreachable"
+    assert response.status_code == 503 and response.json()["code"] == "node_untrusted"
     # the hub never relays anything from a node with the wrong identity
     assert stub.requests == [] or all(r["path"] != "/v1/media" for r in stub.requests)
 
@@ -236,7 +236,7 @@ def test_a_client_without_the_hub_role_is_refused_by_the_node(tmp_path, pki, med
         with running(config) as (_app, browser):
             assert browser.setup(config).status_code == 201
             response = browser.get(f"/api/v1/cameras/cam01/coverage?{WINDOW}")
-        assert response.status_code == 503   # the node answered 403; the hub does not pass that on
+        assert response.status_code == 502 and response.json()["code"] == "node_error"   # the node answered 403
         assert stub.clients and all(c == ["urn:picket:node:vision:vision-test"] for c in stub.clients)
 
 

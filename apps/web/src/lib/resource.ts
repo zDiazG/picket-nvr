@@ -56,3 +56,17 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>): Resou
       : { status: 'loading' };
   return { ...current, reload };
 }
+
+/**
+ * The last ready answer, kept while a newer request loads. A page that refreshes a list when its
+ * range moves keeps showing the previous list (its markers, its rows) instead of blanking it.
+ */
+export function useRetained<T>(res: Resource<T>): Resource<T> {
+  // State, not a ref: React may discard a render, and a ref written during render breaks that rule.
+  // Storing the last ready answer while rendering is the documented pattern for this.
+  // Compared by data: a caller may hand over a new wrapper object on every render with the same data.
+  const [last, setLast] = useState<Extract<Resource<T>, { status: 'ready' }> | null>(null);
+  if (res.status === 'ready' && (last === null || last.data !== res.data)) setLast(res);
+  return res.status === 'loading' && last ? last : res;
+}
+
