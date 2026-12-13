@@ -122,6 +122,19 @@ class Moves(PtzCase):
         self.assertEqual(self.post("stop").status, 502)
         self.assertTrue(any(d.endswith("stop failed") for d in self.audit_details()))
 
+    def test_a_failed_timer_stop_is_logged_as_a_warning(self) -> None:
+        self.post("move", {"pan": 1, "seconds": 0.3})
+        # the stop falls back to a zero-velocity ContinuousMove, so both operations must fail
+        self.camera.faults.onvif_missing = frozenset({"Stop", "ContinuousMove"})
+        with self.assertLogs("picket_storage.emergency.ptz", level="WARNING") as logs:
+            self.assertTrue(wait_for(lambda: any(d.endswith("stop-timeout failed") for d in self.audit_details())))
+        self.assertTrue(any("WARNING" in line and "stop=failed" in line for line in logs.output), logs.output)
+
+    def test_a_successful_timer_stop_is_not_a_warning(self) -> None:
+        self.post("move", {"pan": 1, "seconds": 0.3})
+        with self.assertNoLogs("picket_storage.emergency.ptz", level="WARNING"):
+            self.assertTrue(wait_for(lambda: any(d.endswith("stop-timeout") for d in self.audit_details())))
+
     def test_a_failed_move_attempts_a_stop(self) -> None:
         self.camera.faults.onvif_missing = frozenset({"ContinuousMove"})
         self.assertEqual(self.post("move", {"pan": 1}).status, 502)
@@ -206,6 +219,68 @@ class Gating(PtzCase):
         response = app.dispatch(make_request("POST", "/emergency/api/ptz/cam01/stop", cookie=token, csrf=csrf,
                                              json_body=b"{}"))
         self.assertEqual(response.status, 409)
+
+
+
+class Timing(PtzCase):
+    def test_a_move_reports_its_waits_and_soap_time_for_the_log(self) -> None:
+        trace: dict = {}
+        self.controller.move("cam01", "ana", IP, 0.25, 0, 0, 0.5, trace=trace)
+        self.assertEqual(set(trace), {"settle", "interval", "soap"})
+        self.assertTrue(all(value >= 0 for value in trace.values()), trace)
+        self.assertEqual(len(self.ptz_calls("ContinuousMove")), 1)
+
+
+class PresetRefusal(PtzCase):
+    def test_a_recall_costs_two_camera_calls_the_list_and_the_recall(self) -> None:
+        # The emergency path lists the presets before the recall, as the hub path already did.
+        self.camera.onvif_calls.clear()
+        self.assertEqual(self.post("preset", {"preset": "2"}).status, 200)
+        self.assertEqual(self.camera.onvif_calls, ["GetPresets", "GotoPreset"])
+
+    def test_an_unknown_preset_is_refused_before_the_recall_is_sent(self) -> None:
+        self.controller.move("cam01", "ana", IP, 0.25, 0, 0, 0.5)
+        response = self.post("preset", {"preset": "no-such-preset"})
+        self.assertEqual(response.status, 404)
+        self.assertEqual(json.loads(response.read_all())["code"], "preset-not-found")
+        self.assertEqual(self.ptz_calls("GotoPreset"), [])
+        self.assertTrue(self.controller.moving("cam01"), "a refused preset does not stop a move in progress")
+        self.controller.stop("cam01", "ana", IP)
+
+    def test_a_camera_without_preset_lists_is_presets_unsupported_not_preset_not_found(self) -> None:
+        self.camera.faults.onvif_missing = frozenset({"GetPresets"})
+        response = self.post("preset", {"preset": "2"})
+        self.assertEqual(response.status, 409)
+        self.assertEqual(json.loads(response.read_all())["code"], "presets-unsupported")
+        self.assertEqual(self.ptz_calls("GotoPreset"), [])
+
+
+class ListTiming(unittest.TestCase):
+    """The recall's trace counts the preset list as well as the recall, and starts from zero."""
+
+    class Stub:
+        def __init__(self) -> None:
+            self.timing = {"settle": 0.0, "interval": 0.0, "soap": 9.0}   # left over from an earlier call
+
+        def take_timing(self) -> dict:
+            timing, self.timing = self.timing, {"settle": 0.0, "interval": 0.0, "soap": 0.0}
+            return timing
+
+        def ptz_get_presets(self, profile: str) -> list[dict]:
+            self.timing["soap"] += 0.5
+            return [{"token": "2", "name": "Gate"}]
+
+        def ptz_goto_preset(self, profile: str, token: str) -> None:
+            self.timing["soap"] += 0.25
+
+    def test_soap_time_counts_the_list_and_the_recall_only(self) -> None:
+        stub = self.Stub()
+        controller = PtzController({"cam01": PtzTarget("cam01", lambda: stub, "p1", {"ptz": True})},
+                                   audit=lambda *args: None, sleep=lambda s: None)
+        self.addCleanup(controller.close)
+        trace: dict = {}
+        controller.goto_preset("cam01", "ana", IP, "2", trace=trace)
+        self.assertAlmostEqual(trace["soap"], 0.75)
 
 
 if __name__ == "__main__":

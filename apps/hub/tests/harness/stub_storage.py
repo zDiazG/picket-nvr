@@ -12,6 +12,7 @@ import re
 import ssl
 import subprocess
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,6 +34,7 @@ class StubStorage:
         # Camera writes: (method, path) -> (status, body). Received bodies are kept in `writes`.
         self.answers: dict[tuple[str, str], tuple[int, dict]] = {}
         self.writes: list[dict] = []
+        self.write_request_ids: list[str | None] = []   # X-Request-Id of each entry in `writes`, same order
         # Other GET routes: path -> (status, body), for example the node's camera list or PTZ presets.
         self.get_answers: dict[str, tuple[int, dict]] = {}
         self.connections: list[ssl.SSLSocket] = []
@@ -45,6 +47,8 @@ class StubStorage:
         # client leaves; (status, code) answers that error instead.
         self.live_error: tuple[int, str] | None = None
         self.live_requests: list[str] = []
+        # (method, path) -> seconds to wait before answering a write; a client that gives up first sees no answer.
+        self.delays: dict[tuple[str, str], float] = {}
         self.live_closed = 0
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(str(certificate), str(key))
@@ -72,6 +76,8 @@ class StubStorage:
                 body = json.loads(self.rfile.read(length) or b"null")
                 path = urlsplit(self.path).path
                 stub.writes.append({"method": method, "path": path, "body": body})
+                stub.write_request_ids.append(self.headers.get("X-Request-Id"))
+                time.sleep(stub.delays.get((method, path), 0.0))
                 if not any(u.startswith("urn:picket:node:hub:") for u in uris):
                     return self.send_json(403, {"code": "forbidden", "message": "role", "request_id": "x"})
                 status, answer = stub.answers.get((method, path), (404, {"code": "not_found", "message": "no",

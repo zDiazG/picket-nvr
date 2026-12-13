@@ -6,11 +6,12 @@ timestamps, so the segments are independent: the HLS playlist gives each one its
 `EXT-X-MAP` byte range and an `EXT-X-DISCONTINUITY`. The hub reads the first bytes of a segment
 once to find where the initialization ends and caches the answer, because a segment never changes.
 
-Storage coverage lists the media IDs of a recorded interval, in time order, but not the time of each
-segment. The hub divides the interval by its segment count. That is exact for a run of equal
-segments and off by the length of the shorter last segment otherwise, which hls.js tolerates
-because the media carries the real timestamps. A per-segment start and length in the coverage
-answer would remove the estimate.
+Storage coverage lists the media IDs of a recorded interval in time order. Current answers also
+carry `segments`, the real start and length of each of those media (see the contract's
+`IntervalSegment`), and the hub uses them as they are. An answer without `segments` comes from an
+older node: the hub then divides the interval by its segment count. That is exact for a run of
+equal segments and off by up to a segment's length otherwise, which hls.js tolerates because the
+media carries the real timestamps.
 """
 
 from __future__ import annotations
@@ -130,6 +131,14 @@ class Archive:
             for interval in page.get("intervals", []):
                 ids = interval.get("media_ids") or []
                 if interval.get("state") != "recorded" or not ids:
+                    continue
+                timed = interval.get("segments")
+                if timed is not None:
+                    for segment in timed:
+                        s = parse_utc(segment["start_utc"])
+                        e = s + timedelta(milliseconds=segment["duration_ms"])
+                        if e > start and s < end:
+                            found.append((segment["media_id"], s, e))
                     continue
                 first, last = parse_utc(interval["start_utc"]), parse_utc(interval["end_utc"])
                 step = (last - first) / len(ids)

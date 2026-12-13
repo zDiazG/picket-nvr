@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import signal
 import sys
@@ -505,6 +506,7 @@ def ntfy_channel(config: config_module.Config, credentials_dir: Path | None) -> 
 
 
 def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     parser = argparse.ArgumentParser(description="Run the Picket storage node.")
     parser.add_argument("--config", type=Path, default=Path("/etc/picket/storage.toml"))
     parser.add_argument("--state-dir", type=Path, default=Path("/var/lib/picket/storage"))

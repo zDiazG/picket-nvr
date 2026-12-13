@@ -37,7 +37,9 @@ name==version with --hash=sha256 values, pip runs with --require-hashes, --only-
 --no-deps, and no index, config file or cache is read or kept. Last, root makes the venv root-owned
 and not writable by others. The venv is not checked again at start: root ownership is the protection.
 It is not part of the release tree digest (.tree-sha256), which covers the source tree only. A venv that already exists is
-refused, and a failed build removes its partial venv. Network access to the package index (PyPI by
+refused, and a failed build removes its partial venv. An existing release directory is kept only when its files still
+match .tree-sha256; a mismatch or a missing record is refused. Stage directories a crashed install left behind are
+removed on the next install. Network access to the package index (PyPI by
 default) is needed at this step only.
 
 Exit status: 0 done, 2 refused (bad verb or argument), 1 failed.
@@ -106,19 +108,22 @@ PACKAGE_FILE_SUFFIX = {"debian": ".deb", "arch": ".pkg.tar.zst"}
 PACKAGE_FILE_MAX = 512 * 1024 * 1024
 PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,63}\Z")
 SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
-# Component commands (storage only): fixed module, fixed flags, validated paths. Never a free command.
-# The module each role runs for an action. Hub and vision have no migration, and their restore
-# takes no media root, so their restore has one argument less.
+# Component commands: fixed module, fixed flags, validated paths. Never a free command.
+# The module each role runs for an action. Hub and vision have no migration. No restore takes a media
+# root from the caller: storage gets a scratch media root made here, inside the private stage.
 COMPONENT_MODULES = {
     "storage": {"backup": "picket_storage.backup", "verify": "picket_storage.backup",
                 "restore": "picket_storage.backup", "migrate": "picket_storage.migrate"},
     "hub": {"backup": "picket_hub.backup", "verify": "picket_hub.backup", "restore": "picket_hub.backup"},
     "vision": {"backup": "picket_vision.backup", "verify": "picket_vision.backup", "restore": "picket_vision.backup"},
 }
-COMPONENT_ARITY = {"backup": (7, 7), "verify": (3, 3), "restore": (7, 8), "migrate": (4, 4)}
-NO_MEDIA_RESTORE_ARITY = (6, 7)
+COMPONENT_ARITY = {"backup": (7, 10), "verify": (3, 3), "restore": (6, 7), "migrate": (4, 4)}
 CONFIG_FILE_MAX = 1024 * 1024
+# verify and restore stage an archive of at most this size. A larger archive is still written by
+# backup, but the helper refuses to verify or restore it. Documented in docs/operations.md.
 ARCHIVE_MAX = 8 * 1024 * 1024 * 1024
+MEDIA_CAMERA = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
+MEDIA_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})\Z")
 CREDENTIAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 CONFIG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 COMPONENT_OUTPUT_MAX = 64 * 1024
@@ -167,14 +172,29 @@ class Failed(Exception):
     """The request was valid but the system call failed."""
 
 
-def tree_digest(base: Path) -> str:
+# Top-level names the deploy adds after the tree is installed: the digest record, the lock file and the venv.
+RELEASE_MARKERS = frozenset({".tree-sha256", "requirements.lock", "venv"})
+# Stage directories the helper makes for an install: tempfile.mkdtemp(prefix=".picket-tree-").
+STAGE_NAME = re.compile(r"^\.picket-tree-[a-z0-9_]{8}\Z")
+
+
+def tree_digest(base: Path, skip_top: frozenset[str] = frozenset()) -> str:
+    """Digest of the files under base, without bytecode or __pycache__, and without the top-level
+    names in skip_top. A symlink or any other entry that is not a file or directory is an error."""
     outer = hashlib.sha256()
     for current, dirs, files in os.walk(base):
-        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
-        for name in sorted(files):
+        top = Path(current) == Path(base)
+        for d in dirs:
+            if Path(current, d).is_symlink():
+                raise ValueError(f"unsupported entry in release tree: {Path(current, d).relative_to(base)}")
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not (top and d in skip_top))
+        files = sorted(f for f in files if not (top and f in skip_top))
+        for name in files:
             if name.endswith(".pyc"):
                 continue
             path = Path(current) / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"unsupported entry in release tree: {path.relative_to(base)}")
             inner = hashlib.sha256(path.read_bytes()).hexdigest()
             outer.update(f"{path.relative_to(base).as_posix()}\0{inner}\n".encode())
     return outer.hexdigest()
@@ -411,7 +431,9 @@ class Helper:
         real, prefix = self.resolve(dest, media_ok=False)
         if not inside(dest, "/opt/picket") or dest == "/opt/picket":
             raise Refused("trees install under /opt/picket only")
+        self._sweep_stages(real.parent)
         if os.path.lexists(real):
+            self._check_existing_tree(real)
             return "kept existing tree"
         source = self.real(self.check_text_path(src))
         if not source.is_dir() or source.is_symlink() or os.lstat(source).st_uid not in self.trusted_uids:
@@ -447,6 +469,33 @@ class Helper:
         finally:
             shutil.rmtree(stage, ignore_errors=True)
         return "installed"
+
+    def _check_existing_tree(self, real: Path) -> None:
+        """An existing release directory is kept only while its files still match the digest recorded when
+        it was installed. Anything else, including a directory with no record, is refused."""
+        marker = real / ".tree-sha256"
+        if real.is_symlink() or not real.is_dir() or marker.is_symlink() or not marker.is_file():
+            raise Refused("release directory exists without a .tree-sha256 record; move it aside or check it by hand")
+        recorded = marker.read_text(encoding="utf-8").strip()
+        try:
+            actual = tree_digest(real, RELEASE_MARKERS)
+        except ValueError as exc:
+            raise Refused(f"release directory exists and cannot be verified: {exc}") from None
+        if actual != recorded:
+            raise Refused("release directory exists with other content than its .tree-sha256 record")
+
+    def _sweep_stages(self, parent: Path) -> None:
+        """Remove the stage directories a crashed install left in the release parent. Only directories
+        the helper itself makes are removed: the name must match, the entry must be a real directory and
+        it must belong to root (the helper's uid). Anything else with a similar name is left alone."""
+        if not parent.is_dir() or parent.is_symlink():
+            return
+        for entry in os.scandir(parent):
+            if not STAGE_NAME.match(entry.name):
+                continue
+            info = os.lstat(entry.path)
+            if stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid():
+                shutil.rmtree(entry.path)
 
     def _copy_tree_nofollow(self, source: Path, target: Path) -> None:
         """Copy a tree entry by entry. Every file is opened with O_NOFOLLOW and rechecked, so a
@@ -988,12 +1037,16 @@ class Helper:
         modules = COMPONENT_MODULES[role]
         if action not in modules:
             raise Refused(f"unknown component action for {role}")
-        media_restore = role == "storage"
-        low, high = NO_MEDIA_RESTORE_ARITY if action == "restore" and not media_restore else COMPONENT_ARITY[action]
+        low, high = COMPONENT_ARITY[action]
         if not low <= len(args) <= high:
             raise Refused(f"wrong number of arguments for run-component {action}")
         release = self._existing(args[0], f"/opt/picket/{role}", "release directory")
-        user_at = (6 if media_restore else 5) if action == "restore" else -1
+        if action == "restore":
+            user_at = 5
+        elif action == "backup":
+            user_at = 6   # the optional media range follows the service user
+        else:
+            user_at = -1
         user = self.owner_arg(args[user_at], "user")
         if user == "root":
             raise Refused("component commands run as the service user, never as root")
@@ -1011,6 +1064,14 @@ class Helper:
                 raise Refused("output must be a new file in an existing directory under /var/lib/picket")
             creds = self.check_text_path(args[5])
             self.resolve(creds, media_ok=False)
+            media_flags: list[str] = []
+            if len(args) > 7:
+                if role != "storage":
+                    raise Refused("a media range is only for the storage role")
+                if len(args) != 10 or not MEDIA_CAMERA.match(args[7]) or not all(
+                        MEDIA_TIME.match(value) for value in args[8:10]):
+                    raise Refused("media range needs a camera, a start and an end time with a zone")
+                media_flags = ["--camera", args[7], "--start", args[8], "--end", args[9]]
         elif action == "verify":
             archive = self._existing(args[1], "/var/lib/picket", "archive file")
         elif action == "restore":
@@ -1023,12 +1084,7 @@ class Helper:
             self.resolve(configdir, media_ok=False)
             if not inside(configdir, "/etc/picket"):
                 raise Refused("configuration directory must be inside /etc/picket")
-            media = None
-            if media_restore:
-                media = self.check_text_path(args[4])
-                if media not in self.media_roots():
-                    raise Refused("media root is not registered")
-            creds = self.check_text_path(args[5 if media_restore else 4])
+            creds = self.check_text_path(args[4])
             self.resolve(creds, media_ok=False)
             flags = args[user_at + 1:]
             if flags not in ((), ("--replace",)):
@@ -1053,7 +1109,7 @@ class Helper:
                 self._give(out_dir, user, 0o700)
                 archive_out = out_dir / "backup.tar"
                 flags = ["--config", str(main), "--state-dir", state, "--output", str(archive_out),
-                         "--credentials-dir", str(names)] + (["--dropin-dir", str(drop)] if drop else [])
+                         "--credentials-dir", str(names)] + (["--dropin-dir", str(drop)] if drop else []) + media_flags
                 argv = ["create"] + flags
                 check = ("backup", output)
             elif action == "verify":
@@ -1066,8 +1122,16 @@ class Helper:
                 names = self._stage_credential_names(stage, user, creds)
                 (stage / "config").mkdir()
                 self._give(stage / "config", user, 0o700)
+                # Storage must not write into a live media root. It gets an empty scratch root in the stage,
+                # which is removed with the stage: restored clips stay there and are not brought back.
+                media_flags = []
+                if role == "storage":
+                    scratch = stage / "media"
+                    scratch.mkdir()
+                    self._give(scratch, user, 0o700)
+                    media_flags = ["--media-root", str(scratch)]
                 argv = ["restore", str(staged), "--state-dir", str(stage / "state"), "--config-dir", str(stage / "config"),
-                        "--credentials-dir", str(names)] + (["--media-root", media] if media else [])
+                        "--credentials-dir", str(names)] + media_flags
             else:
                 argv = ["--config", config, "--state-dir", state]
             code, out, err = self._capture(self._unprivileged(user, env + python + argv))
@@ -1139,7 +1203,7 @@ ARITY = {
     "create-group": (1, 1), "create-user": (1, 1), "install-file": (5, 6), "make-dir": (4, 4), "make-venv": (2, 2),
     "set-owner-mode": (4, 4), "set-symlink": (2, 2), "install-tree": (2, 2), "write-unit": (2, 2),
     "write-tmpfiles": (2, 2), "register-media-root": (1, 1), "install-packages": (1, 8), "install-package-file": (3, 3), "install-restreamer": (3, 3),
-    "ping": (0, 0), "run-component": (2, 9), "read-state-file": (1, 1),
+    "ping": (0, 0), "run-component": (2, 11), "read-state-file": (1, 1),
     "systemctl": (1, 2),
 }
 

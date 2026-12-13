@@ -1,5 +1,34 @@
 # Web interface
 
+## Contents
+
+- [Features](#features)
+  - [Accounts and sign-in](#accounts-and-sign-in)
+  - [Users (admin)](#users-admin)
+  - [Cameras (admin)](#cameras-admin)
+  - [Live grid (/)](#live-grid-)
+  - [Sound](#sound)
+  - [Camera page (/camera/{id})](#camera-page-cameraid)
+  - [Clip titles](#clip-titles)
+  - [Media page (/media)](#media-page-media)
+  - [Events and exports](#events-and-exports)
+  - [Notifications](#notifications)
+  - [Side menu, themes and shell](#side-menu-themes-and-shell)
+  - [Animations](#animations)
+- [Pages](#pages)
+- [Languages](#languages)
+- [Develop](#develop)
+  - [Mock mode](#mock-mode)
+  - [API types](#api-types)
+- [Build and serve](#build-and-serve)
+- [Import configuration](#import-configuration)
+- [Hub dependencies](#hub-dependencies)
+- [Planned, not built](#planned-not-built)
+- [Contract gaps (hub.openapi.yaml 0.9.0)](#contract-gaps-hubopenapiyaml-090)
+- [Status](#status)
+- [Continuous integration](#continuous-integration)
+- [License](#license)
+
 The Picket NVR web interface, built with TypeScript, React, Vite and Tailwind. The hub
 serves the production build.
 
@@ -40,7 +69,9 @@ the ones the hub accepts today. An admin sees every camera without grants.
   when an ONVIF port answers. A save without a port is refused with a plain sentence, and the
   wizard stays open so the address can be fixed. The stream test is kept per profile: a failed
   main test does not block saving with the sub profile.
-- On the camera page: edit the name and profile, replace the login, and remove the camera.
+- On the camera page: edit the name, profile and address, replace the login, and remove the camera. The
+  page does not know the stored address, so a host change shows the login fields only after the hub
+  refuses the save with `login_required`; a port or path change needs no login.
   Removal keeps the footage under retention, and the confirmation says so.
 - Import from TOML (see "Import configuration").
 - The login is write-only. It goes with the probe, the test and the save, is shown nowhere,
@@ -126,8 +157,9 @@ do too. Markers of expired footage are dimmed.
   (30min unless an admin changed it; a length not in the menu starts as Custom). A custom length
   is a whole number of seconds or minutes from 5 s to 8 h. The user needs the live grant on
   the camera.
-- The server holds the deadline. The page asks for the state every 10 s and shows the time
-  left as a countdown, such as `-1:30:00`.
+- The server holds the deadline. While a recording runs, the page asks for its state every 10 s
+  and shows the time left as a countdown, such as `-1:30:00`. While none runs, the page asks once
+  when the control opens and again when the tab comes back to the front. It does not poll.
 - While recording, the button reads Recording and a click stops it. The menu gives way to the
   countdown. The fill and the REC dot pulse together every 1.6 s, a ring grows from the dot on
   each pulse, and a sheen crosses the label about every 3 s. With the recording animation switch
@@ -143,7 +175,10 @@ do too. Markers of expired footage are dimmed.
   and reload. Remove the key to go back.
 
 **Playing a recording.** The archive plays through `/cameras/{id}/playlist?from&to` (HLS, from
-the 24/7 sub stream). The position label shows the wall-clock time from the playlist. Stepping
+the 24/7 sub stream). The player starts at the requested instant: it seeks to that time's offset in
+the playlist, measured from the wall-clock time of the first fragment, and the offset is capped at the
+playlist length. When the stream is rebuilt after a failure, the player resumes at the last wall-clock
+time it reported outside a seek. The position label shows the wall-clock time from the playlist. Stepping
 forward into the present returns to live.
 
 **Playing a clip.** A marker or a click on a clip plays the clip file itself, the main stream
@@ -490,6 +525,9 @@ file. Fields of a `[[camera]]` table:
 and `zone` belong to the node files. They are ignored with a warning. A new camera needs a
 login: its own, `use_login_of`, or one entered on the page for all of them.
 
+With `address` updates on, a camera whose host changes is refused without a login. The page then
+asks for one for that camera only, and applies its address with the login in one more request.
+
 ```toml
 [[camera]]
 id = "front-door"
@@ -541,9 +579,8 @@ files wrongly without saying so.
 
 ## Contract gaps (hub.openapi.yaml 0.9.0)
 
-- Live view. The contract describes a WebSocket that carries fMP4. The hub serves HLS files and
-  a `live.mp4` stream for each session. Its live session answer adds `playlist_path`, which the
-  0.9.0 `LiveSession` does not declare. The player takes `playlist_path` and uses `connect_path`
+- Live view. The live session answer is the session's status (`connect_path`) and carries
+  `playlist_path`, the HLS playlist. The player takes `playlist_path` and uses `connect_path`
   only when the answer has no `playlist_path` (`liveManifestPath` in
   `src/components/LiveView.tsx`). The `live.mp4` stream is used only when the manifest path ends
   in `index.m3u8`.

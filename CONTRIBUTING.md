@@ -1,5 +1,13 @@
 # Contributing
 
+## Contents
+
+- [Branches](#branches)
+- [Commits](#commits)
+- [Checks](#checks)
+- [Docs](#docs)
+- [Code from other projects](#code-from-other-projects)
+
 ## Branches
 
 - `dev` is the integration branch. Branch from it and open pull requests against it.
