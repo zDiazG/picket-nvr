@@ -39,7 +39,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-10 flex h-12 items-center gap-3 border-b border-line bg-panel px-3">
+      <header className="sticky top-0 z-10 flex h-12 items-center gap-(--space-3) border-b border-line bg-panel px-(--space-3)">
         <button
           type="button"
           className="btn !px-2"
@@ -83,7 +83,7 @@ export function Shell({ children }: { children: ReactNode }) {
           aria-label={t('shell.mainNav')}
           hidden={mode === 'hidden'}
           data-sidebar={mode}
-          className={`fixed inset-x-0 bottom-0 z-20 flex overflow-x-auto border-t border-line bg-panel md:sticky md:inset-x-auto md:bottom-auto md:top-12 md:h-[calc(100vh-3rem)] md:w-14 md:shrink-0 md:flex-col md:gap-1 md:overflow-y-auto md:border-r md:border-t-0 md:p-2 ${mode === 'rail' ? '' : 'lg:w-48'}`}
+          className={`fixed inset-x-0 bottom-0 z-20 flex overflow-x-auto border-t border-line bg-panel md:sticky md:inset-x-auto md:bottom-auto md:top-12 md:h-[calc(100vh-3rem)] md:w-14 md:shrink-0 md:flex-col md:gap-(--space-1) md:overflow-y-auto md:border-r md:border-t-0 md:p-(--space-2) ${mode === 'rail' ? '' : 'lg:w-48'}`}
         >
           {items.map((n) => {
             const active = isNavActive(n, pathname);
@@ -112,7 +112,7 @@ export function Shell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
-        <main className={`min-w-0 flex-1 p-3 md:pb-3 ${mode === 'hidden' ? '' : 'pb-20'}`}>{children}</main>
+        <main className={`min-w-0 flex-1 p-(--space-3) md:pb-3 ${mode === 'hidden' ? '' : 'pb-20'}`}>{children}</main>
       </div>
     </div>
   );

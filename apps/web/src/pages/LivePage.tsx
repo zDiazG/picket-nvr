@@ -43,7 +43,7 @@ export function LivePage() {
   if (cameras.length === 0) return <p className="text-muted">{tr('live.empty')}</p>;
 
   return (
-    <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]" aria-label={tr('live.listLabel')}>
+    <ul className="tile-grid [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]" aria-label={tr('live.listLabel')}>
       {cameras.map((c) => (
         <li key={c.id} className="overflow-hidden rounded-lg border border-line bg-panel">
           <LiveView cameraId={c.id} className="aspect-video w-full" />

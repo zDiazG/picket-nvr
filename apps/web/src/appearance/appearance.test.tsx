@@ -27,29 +27,31 @@ afterEach(() => {
   localStorage.clear();
   root.removeAttribute('style');
   delete root.dataset.themeBase;
+  delete root.dataset.density;
 });
 
 describe('applyAppearance', () => {
   it('writes the token variables, base, scale and color scheme', () => {
-    applyAppearance({ base: 'amoled', tokens: BUILTIN_TOKENS.amoled, scale: 110 });
+    applyAppearance({ base: 'amoled', tokens: BUILTIN_TOKENS.amoled, scale: 110, density: 'compact' });
     expect(root.style.getPropertyValue('--tok-bg')).toBe('#000000');
     expect(root.style.getPropertyValue('--tok-accent-text')).toBe(BUILTIN_TOKENS.amoled.accent_text);
     expect(root.dataset.themeBase).toBe('amoled');
     expect(root.style.getPropertyValue('font-size')).toBe('110%');
     expect(root.style.getPropertyValue('color-scheme')).toBe('dark');
+    expect(root.dataset.density).toBe('compact');
     expect(tokenVar('accent_text')).toBe('--tok-accent-text');
   });
 
   it('ignores a token that is not a six-digit hex color', () => {
-    applyAppearance({ base: 'graphite', tokens: { ...BUILTIN_TOKENS.graphite, bg: 'red; x:y' }, scale: 100 });
+    applyAppearance({ base: 'graphite', tokens: { ...BUILTIN_TOKENS.graphite, bg: 'red; x:y' }, scale: 100, density: 'comfortable' });
     expect(root.style.getPropertyValue('--tok-bg')).toBe('');
   });
 });
 
 describe('appearance cache', () => {
   it('round-trips the resolved tokens and ignores a damaged entry', () => {
-    writeCache({ base: 'light', tokens: BUILTIN_TOKENS.light, scale: 95 });
-    expect(readCache()).toMatchObject({ v: 1, base: 'light', scale: 95, tokens: BUILTIN_TOKENS.light });
+    writeCache({ base: 'light', tokens: BUILTIN_TOKENS.light, scale: 95, density: 'compact' });
+    expect(readCache()).toMatchObject({ v: 1, base: 'light', scale: 95, density: 'compact', tokens: BUILTIN_TOKENS.light });
     localStorage.setItem(CACHE_KEY, '{not json');
     expect(readCache()).toBeNull();
   });
@@ -57,11 +59,18 @@ describe('appearance cache', () => {
 
 describe('first-paint script', () => {
   it('applies the cached appearance before the bundle runs', () => {
-    writeCache({ base: 'graphite', tokens: { ...BUILTIN_TOKENS.graphite, accent: '#123456' }, scale: 120 });
+    writeCache({ base: 'graphite', tokens: { ...BUILTIN_TOKENS.graphite, accent: '#123456' }, scale: 120, density: 'compact' });
     new Function(BOOT)();
     expect(root.dataset.themeBase).toBe('graphite');
+    expect(root.dataset.density).toBe('compact');
     expect(root.style.getPropertyValue('--tok-accent')).toBe('#123456');
     expect(root.style.getPropertyValue('font-size')).toBe('120%');
+  });
+
+  it('treats an entry without density as comfortable and ignores an unknown density', () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ v: 1, base: 'light', tokens: BUILTIN_TOKENS.light, scale: 100, density: 'cozy' }));
+    new Function(BOOT)();
+    expect(root.dataset.density).toBeUndefined();
   });
 
   it('does nothing without a valid entry', () => {
@@ -88,6 +97,49 @@ function declarations(marker: string): Record<string, string> {
   }
   return out;
 }
+
+/** The declarations of the rules whose selector is exactly `selector` (the text after the last `;` before `{`). */
+function declarationsOf(selector: string): Record<string, string> {
+  const css = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  const out: Record<string, string> = {};
+  for (const block of css.split('}')) {
+    const open = block.lastIndexOf('{');
+    if (open < 0) continue;
+    const exact = block.slice(0, open).replace(/['"]/g, '').split(';').pop()?.trim();
+    if (exact !== selector) continue;
+    for (const decl of block.slice(open + 1).split(';')) {
+      const m = /^\s*(--[\w-]+|[a-z-]+)\s*:\s*([^;]+)$/.exec(decl);
+      if (m?.[1] && m[2]) out[m[1]] = m[2].trim();
+    }
+  }
+  return out;
+}
+
+describe('index.css density tokens', () => {
+  it('keeps the comfortable spacing the shared classes had before density existed', () => {
+    const comfortable = declarationsOf(':root');
+    expect(comfortable['--control-h']).toBe('2rem');
+    expect(comfortable['--radius']).toBe('0.375rem');
+    expect(comfortable['--space-3']).toBe('0.75rem');
+    expect(comfortable['--btn-px']).toBe('0.7rem');
+    expect(comfortable['--field-px']).toBe('0.6rem');
+  });
+
+  it('tightens every density token in compact, and sets each one in both densities', () => {
+    const comfortable = declarationsOf(':root');
+    const compact = declarationsOf(':root[data-density=compact]');
+    for (const name of ['--space-1', '--space-2', '--space-3', '--space-4', '--btn-px', '--btn-gap', '--field-px', '--control-h', '--radius']) {
+      expect(compact[name], name).toBeDefined();
+      expect(compact[name], name).not.toBe(comfortable[name]);
+    }
+  });
+
+  it('applies the tokens in the shared classes, not per component', () => {
+    expect(declarationsOf('.btn')['min-height']).toBe('var(--control-h)');
+    expect(declarationsOf('.field')['min-height']).toBe('calc(var(--control-h) + 0.25rem)');
+    expect(declarationsOf('.tile-grid')['gap']).toBe('var(--space-3)');
+  });
+});
 
 describe('index.css built-in tables', () => {
   const markers: Record<Base, string> = {

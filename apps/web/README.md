@@ -286,6 +286,18 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
   only until the hub answers. `src/appearance/resolve.ts` picks the values; `src/styles/index.css`
   maps the `--tok-*` variables that the provider writes onto the names the components use.
   Scale applies as a font-size percentage on `<html>`.
+- Density: `comfortable` (the spacing the interface has always had) or `compact`. The user's choice is
+  `density` in `PUT /me/settings` (null follows the instance); the instance default is
+  `default_density` in `GET`/`PUT /settings/appearance`. A locked instance disables the user's choice
+  and applies the instance default. `resolve.ts` picks the value and the provider sets `data-density`
+  on `<html>`. `src/styles/index.css` defines the density tokens (`--space-1` to `--space-4`,
+  `--control-h`, `--radius`, `--btn-px`, `--btn-gap`, `--field-px`) and the shared classes (`.btn`,
+  `.field`, `.tile-grid`, the shell header and side menu) read them; components do not fork by density.
+  `public/appearance-boot.js` applies the cached density before the bundle loads.
+- Settings > Appearance, admin: the instance theme, text size, density, a custom accent, the lock, and up
+  to 8 palettes with 10 colors each (`src/pages/InstanceAppearanceSettings.tsx`). The palette editor
+  saves the whole list with `PUT /settings/appearance`. When the hub refuses a color for contrast, the
+  message appears next to the token it names; the form keeps the draft so the color can be corrected.
 - The shell wraps every page. Phones get a bottom bar of icons (the labels stay for screen readers),
   widths from 768 px get an icon rail, and widths from 1024 px get a labelled sidebar. The nav lists
   only the areas the signed-in role may use.
@@ -332,7 +344,7 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
 | `/settings/general` | Account and version | admin, operator | `GET /about`, `GET /me` |
 | `/settings/storage` | Free space against the reserve | admin, operator | `GET /health/overview` |
 | `/settings/notifications` | This browser's notification switch, categories, cameras, quiet hours, in-page messages | all | `GET`, `PUT /me/notifications`, `GET /cameras` |
-| `/settings/appearance` | Theme (account, instance default), side menu choice, instance default, animations; admins also set the instance animations and test them | all | `GET`, `PUT /settings/appearance`, `GET`, `PUT /me/settings` |
+| `/settings/appearance` | Theme and density (account, instance default), side menu choice, animations; admins also set the instance text size, density, accent, lock, palettes and animations | all | `GET`, `PUT /settings/appearance`, `GET`, `PUT /me/settings` |
 | `/settings/account` | Change your password | all | `PUT /me/password` |
 | `/settings/sign-up` | Sign-up on (with approval) or off | admin | `GET`, `PUT /settings/registration` |
 | `/settings/nodes` | Node registry | admin | `GET /nodes` |
@@ -515,7 +527,7 @@ files wrongly without saying so.
   only when the answer has no `playlist_path` (`liveManifestPath` in
   `src/components/LiveView.tsx`). The `live.mp4` stream is used only when the manifest path ends
   in `index.m3u8`.
-- `UserSettings` (`PUT /me/settings`) holds a theme, a scale, the camera layout and animation
+- `UserSettings` (`PUT /me/settings`) holds a theme, a scale, a density, the camera layout and animation
   switches, and it refuses other fields. The side menu choice therefore lives in this browser, per user
   (`src/lib/sidebar.ts`). A field for it in the contract would let the choice follow the user
   across devices.

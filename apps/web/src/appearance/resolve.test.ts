@@ -99,3 +99,28 @@ describe('accent', () => {
     expect(resolve(instance(), null, true).tokens.accent).toBe(BUILTIN_TOKENS.graphite.accent);
   });
 });
+
+describe('density', () => {
+  it('is comfortable when nothing says otherwise, including with no instance document', () => {
+    expect(resolve(null, null, true).density).toBe('comfortable');
+    expect(resolve(instance(), null, false).density).toBe('comfortable');
+  });
+
+  it('takes the instance default unless the user chose one', () => {
+    expect(resolve(instance({ default_density: 'compact' }), null, true).density).toBe('compact');
+    expect(resolve(instance({ default_density: 'compact' }), user({ density: 'comfortable' }), true).density).toBe('comfortable');
+    expect(resolve(instance({ default_density: 'comfortable' }), user({ density: 'compact' }), true).density).toBe('compact');
+  });
+
+  it('ignores the user density when the instance is locked, and keeps the instance default', () => {
+    const locked = instance({ locked: true, default_density: 'comfortable' });
+    expect(resolve(locked, user({ density: 'compact' }), true).density).toBe('comfortable');
+    expect(resolve(instance({ locked: true, default_density: 'compact' }), user({ density: 'comfortable' }), true).density).toBe('compact');
+  });
+
+  it('reads a document stored before density existed as comfortable', () => {
+    const { default_density: _ignored, ...legacy } = instance() as Appearance & { default_density?: unknown };
+    void _ignored;
+    expect(resolve(legacy as Appearance, user({ density: null }), true).density).toBe('comfortable');
+  });
+});
