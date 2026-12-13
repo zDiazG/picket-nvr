@@ -223,6 +223,16 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       video.currentTime = Number.isFinite(details.totalduration) ? Math.min(offset, details.totalduration) : offset;
     };
 
+    // The browser's own HLS: the last choice, for a browser without Media Source Extensions.
+    const playNative = () => {
+      if (video.canPlayType(NATIVE_HLS)) {
+        video.src = src;
+        play();
+      } else {
+        fail({ httpStatus: null, message: t('player.unsupported') });
+      }
+    };
+
     const start = () => {
       if (disposed) return;
       hls?.destroy();
@@ -230,23 +240,20 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       seeked = false;
       set(attempt === 0 ? 'loading' : 'reconnecting');
 
-      // The browser's own HLS comes first, so hls.js is not needed where it exists.
-      if (video.canPlayType(NATIVE_HLS)) {
-        video.src = src;
-        play();
+      // Order: hls.js, then the browser's HLS. hls.js is only fetched where Media Source Extensions
+      // exist, since it cannot play without them; the check does not import it.
+      if (!hasMediaSource()) {
+        playNative();
         return;
       }
       loadHls().then(
         (Hls) => {
           if (disposed) return;
-          if (!Hls.isSupported()) {
-            fail({ httpStatus: null, message: t('player.unsupported') });
-            return;
-          }
-          build(Hls);
+          if (Hls.isSupported()) build(Hls);
+          else playNative();
         },
         () => {
-          if (!disposed) fail({ httpStatus: null, message: t('player.unsupported') });
+          if (!disposed) playNative();
         },
       );
     };
@@ -357,6 +364,11 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       )}
     </div>
   );
+}
+
+/** True where hls.js can play: Media Source Extensions, or the newer ManagedMediaSource. */
+function hasMediaSource(): boolean {
+  return typeof window.MediaSource !== 'undefined' || typeof (window as { ManagedMediaSource?: unknown }).ManagedMediaSource !== 'undefined';
 }
 
 function isNotAllowed(err: unknown): boolean {

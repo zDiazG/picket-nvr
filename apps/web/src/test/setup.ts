@@ -13,3 +13,8 @@ configure({ asyncUtilTimeout: 5000 });
 if (typeof HTMLMediaElement !== 'undefined') {
   HTMLMediaElement.prototype.load = () => {};
 }
+
+// The player loads hls.js only where Media Source Extensions exist (the check is for
+// ManagedMediaSource, which the MSE live path does not look at, so MediaSource stays absent here).
+// Tests that play HLS through hls.js rely on that check passing; hls-native.test.tsx removes it.
+Object.defineProperty(window, 'ManagedMediaSource', { value: class {}, configurable: true, writable: true });
