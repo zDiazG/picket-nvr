@@ -439,3 +439,9 @@ body {
     color: var(--muted);
   }
 }
+
+/* Recorded time whose audio is missing: the recording colour, crossed by fine stripes in the panel colour. */
+.coverage-no-audio {
+  background-color: var(--rec);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 3px, var(--panel-2) 3px 5px);
+}

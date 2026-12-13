@@ -455,3 +455,46 @@ describe('the day a bar edge shows, at fixed instants', () => {
     }
   });
 });
+
+describe('buildBar silent recording', () => {
+  const from = Date.parse('2026-11-14T00:00:00Z');
+  const to = Date.parse('2026-11-14T06:00:00Z');
+  const rec = (a: string, b: string, audio_complete?: boolean): Interval =>
+    ({ ...iv(a, b, 'recorded'), ...(audio_complete === undefined ? {} : { audio_complete }) }) as Interval;
+
+  it('marks only the stretch whose audio is missing, and keeps the recorded state', () => {
+    const bar = buildBar(
+      [rec('2026-11-14T00:00:00Z', '2026-11-14T02:00:00Z', true), rec('2026-11-14T02:00:00Z', '2026-11-14T04:00:00Z', false)],
+      from,
+      to,
+    );
+    expect(bar.map((s) => [s.state, s.silent ?? false])).toEqual([
+      ['recorded', false],
+      ['recorded', true],
+      ['gap', false],
+    ]);
+  });
+
+  it('treats a missing flag as audible, so an older hub draws no hatch', () => {
+    const bar = buildBar([rec('2026-11-14T00:00:00Z', '2026-11-14T06:00:00Z')], from, to);
+    expect(bar.every((s) => !s.silent)).toBe(true);
+  });
+
+  it('is audible where any covering recorded interval has audio', () => {
+    const bar = buildBar(
+      [rec('2026-11-14T00:00:00Z', '2026-11-14T06:00:00Z', false), rec('2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z', true)],
+      from,
+      to,
+    );
+    expect(bar.map((s) => [s.startMs, s.silent ?? false])).toEqual([
+      [from, true],
+      [Date.parse('2026-11-14T01:00:00Z'), false],
+      [Date.parse('2026-11-14T02:00:00Z'), true],
+    ]);
+  });
+
+  it('never hatches uncertain or gap time', () => {
+    const bar = buildBar([{ ...iv('2026-11-14T00:00:00Z', '2026-11-14T06:00:00Z', 'uncertain'), audio_complete: false } as Interval], from, to);
+    expect(bar.every((s) => !s.silent)).toBe(true);
+  });
+});

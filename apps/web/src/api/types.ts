@@ -10,7 +10,11 @@ export type CameraState = S['CameraState'];
 export type BuiltInTheme = S['BuiltInTheme'];
 export type CameraPage = S['CameraPage'];
 export type CoveragePage = S['CoveragePage'];
-export type Interval = S['Interval'];
+/**
+ * `audio_complete` is in the hub's design for intervals and segments but not yet in the generated
+ * schema. Missing means complete audio, so an older hub reads as it did before.
+ */
+export type Interval = S['Interval'] & { audio_complete?: boolean };
 export type LiveSessionRequest = S['LiveSessionRequest'];
 
 /**
