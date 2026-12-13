@@ -124,7 +124,9 @@ every tick (60 seconds by default). Recording continues in the meantime.
   without sound. A run without sound asks again every 300 seconds. A failed probe means
   no sound for that run. The picture is never held back for sound.
 - A child is restarted when no new bytes arrive for two segment lengths plus 30
-  seconds. The RTSP socket timeout is 15 seconds.
+  seconds. The RTSP socket timeout is 15 seconds. A child that exits is restarted after
+  a wait that starts at 1 second and doubles up to 30 seconds. A child that ran for 60
+  seconds or more resets the wait to 1 second.
 - Stopping sends SIGINT, so FFmpeg closes the open segment. SIGKILL follows after 30
   seconds. Each child runs in its own process group, and the group is reaped on every
   exit path.
@@ -494,21 +496,56 @@ writes one tar archive. It holds:
 - the configuration file and its drop-ins, including the managed `config.d/`.
 - the clips named with `--clip` and the segments named with `--segment-id`. They are
   copied under pins (`--pin-max-bytes`, `--pin-max-age`).
+- the continuous media of one camera for a time range, given with `--camera`, `--start`
+  and `--end` (UTC with a zone, end exclusive). Every segment that overlaps the range is
+  copied with its sidecar. No pins are written, because pins live in the media root. A
+  selected segment that is removed during the backup, or whose copy does not match its
+  sidecar, refuses the archive and leaves no archive file behind. A range is not combined
+  with `--clip` or `--segment-id` (exit 2). The sidecars outside the range are not checked,
+  so a damaged one elsewhere does not refuse the archive.
 - `manifest.json` with the SHA-256 and size of every file, the instance ID, the creation
   time, the format version, and the names of the credential files.
 
 Credential contents are never read. Recording and retention keep running during a
 backup.
 
+A range archive, for example one hour of one camera:
+
+```sh
+python3 -m picket_storage.backup create --config /etc/picket/storage.toml \
+  --state-dir /var/lib/picket/storage --credentials-dir /etc/picket/credentials \
+  --camera cam01 --start 2026-12-05T10:00:00Z --end 2026-12-05T11:00:00Z \
+  --output /var/lib/picket/backup/cam01-range.tar
+```
+
+`--camera`, `--start` and `--end` go together. The output must not exist. `create` copies
+the selected media into a staging directory beside `--output` and writes the archive
+there too, so that filesystem needs room for about twice the archive size during the
+backup.
+
 `python3 -m picket_storage.backup verify ARCHIVE` checks the manifest and every
 checksum. The manifest detects damage and partial copies. It is not a signature.
 
-`python3 -m picket_storage.backup restore ARCHIVE --state-dir DIR --config-dir DIR`
-refuses a damaged archive, an archive from another instance's media root, and a busy
+`python3 -m picket_storage.backup restore ARCHIVE --state-dir DIR --config-dir DIR --media-root DIR`
+restores into a scratch media root. `--media-root` is required. A restore into the live
+root named in the archive is refused with exit 2, and nothing is written. The command
+also refuses a damaged archive, an archive from another instance's media root, and a busy
 target. `--replace` moves the existing state and configuration aside with a timestamp.
-Nothing is deleted. Exit status is 0 for success, 3 for a restore with warnings and 2
-for a refusal. Credentials
-are reported missing after a restore, and they have to be entered again.
+Nothing is deleted.
+
+```sh
+python3 -m picket_storage.backup restore /var/lib/picket/backup/cam01-range.tar \
+  --state-dir DIR/state --config-dir DIR/etc --media-root DIR/media
+```
+
+Exit status is 0 for success, 3 for a restore with warnings and 2 for a refusal. A root
+with no media marker, or a root that does not exist, is not refused. The state and the
+configuration are restored, the media is skipped, and the exit status is 3. That is also
+the status of a clips-only archive restored into a root with no media. Skipped media is
+counted in `clips_not_restored` and `continuous_not_restored`. The deploy tool accepts
+exit 3 from a restore.
+
+Credentials are reported missing after a restore, and they have to be entered again.
 
 The media index is rebuilt from the sidecars when the service starts, so start the
 service after a restore. This version has no separate reindex command.
