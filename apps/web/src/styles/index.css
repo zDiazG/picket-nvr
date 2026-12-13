@@ -348,3 +348,52 @@ body {
     min-height: 2.5rem;
   }
 }
+
+/* Touch targets: player, PTZ and transport controls are at least 44 px on phones and touch screens. */
+@media (max-width: 639px), (pointer: coarse) {
+  /* !important: the compact sizes on these controls are utility classes (!min-h-7). */
+  .hit {
+    min-width: 2.75rem !important;
+    min-height: 2.75rem !important;
+  }
+}
+
+/*
+ * Data tables that stack into cards below sm. Mark a table with class "table-stack" and give every
+ * cell a data-label; the header row is hidden and each cell shows its label. One pattern for all
+ * list tables, so a page never needs its own mobile markup.
+ */
+@media (max-width: 639px) {
+  table.table-stack,
+  table.table-stack tbody,
+  table.table-stack tr,
+  table.table-stack td {
+    display: block;
+    width: 100%;
+  }
+  table.table-stack thead {
+    display: none;
+  }
+  table.table-stack tr {
+    padding: 0.5rem 0.75rem;
+  }
+  table.table-stack tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  table.table-stack td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.2rem 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  table.table-stack td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+}

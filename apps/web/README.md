@@ -275,21 +275,24 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
 
 ### Side menu, themes and shell
 
-- A button at the top left collapses the menu to an icon rail, or hides it and brings it back.
-  The Appearance page under Settings offers the same choice as three radio buttons: Full, Icons
-  only and Hidden.
-  Below 1024 px the menu already is a rail, so the button hides it. The choice is kept per user in
-  this browser (`src/lib/sidebar.ts`).
+- From 1024 px a button at the top left collapses the menu to an icon rail, or hides it and brings
+  it back. The Appearance page under Settings offers the same choice as three radio buttons: Full,
+  Icons only and Hidden. The choice is kept per user in this browser (`src/lib/sidebar.ts`).
+- Below 1024 px the menu is an off-canvas drawer, opened by the button in the top bar. Escape or a
+  tap on the dimmed page closes it, Tab stays inside it, focus returns to the button, and choosing
+  a page closes it (`src/components/Shell.tsx`).
 - Themes: graphite (dark, default), amoled, light, and the palettes the instance defines. The user's
   theme is saved with `PUT /me/settings`; the instance default and the lock come from
   `GET /settings/appearance`. A locked instance disables the user's choice. The OS setting decides
   only until the hub answers. `src/appearance/resolve.ts` picks the values; `src/styles/index.css`
   maps the `--tok-*` variables that the provider writes onto the names the components use.
   Scale applies as a font-size percentage on `<html>`.
-- The shell wraps every page. Phones get a bottom bar of icons (the labels stay for screen readers),
-  widths from 768 px get an icon rail, and widths from 1024 px get a labelled sidebar. The nav lists
-  only the areas the signed-in role may use.
-- Usable at phone width.
+- The shell wraps every page. The nav lists only the areas the signed-in role may use. Below 640 px
+  the top bar shows icons for the theme and the bell, and sign-out moves to the bottom of the drawer.
+- Tables stack into cards below 640 px. Mark a table `table-stack` and give each cell a
+  `data-label` (`src/styles/index.css`); every list table uses this one pattern.
+- Player, PTZ and transport controls use the `hit` class: 44 px on phones and touch screens.
+- Usable at phone width (360 px): checked by the overflow sweep below.
 
 ### Animations
 
@@ -412,6 +415,23 @@ Any other route answers 501 "not implemented".
   Record control reports a failed request, and clip playback does not run.
 - The live and archive playlists need a test video once: `npm run mock:media` (needs FFmpeg).
   The files go to the ignored `mock/media/`.
+
+### Overflow sweep
+
+`ci/overflow-sweep.mjs` opens every route of the mock hub at 360x740 and 390x844, in the graphite,
+amoled and light themes, and reports any page that scrolls sideways. It also lists the horizontal
+scrollers that clip their content (a table cut off at the edge). It is not part of `ci/check`:
+Playwright is not a dependency of this package. Run it against a mock hub:
+
+```sh
+npm run dev:mock &                       # keep it running; the default URL is http://127.0.0.1:5173
+mkdir -p /tmp/pw && (cd /tmp/pw && npm i --no-audit --no-fund playwright && npx playwright install chromium)
+PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node ci/overflow-sweep.mjs > sweep.json
+```
+
+Set `PICKET_CHROMIUM` to a Chromium binary to skip the browser download, `PICKET_SWEEP_OUT` to a
+directory for one full-page PNG per case, and `PICKET_SWEEP_THEMES` to change the themes. The
+script exits 1 when a page overflows, 2 when it cannot start.
 
 ### API types
 

@@ -33,7 +33,7 @@ export function SettingsPage() {
     <>
       <PageTitle>{t('nav.settings')}</PageTitle>
       <div className="grid gap-4 md:grid-cols-[13rem_1fr]">
-        <nav aria-label={t('nav.settings')} className="flex gap-1 overflow-x-auto md:flex-col">
+        <nav aria-label={t('nav.settings')} className="flex flex-wrap gap-1 md:flex-col">
           {sections.map((s) => (
             <NavLink
               key={s.id}
@@ -483,7 +483,7 @@ function Nodes() {
           <p className="text-muted">{t('settings.noNodes')}</p>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-line bg-panel">
-            <table className="w-full text-left">
+            <table className="w-full text-left table-stack">
               <caption className="sr-only">{t('settings.section.nodes')}</caption>
               <thead className="text-xs uppercase text-muted">
                 <tr>
@@ -497,11 +497,11 @@ function Nodes() {
               <tbody>
                 {list.map((n) => (
                   <tr key={n.node_id} className="border-t border-line">
-                    <td className="p-2 font-medium">{n.node_id}</td>
-                    <td className="p-2">{labelFor(t, NODE_ROLE, n.role)}</td>
-                    <td className="p-2"><StatusBadge value={n.enabled ? n.state : 'disabled'} /></td>
-                    <td className="p-2">{n.version ?? '-'}</td>
-                    <td className="p-2">{formatDateTime(n.last_contact_utc)}</td>
+                    <td data-label={t('settings.nodes.node')} className="p-2 font-medium">{n.node_id}</td>
+                    <td data-label={t('settings.nodes.role')} className="p-2">{labelFor(t, NODE_ROLE, n.role)}</td>
+                    <td data-label={t('settings.nodes.state')} className="p-2"><StatusBadge value={n.enabled ? n.state : 'disabled'} /></td>
+                    <td data-label={t('settings.nodes.version')} className="p-2">{n.version ?? '-'}</td>
+                    <td data-label={t('settings.nodes.lastContact')} className="p-2">{formatDateTime(n.last_contact_utc)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -34,7 +34,7 @@ export function AudioControl({ on, blocked = false, awake, volume, onToggle, onV
         aria-pressed={on}
         title={title}
         onClick={onToggle}
-        className="flex h-6 w-6 items-center justify-center rounded transition-transform duration-150 hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        className="hit flex h-6 w-6 items-center justify-center rounded transition-transform duration-150 hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
       >
         <svg
           viewBox="0 0 24 24"

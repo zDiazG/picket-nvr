@@ -84,7 +84,9 @@ describe('navigation by role', () => {
     hub(['viewer'], { 'GET /cameras/cam01': () => json(200, camera('cam01', 'Front door')) });
     mount('#/camera/cam01');
     expect(await screen.findByRole('heading', { name: 'Front door' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Recordings' })).toHaveAttribute('aria-current', 'page');
+    // The highlight follows the router's location, which HashRouter updates after the hash change
+    // event. Wait for that update rather than reading the link once the heading is on screen.
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Recordings' })).toHaveAttribute('aria-current', 'page'));
   });
 });
 
@@ -264,5 +266,61 @@ describe('appearance', () => {
     await waitFor(() => expect(document.documentElement.dataset.themeBase).toBe('amoled'));
     expect(document.documentElement.style.getPropertyValue('--tok-bg')).toBe('#000000');
     expect(localStorage.getItem('picket.theme')).toBeNull();
+  });
+});
+
+describe('side menu below 1024 px', () => {
+  beforeEach(() => {
+    // A phone-width screen: the drawer, not the sidebar, is the menu.
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  const menuButton = () => screen.getByRole('button', { name: 'Show the side menu in full' });
+
+  it('opens from the top bar, moves focus into the drawer and returns it on Escape', async () => {
+    const user = userEvent.setup();
+    hub(['admin']);
+    mount('#/recordings');
+    await screen.findByRole('heading', { name: 'Recordings' });
+    const button = menuButton();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Live' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveFocus();
+  });
+
+  it('keeps Tab and Shift+Tab inside the drawer', async () => {
+    const user = userEvent.setup();
+    hub(['admin']);
+    mount('#/recordings');
+    await screen.findByRole('heading', { name: 'Recordings' });
+    await user.click(menuButton());
+    // The drawer's focusable stops: the page links, then the sign-out button on a phone.
+    const stops = [...screen.getByRole('navigation', { name: 'Main' }).querySelectorAll<HTMLElement>('a[href], button:not([disabled])')];
+    const first = stops[0]!;
+    const last = stops[stops.length - 1]!;
+    expect(last).toHaveTextContent('Sign out');
+    last.focus();
+    await user.tab();
+    expect(first).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(last).toHaveFocus();
+  });
+
+  it('closes when a page is chosen', async () => {
+    const user = userEvent.setup();
+    hub(['admin'], { 'GET /events': () => json(200, { events: [], next_cursor: null }) });
+    mount('#/recordings');
+    await screen.findByRole('heading', { name: 'Recordings' });
+    await user.click(menuButton());
+    await user.click(screen.getByRole('link', { name: 'Events' }));
+    expect(await screen.findByRole('heading', { name: 'Events' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show the side menu in full' })).toHaveAttribute('aria-expanded', 'false');
   });
 });
