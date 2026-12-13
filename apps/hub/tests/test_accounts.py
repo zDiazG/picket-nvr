@@ -146,7 +146,8 @@ def test_sign_in_current_and_sign_out(fresh):
     assert response.status_code == 200
     me = fresh.get("/api/v1/me").json()
     assert me["user_name"] == "owner" and me["roles"] == ["admin"] and me["display_name"] == "Owner"
-    assert fresh.get("/api/v1/session").json()["id"] == me["id"]
+    assert fresh.get("/api/v1/me").json()["id"] == me["id"]
+    assert fresh.get("/api/v1/session").status_code == 404   # not a route of the contract
 
     assert fresh.delete("/api/v1/session").status_code == 204
     assert fresh.get("/api/v1/me").status_code == 401
