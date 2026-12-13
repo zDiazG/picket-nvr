@@ -9,6 +9,10 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub `NodeError` (502 `node_error`) and `NodeTimeout` (504 `node_timeout`) responses, next to the
+  existing `NodeUnreachable` (503 `node_unreachable`, `node_untrusted`), on every operation that calls a
+  storage node. A 404 `unknown_route` from the node is a 502 `node_error`, not a missing camera.
+  Additive: no response body or code of an existing answer changes.
 - Hub `UserSettings.language` (`Language`: `en` or `pt-BR`; null follows the instance) and
   `Appearance.default_language` (null follows the browser's language). Both are optional in
   writes; an omitted value keeps the stored one. A value outside the list is a 400
@@ -119,9 +123,20 @@ whole; each schema also carries its major version in its `$id`.
 
 - The hub test suite compares the hub's route list with this document. A route the hub serves that this
   document does not declare fails the test unless the route is listed as internal.
+- Hub OpenAPI: the routes that remove access (`PATCH` and `DELETE /users/{user_id}`, `approve`,
+  `reject`, `DELETE /users/{user_id}/sessions`, `PUT /users/{user_id}/grants`) can answer 503
+  `journal_unavailable`. The change is refused and the database is unchanged. `DELETE /cameras/{camera_id}`
+  answers 207 with status `partial` when the storage node removed the camera but the access journal
+  cannot record the grant revocations; repeating the request finishes the removal.
+- Hub OpenAPI: `POST /users/{user_id}/password-reset` and `PUT /me/password` can answer 503
+  `journal_unavailable`. The password is unchanged, and the change is recorded so a restored backup keeps it.
 
 ### Changed
 
+- Storage `replaceEmergencyIdentities` description: a snapshot stays in force only until it expires, so a
+  verifier from before a hub restore works on the node until a newer snapshot arrives. Description only.
+- Storage OpenAPI: a route the node does not serve answers 404 `unknown_route`. It answered `not_found`,
+  the code of a camera the node does not have. The `Error` example list names `unknown_route`.
 - Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`
   (it was `secondary`), matching `main`. Requests still accept `primary` and `secondary`
   as aliases of `main` and `sub`.

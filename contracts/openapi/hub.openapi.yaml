@@ -251,6 +251,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /me/totp:
     post:
       operationId: startTotpEnrolment
@@ -631,6 +633,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
     delete:
       operationId: deleteUser
       tags: [administration]
@@ -654,6 +658,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/approve:
     post:
       operationId: approveUser
@@ -697,6 +703,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Refused"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/reject:
     post:
       operationId: rejectUser
@@ -725,6 +733,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/password-reset:
     post:
       operationId: resetUserPassword
@@ -759,6 +769,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/totp:
     delete:
       operationId: resetUserTotp
@@ -806,6 +818,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /users/{user_id}/grants:
     put:
       operationId: putUserGrants
@@ -848,6 +862,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Refused"
+        "503":
+          $ref: "#/components/responses/JournalUnavailable"
   /grants:
     get:
       operationId: listGrants
@@ -1101,7 +1117,8 @@ paths:
         certificate and in the node's health answer equal the request. A mismatch is
         refused with 422 and a code that names which one: fingerprint_mismatch,
         role_mismatch or instance_mismatch. A node that does not answer is refused
-        with 503 and code node_unreachable. Audited.
+        with 503 and code node_unreachable; an identity the hub cannot prove is 503 node_untrusted, and a node that
+        answers too late is 504 node_timeout. Audited.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -1119,6 +1136,10 @@ paths:
             schema:
               $ref: "#/components/schemas/NodeEnrollment"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "201":
           description: The enrolled node.
           content:
@@ -1184,6 +1205,10 @@ paths:
             schema:
               $ref: "#/components/schemas/NodePatch"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: The node after the change.
           content:
@@ -1274,6 +1299,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/NodeId"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: The settings schema.
           content:
@@ -1308,6 +1337,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/NodeId"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: Effective settings.
           content:
@@ -1360,6 +1393,10 @@ paths:
             schema:
               $ref: "#/components/schemas/SettingsChange"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: Applied, or validated when dry_run is true.
           content:
@@ -1415,6 +1452,10 @@ paths:
             schema:
               $ref: "#/components/schemas/NotifySettingsWrite"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: Settings stored by the node.
           content:
@@ -1451,6 +1492,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/NodeId"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: One result per configured channel.
           content:
@@ -1493,6 +1538,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/NodeId"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: Metrics snapshot.
           content:
@@ -1552,6 +1601,10 @@ paths:
             maximum: 500
             default: 100
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: One page of log lines.
           content:
@@ -1717,6 +1770,10 @@ paths:
             schema:
               $ref: "#/components/schemas/CameraProbeRequest"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: Profiles and capabilities.
           content:
@@ -1763,6 +1820,10 @@ paths:
             schema:
               $ref: "#/components/schemas/CameraDiscoverRequest"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: The open ports of the address.
           content:
@@ -1803,6 +1864,10 @@ paths:
             schema:
               $ref: "#/components/schemas/CameraTestRequest"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: The result of the test.
           content:
@@ -1868,6 +1933,10 @@ paths:
             schema:
               $ref: "#/components/schemas/CameraPatch"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: The camera after the change.
           content:
@@ -1898,7 +1967,10 @@ paths:
         camera's managed entry and credential file and stops its recorder; the
         camera's grants and live sessions go with it. Each node's result is reported;
         when the storage node does not answer or refuses, the answer is 207 with
-        status failed, the camera stays as it was and the request can be repeated.
+        status failed and the camera stays as it was. When the storage node has removed the camera but
+        the access journal cannot record the revocation of its grants, the answer is 207 with status
+        partial: the camera stays listed with its grants until the request is repeated. The request can
+        be repeated in both cases.
         keep_footage=false is refused with 422 footage_removal_unsupported until
         media deletion with a camera exists (ADR-0014). A camera that the hub's own
         configuration file defines, or that the storage node's main configuration
@@ -1928,7 +2000,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/CameraApplyResult"
         "207":
-          description: A node did not remove the camera. status is failed and the camera is unchanged.
+          description: >
+            A node did not remove the camera: status is failed and the camera is unchanged. The storage
+            node removed the camera but the access journal cannot record the grant revocations: status is
+            partial, and repeating the request finishes the removal.
           content:
             application/json:
               schema:
@@ -2126,6 +2201,10 @@ paths:
             maximum: 3840
             default: 640
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: One JPEG frame.
           headers:
@@ -2185,6 +2264,10 @@ paths:
             schema:
               $ref: "#/components/schemas/LiveSessionRequest"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "201":
           description: Session created.
           content:
@@ -2333,8 +2416,9 @@ paths:
         default_part_seconds. The caller needs the live grant; a visible camera without it is 403
         capture_grant_required. A duration outside 5 to 28800 is 400 capture_duration_out_of_range.
         A camera the caller cannot see is 404. Storage refusal passes through:
-        503 capture_source_unavailable when neither source can serve the session, and 503 node_unreachable
-        when the node does not answer.
+        503 capture_source_unavailable when neither source can serve the session, and the node's failures use the NodeFailure
+        codes: 503 node_unreachable when the node does not answer, 504 node_timeout when it answers too late, and
+        502 node_error for an answer the hub cannot use.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -2352,6 +2436,10 @@ paths:
             schema:
               $ref: "#/components/schemas/CaptureRequest"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: The session that was already active, or the one a repeated request_id started.
           content:
@@ -2388,6 +2476,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CameraId"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: The active session.
           content:
@@ -2418,6 +2510,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CameraId"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: The session, stopping or completed.
           content:
@@ -2460,6 +2556,10 @@ paths:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: A page of clips.
           content:
@@ -2495,7 +2595,8 @@ paths:
         Where the command goes: to the vision node assigned to the camera when one is
         enrolled, otherwise to the camera's storage node, which holds the camera login
         and the only ONVIF client (ADR-0030). The hub never contacts a camera. A node
-        that does not answer is 503 node_unreachable. A camera that lacks the operation
+        that does not answer is 503 node_unreachable, one that answers too late is 504 node_timeout, and an answer
+        the hub cannot use is 502 node_error. A camera that lacks the operation
         is 409 with the node's code: ptz_unsupported, zoom_unsupported or
         presets_unsupported; ptz_busy means another command for the camera is still
         running; a camera whose control connection is down is 503 ptz_unavailable. An
@@ -2526,6 +2627,10 @@ paths:
             schema:
               $ref: "#/components/schemas/PtzCommand"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "202":
           description: Command accepted.
           content:
@@ -2572,6 +2677,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CameraId"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "201":
           description: The hub stopped prior movement and issued a PTZ control lease.
           content:
@@ -2608,6 +2717,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CameraId"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: Presets of the camera. Empty when the camera has none.
           content:
@@ -2664,6 +2777,10 @@ paths:
             schema:
               $ref: "#/components/schemas/PtzPresetCreate"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "201":
           description: Preset saved.
           content:
@@ -2711,6 +2828,10 @@ paths:
             type: string
             pattern: "^[A-Za-z0-9_-]{1,64}$"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "204":
           description: Preset removed.
         "401":
@@ -2751,6 +2872,10 @@ paths:
             default: false
         - $ref: "#/components/parameters/Cursor"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: One page of coverage.
           content:
@@ -2846,6 +2971,10 @@ paths:
             maximum: 500
             default: 500
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: The playlist, as HLS by default or as JSON on request.
           headers:
@@ -2921,6 +3050,10 @@ paths:
             type: string
             pattern: "^bytes=[0-9]+-[0-9]*$"
       responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
         "200":
           description: Whole media file.
           content:
@@ -3841,8 +3974,40 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    JournalUnavailable:
+      description: >
+        The access journal cannot be written (code journal_unavailable). The change is refused and the
+        database is unchanged. A change recorded in the journal before the failure stays there and takes
+        effect when a backup is restored.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    # The NodeFailure set: a route that calls a storage node answers with these for a node failure.
+    # NodeUnreachable (503), NodeError (502) and NodeTimeout (504) are shared; the 503 slot is also used
+    # for a route's own cause where the route says so (capture_source_unavailable, for example).
     NodeUnreachable:
-      description: The node the route needs does not answer, or has no recent data. The code is node_unreachable, camera_offline or, for PTZ, ptz_unavailable (the node answers but the camera's control connection is down).
+      description: >
+        The storage node did not answer or cannot be trusted. node_unreachable (503, with Retry-After): the
+        connection was refused, so nothing was sent. node_untrusted (503): the hub could not prove the node's
+        identity. The camera codes that also use 503 are camera_offline, when the node has no recent frame, and,
+        for PTZ, ptz_unavailable (the node answers but the camera's control connection is down).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NodeError:
+      description: >
+        The node answered with a status the hub does not map, such as a 5xx or unknown_route (the node does not
+        have this route, so it does not match this hub), or sent an interrupted or unreadable answer (node_error, 502).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NodeTimeout:
+      description: >
+        The node did not answer in time (node_timeout, 504). The request may have been applied; repeat a read,
+        and check the state before repeating a change.
       content:
         application/json:
           schema:

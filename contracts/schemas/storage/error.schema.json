@@ -15,6 +15,7 @@
       "pattern": "^[a-z][a-z0-9_]*$",
       "examples": [
         "not_found",
+        "unknown_route",
         "window_too_large",
         "checksum_conflict"
       ]
