@@ -1,7 +1,7 @@
 """Camera management for admins (contract 0.7.0, ADR-0028).
 
   POST  /cameras                         add a camera on the storage node
-  PATCH /cameras/{camera_id}             name and group here; profile, address, vendor on the node
+  PATCH /cameras/{camera_id}             name and group here; profile, address, vendor and login on the node
   PUT   /cameras/{camera_id}/credentials replace the login, or reuse another camera's
   DELETE /cameras/{camera_id}            remove the camera on the storage node; footage stays under retention
   POST  /cameras/probe                   ONVIF profiles and capabilities through the node
@@ -17,19 +17,23 @@ names another camera on the same node, which the node resolves. The hub keeps on
 ID, name, group, storage node and the 24/7 profile the node reported, in the ``cameras`` table.
 
 Every route needs the admin role; create, credentials, probe, discover and test also need a recent
-sign-in. Changes are audited with the camera as target and without the body. Discovery holds no
-login: it touches one host the admin names, on the fixed ports the node lists.
+sign-in, and so does a PATCH that changes the address, vendor or verification. Changes are audited
+with the camera as target and without the body. Discovery holds no login: it touches one host the
+admin names, on the fixed ports the node lists.
 """
 
 
 import re
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from .access_journal import JournalError
 from .auth import Session, utc
+from .node_errors import failure_parts, redact
 from .storage_client import StorageStatus, StorageUnavailable
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
@@ -38,6 +42,13 @@ Token = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")]
 Profile = Literal["main", "sub", "primary", "secondary"]
 CANONICAL = {"main": "main", "sub": "sub", "primary": "main", "secondary": "sub"}
 CODE = re.compile(r"^[a-z][a-z0-9_]*$")
+# The storage node's limits on a camera login, the same in the contract. The end anchor is \z: pydantic
+# compiles these with the Rust regex engine, which has no \Z. The contract uses a lookahead instead, because
+# "$" matches before a final line break in Python, see hub.openapi.yaml.
+USERNAME_PATTERN = r"^[^:\r\n]{1,128}\z"
+PASSWORD_PATTERN = r"^[^\r\n]{1,256}\z"
+# PATCH fields that change where the node connects, how it verifies the connection or the login it uses.
+RECENT_FIELDS = frozenset({"address", "vendor", "verify", "username", "password", "use_login_of"})
 
 
 class Strict(BaseModel):
@@ -45,8 +56,8 @@ class Strict(BaseModel):
 
 
 class Login(Strict):
-    username: Annotated[str, StringConstraints(min_length=1, max_length=128)] | None = None
-    password: Annotated[str, StringConstraints(max_length=256)] | None = None
+    username: Annotated[str, StringConstraints(pattern=USERNAME_PATTERN)] | None = None
+    password: Annotated[str, StringConstraints(pattern=PASSWORD_PATTERN)] | None = None
     use_login_of: Identifier | None = None
 
     @model_validator(mode="after")
@@ -99,6 +110,21 @@ class CameraPatch(Strict):
     address: Address | None = None
     vendor: Annotated[str, StringConstraints(min_length=1, max_length=40)] | None = None
     verify: bool | None = None
+    # Flat, as the node takes them. A new host needs a login: the node refuses the change otherwise.
+    username: Annotated[str, StringConstraints(pattern=USERNAME_PATTERN)] | None = None
+    password: Annotated[str, StringConstraints(pattern=PASSWORD_PATTERN)] | None = None
+    use_login_of: Identifier | None = None
+
+    @model_validator(mode="after")
+    def login_form(self):
+        pair = self.username is not None or self.password is not None
+        if not pair and self.use_login_of is None:
+            return self
+        if pair and self.use_login_of is not None:
+            raise ValueError("give username and password, or use_login_of, not both")
+        if self.use_login_of is None and (self.username is None or self.password is None):
+            raise ValueError("give username and password, or use_login_of")
+        return self
 
 
 class Credentials(Login):
@@ -123,12 +149,18 @@ class TestRequest(ProbeRequest):
     profile: Profile | None = None
 
 
-URL_CREDENTIALS = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
-
-
-def redact(text: str) -> str:
-    """Remove user:password@ from URLs in text that may reach a browser."""
-    return URL_CREDENTIALS.sub(r"\1***@", text)
+def node_parts(exc: Exception) -> tuple[int, str, str, dict]:
+    """(status, code, message, headers) for a failed node call on a camera route. The node's own code is kept for
+    the statuses that carry one for a camera change (400, 409, 422). A 404 with the node's not_found code means the
+    camera is not there, and only when the node says "no such camera" (the other 404s on a camera route are node
+    failures: an unknown_route, or a route the node does not have). Everything else uses node_errors.py."""
+    if isinstance(exc, StorageStatus) and exc.status in (400, 409, 422) and CODE.match(exc.code or ""):
+        return exc.status, exc.code, redact(exc.message or "the storage node refused the request")[:500], {}
+    if isinstance(exc, StorageStatus) and exc.status == 404 and exc.code == "not_found" \
+            and (exc.message or "") == "no such camera":
+        return 404, "not_found", "no such camera", {}
+    status, code, message, headers = failure_parts(exc)
+    return status, code, message, headers
 
 
 def node_target(body: ProbeRequest) -> dict:
@@ -204,19 +236,12 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
 
     def node_failure(exc: Exception) -> tuple[str, str, str]:
         """(outcome, code, message) for an apply result; the message is the node's, which holds no secret."""
-        if isinstance(exc, StorageStatus):
-            code = exc.code if CODE.match(exc.code or "") else "node_error"
-            return "refused", code, (exc.message or "the storage node refused the change")[:500]
-        return "unreachable", "node_unreachable", "the storage node cannot be reached"
+        _status, code, message, _headers = node_parts(exc)
+        return ("refused" if isinstance(exc, StorageStatus) else "unreachable"), code, message
 
     def raise_node(exc: Exception):
-        if isinstance(exc, StorageStatus):
-            code = exc.code if CODE.match(exc.code or "") else "node_error"
-            status = exc.status if exc.status in (400, 404, 409, 422) else 422
-            if status == 404:
-                raise ApiError(404, "not_found", "no such camera")
-            raise ApiError(status, code, redact(exc.message or "the storage node refused the request")[:500])
-        raise ApiError(503, "node_unreachable", "the storage node cannot be reached")
+        status, code, message, headers = node_parts(exc)
+        raise ApiError(status, code, message, headers)
 
     def remember(camera_id: str, name: str, group_id, profile: str | None) -> None:
         now = utc(__import__("time").time())
@@ -277,12 +302,18 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
         fields = body.model_fields_set
         if not fields - {"verify"}:
             raise ApiError(400, "invalid_request", "give at least one field to change")
+        # Where the node connects and how it verifies that connection need a fresh password check.
+        if fields & RECENT_FIELDS and session.recent_until <= time.time():
+            raise ApiError(403, "recent_sign_in_required", "confirm your password first")
         node_body = {}
         for key in ("name", "address", "vendor"):
             if key in fields and getattr(body, key) is not None:
                 node_body[key] = getattr(body, key)
         if body.storage_profile is not None:
             node_body["profile"] = CANONICAL[body.storage_profile]
+        for key in ("username", "password", "use_login_of"):
+            if getattr(body, key) is not None:
+                node_body[key] = getattr(body, key)
         profile = None
         if node_body:
             if body.verify is not None:
@@ -301,8 +332,8 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
 
     def forget(camera_id: str) -> None:
         with hub().db.connect() as db:
+            hub().accounts.revoke_camera_grants(db, camera_id)
             db.execute("DELETE FROM cameras WHERE id=?", (camera_id,))
-            db.execute("DELETE FROM grants WHERE camera_id=?", (camera_id,))
 
     @api.delete("/cameras/{camera_id}")
     async def delete_camera(camera_id: str, keep_footage: bool, request: Request, response: Response,
@@ -321,19 +352,33 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
             if isinstance(exc, StorageStatus) and exc.status == 409 and CODE.match(exc.code or ""):
                 await run_in_threadpool(audit, request, session, "camera.delete", camera_id, "failure")
                 raise ApiError(409, exc.code, (exc.message or "the storage node refused the removal")[:500]) from None
-            if isinstance(exc, StorageStatus) and exc.status == 404 and "camera" in (exc.message or ""):
+            # Only the node's "no such camera" means the camera is not there. Any other 404 is a node failure: an
+            # unknown_route, or a node that answers not_found for a route it does not have, must not look removed.
+            if isinstance(exc, StorageStatus) and exc.status == 404 and exc.code == "not_found" \
+                    and (exc.message or "") == "no such camera":
                 nodes = [{"node_id": config.storage.node_id, "role": "storage", "outcome": "accepted"}]   # already gone
             else:
                 outcome, code, message = node_failure(exc)
                 nodes = [{"node_id": config.storage.node_id, "role": "storage", "outcome": outcome,
                           "code": code, "message": message}]
         done = nodes[0]["outcome"] == "accepted"
+        pending = False
         if done:
-            await run_in_threadpool(forget, camera_id)
+            try:
+                await run_in_threadpool(forget, camera_id)
+            except JournalError:
+                # The node has removed the camera, but the grants stay until the journal can record their
+                # revocation. The camera stays listed, so repeating the request finishes the removal.
+                pending = True
+                nodes[0]["code"] = "journal_unavailable"
+                nodes[0]["message"] = ("the camera is removed from the storage node; its grant revocation is pending "
+                                       "because the access journal cannot be written; repeat the request")
             await hub().live.forget(camera_id)
-        await run_in_threadpool(audit, request, session, "camera.delete", camera_id, "success" if done else "failure")
-        response.status_code = 200 if done else 207
-        return {"status": "complete" if done else "failed", "camera": None, "nodes": nodes}
+        ok = done and not pending
+        await run_in_threadpool(audit, request, session, "camera.delete", camera_id, "success" if ok else "failure")
+        status = "complete" if ok else "partial" if done else "failed"
+        response.status_code = 200 if ok else 207
+        return {"status": status, "camera": None, "nodes": nodes}
 
     @api.put("/cameras/{camera_id}/credentials")
     async def put_credentials(camera_id: str, body: Credentials, request: Request, session: RecentAdmin):

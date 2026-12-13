@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -49,6 +50,14 @@ class Fake(Base):
         self.file.write_bytes(b"y" * 10)
         with self.assertRaises(uploader.UploadRejected):
             fake.put_segment(self.file, self.meta())
+
+    def test_a_missing_spool_file_is_not_an_outage(self) -> None:
+        fake = uploader.FakeUploader()
+        metadata = self.meta()
+        self.file.unlink()
+        with self.assertRaises(uploader.SpoolFileMissing):
+            fake.put_segment(self.file, metadata)
+        self.assertTrue(fake.ping(), "the link is fine; only the file is gone")
 
     def test_outage_and_lost_answers(self) -> None:
         fake = uploader.FakeUploader()
@@ -147,6 +156,21 @@ class PlainHttp(Base):
         self.file.write_bytes(b"short")
         with self.assertRaises(uploader.UploadRejected):
             self.client.put_segment(self.file, self.meta(byte_length=5000))
+        self.assertEqual(self.state.requests, [])
+
+    def test_a_missing_spool_file_is_reported_before_anything_is_sent(self) -> None:
+        metadata = self.meta()
+        self.file.unlink()
+        with self.assertRaises(uploader.SpoolFileMissing):
+            self.client.put_segment(self.file, metadata)
+        self.assertEqual(self.state.requests, [])
+
+    def test_a_file_removed_after_the_size_check_opens_no_connection(self) -> None:
+        # _put checks the size and _request opens the file: a removal in between must not connect.
+        self.file.unlink()
+        with mock.patch.object(self.client, "_connect", side_effect=AssertionError("connected")):
+            with self.assertRaises(uploader.SpoolFileMissing):
+                self.client._request("PUT", "/v1/segments/x", {}, self.file)
         self.assertEqual(self.state.requests, [])
 
     def test_unreachable_storage_is_transient_and_ping_false(self) -> None:

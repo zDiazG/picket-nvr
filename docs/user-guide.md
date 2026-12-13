@@ -1,5 +1,48 @@
 # User guide
 
+## Contents
+
+- [Before you start](#before-you-start)
+- [Sign in](#sign-in)
+- [First admin setup](#first-admin-setup)
+- [Live view](#live-view)
+- [Recordings and the timeline](#recordings-and-the-timeline)
+  - [Open a camera's recordings](#open-a-cameras-recordings)
+  - [The camera page](#the-camera-page)
+  - [Use the timeline](#use-the-timeline)
+  - [Playback controls](#playback-controls)
+- [Manual recording](#manual-recording)
+- [Clips](#clips)
+  - [Create a clip](#create-a-clip)
+  - [Find clips](#find-clips)
+  - [Play a clip](#play-a-clip)
+  - [Export a clip](#export-a-clip)
+- [Events](#events)
+- [PTZ controls and presets](#ptz-controls-and-presets)
+- [Cameras](#cameras)
+  - [Add a camera](#add-a-camera)
+  - [Edit or remove a camera](#edit-or-remove-a-camera)
+- [When a camera is offline](#when-a-camera-is-offline)
+- [Users](#users)
+  - [The user list](#the-user-list)
+  - [Create a user](#create-a-user)
+  - [Approve or reject a request](#approve-or-reject-a-request)
+  - [Change an account](#change-an-account)
+- [Sign-up and approval](#sign-up-and-approval)
+- [Settings](#settings)
+  - [Appearance](#appearance)
+  - [Animations](#animations)
+  - [Language](#language)
+  - [Time zone](#time-zone)
+  - [Account](#account)
+  - [Notifications](#notifications)
+  - [General (admin and operator)](#general-admin-and-operator)
+  - [Storage and retention (admin and operator)](#storage-and-retention-admin-and-operator)
+  - [Sign-up (admin)](#sign-up-admin)
+  - [Nodes (admin)](#nodes-admin)
+- [System (admin and operator)](#system-admin-and-operator)
+- [Not found](#not-found)
+
 This guide is for people who use the Picket NVR web interface. It explains each page in
 the order you are likely to need it. Button and field names are the names on the screen.
 
@@ -207,14 +250,12 @@ with its sound and the browser's own controls. On a camera page, the **Recent cl
 
 To keep a copy of a clip, select **Download** on the card. The browser saves the clip file.
 
-Export jobs for several recordings are **not available yet**. The **Exports** page lists export
-jobs and their download links, but you cannot start a new export in the web interface.
+Export jobs for several recordings are **not available yet**. The **Exports** page is present, and the hub currently reports that export jobs are unavailable.
 
 ## Events
 
-The **Events** page lists events for the cameras you may see. Use the filters to narrow the list by
-camera and severity. The severities are **alert**, **detection** and **motion**. An event may say
-**Footage expired** when the recording is gone.
+The **Events** page has camera and severity filters. The hub currently reports that event listing
+is unavailable.
 
 Motion and object detection are not built yet, so there are no motion or detection notifications.
 
@@ -225,7 +266,7 @@ may move it. Admins may move every camera that supports PTZ.
 
 1. Open the **Live** page or a camera page.
 2. Select **Move** on the camera. The pad opens.
-3. Hold a button to move the camera. Pan left, Pan right, Tilt up and Tilt down move the camera.
+3. Press a direction button. Pan left, Pan right, Tilt up and Tilt down move the camera.
    Zoom in and Zoom out appear when the camera supports zoom.
 4. Select **Stop** to stop the camera at once.
 

@@ -47,7 +47,8 @@ def test_round_trip_keeps_the_database_and_config_and_leaves_live_out(tmp_path):
 
     target_state, target_etc = tmp_path / "restored" / "hub", tmp_path / "restored-etc"
     report = backup.restore(archive, state_dir=target_state, config_dir=target_etc, credentials_dir=creds)
-    assert report["warnings"] == [] and report["restored"] == {"databases": 1, "state_files": 1, "config_files": 2}
+    assert report["warnings"] == [] and report["restored"] == {"databases": 1, "state_files": 1, "config_files": 2,
+                                                                "journal_entries": 0}
     with closing(sqlite3.connect(target_state / "hub.sqlite3")) as db:
         assert db.execute("SELECT name FROM users").fetchall() == [("alice",)]
     assert (target_etc / "hub.toml").read_text() == config.read_text()

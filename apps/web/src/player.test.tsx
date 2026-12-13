@@ -330,7 +330,7 @@ describe('markers on the timeline', () => {
     expect(markers.map((m) => m.querySelector('svg')?.getAttribute('data-glyph'))).toEqual(['person', 'vehicle', 'manual', 'motion']);
   });
 
-  it('asks the hub for the span the bar shows, for this camera only', async () => {
+  it('asks the hub for the span the bar shows and the seven days of the recent list, for this camera only', async () => {
     let seen: URL | null = null;
     await open({
       'GET /events': ({ url }) => {
@@ -341,8 +341,10 @@ describe('markers on the timeline', () => {
     await waitFor(() => expect(seen).not.toBeNull());
     const url = seen as unknown as URL;
     expect(url.searchParams.get('camera_id')).toBe('cam01');
-    expect(url.searchParams.get('from')).toBe('2026-11-12T00:00:00Z');
-    expect(url.searchParams.get('to')).toBe('2026-11-14T22:00:00Z');
+    // One load serves the markers and the recent list, so it starts at the earlier of the two.
+    expect(url.searchParams.get('from')).toBe('2026-11-07T00:00:00Z');
+    // While the bar follows the present, the request runs to the end of today (it changes once a day).
+    expect(url.searchParams.get('to')).toBe('2026-11-15T00:00:00Z');
   });
 
   it('plays from a marker', async () => {

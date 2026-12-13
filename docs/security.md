@@ -1,5 +1,13 @@
 # Security
 
+## Contents
+
+- [Browser to hub: sessions and CSRF](#browser-to-hub-sessions-and-csrf)
+- [Node mTLS](#node-mtls)
+- [Emergency access on the storage node](#emergency-access-on-the-storage-node)
+- [Loopback RTSP without authentication](#loopback-rtsp-without-authentication)
+- [The root helper](#the-root-helper)
+
 This page lists the trust boundaries in the code as it is, and what each one does and does
 not protect. Details and limits are in the component READMEs. The code-level check of these claims, with its findings, is in [2026-11 security review](reviews/security-review-2026-11.md).
 

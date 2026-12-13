@@ -97,6 +97,9 @@ def publish_segment(
     """
     if closed_utc is None and (start_utc is None or end_utc is None):
         raise ValueError("give start_utc and end_utc, or closed_utc")
+    if kind == "clip" and not clip_id:
+        quarantine(root, staged, "not published: a clip needs its clip ID")
+        raise media.MediaError("a clip needs its clip ID")
     failpoint("before_publish", failpoint_at)
     try:
         info = media.probe(staged)
@@ -120,7 +123,12 @@ def publish_segment(
         quarantine(root, staged, "not published: media duration differs from the declared window")
         raise media.MediaError("media duration differs from the declared window")
 
-    segment_id = segment_id or uuid7()
+    # A clip is named by its clip ID, so its segment_id is that ID too: the sidecar, the file name
+    # and the backup selection then agree. Continuous segments keep a fresh ID.
+    if kind == "clip":
+        segment_id = segment_id or clip_id
+    else:
+        segment_id = segment_id or uuid7()
     relative = relative_path_for(kind, camera_id, start_utc, clip_id if kind == "clip" else segment_id)
     final_media = root / relative
     final_json = final_media.with_suffix(".json")
