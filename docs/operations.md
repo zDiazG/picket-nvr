@@ -180,9 +180,12 @@ look for the listener on `listen.port` with `ss -ltn` on the storage node.
 Set `release_version` (and `release_source`) in the descriptor to the new release, then run
 `picket-deploy upgrade`. The steps: checks, stop the unit, back up and verify, install the
 new release directory, run the component's migration, switch `current`, start, and wait for
-a healthy unit (`--health-timeout`, 30 seconds by default). A failure after the backup
-restores it when the migration had started, switches `current` back and restarts the
-previous release. The new release directory stays installed.
+a healthy unit (`--health-timeout`, 30 seconds by default). Before the unit stops, `deploy.json`
+holds an `upgrading` entry that records whether the unit was running; once the backup is verified,
+the entry also names the backup. A failure at any step restores the backup when the migration had
+started, switches `current` back and restarts the previous release. The new release directory stays
+installed. An existing release directory is reused only while its files still match its
+`.tree-sha256` record; otherwise the upgrade is refused before the unit stops.
 
 With `python = "venv"`, the install step also builds the new release's venv while the unit is
 stopped; see [Release virtual environments](#release-virtual-environments).
@@ -195,8 +198,21 @@ changes it, run `picket-deploy apply` before the upgrade.
 
 `picket-deploy rollback --yes` restores the backup taken before the last upgrade and
 switches back to the previous release. It refuses without `--yes`, when no pre-upgrade
-backup is recorded, when the backup belongs to another upgrade, or when the previous release
-directory is gone. State written since the upgrade is discarded.
+backup is recorded, when the link points at neither release of the recorded upgrade, or when the
+previous release directory is gone. State written since the upgrade is discarded.
+
+The storage restore runs against an empty scratch media root. A pre-upgrade archive holds no media,
+so the restore exits 0 without a warning. An archive that carries clips or a media range reports
+`media root missing: clips were not restored` and exits 3, and rollback accepts that as a completed
+restore with a warning.
+
+If an upgrade stopped before it finished, `upgrade` reports the unfinished upgrade and refuses to
+run again, except in one case. Without a recorded backup no migration ran and the new release directory may exist: a rerun of
+`upgrade` clears the entry, starts the unit again if it was running before the upgrade, and then
+asks for a new run. With a recorded backup, run `picket-deploy rollback --yes` while `current`
+points at either release; it restores the backup and starts the unit if it was running. In any
+other state, check the unit and the data by hand, then remove the `upgrading` entry from
+`deploy.json` in the deploy state directory.
 
 Both commands take the deploy lock and append to the deploy history in the deploy state
 directory.
@@ -211,9 +227,41 @@ back by hand; a restore lists the missing ones as a warning.
 
 | Role | The archive holds | Left out |
 | --- | --- | --- |
-| storage | state databases except the media index, configuration, clips named with `--clip` or `--segment-id` | media; see [services/storage/README.md](../services/storage/README.md#backup-and-restore) |
+| storage | state databases except the media index, configuration, clips named with `--clip` or `--segment-id`, and the media of one camera for a range when `--media-camera`, `--media-start` and `--media-end` are given | the rest of the media; see [services/storage/README.md](../services/storage/README.md#backup-and-restore) |
 | hub | online copy of `hub.sqlite3`, the one-time setup token while it exists, configuration | `live/` (open live sessions) |
 | vision | `alerts.json`, the layout marker, configuration | clip spool and cache, `status.json`, the restreamer configuration |
+
+A media range is for the storage role only. Its times are UTC with a zone, the end is
+exclusive, and all three options go together. The range copies every segment that overlaps
+it, so the archive can be larger than the range suggests. The backup writes the archive in
+a staging directory under `/var/lib/picket` before it copies it to the backup directory, so
+that filesystem needs room for about two archives.
+
+```sh
+picket-deploy --role storage backup --media-camera cam01 \
+  --media-start 2026-12-05T10:00:00Z --media-end 2026-12-05T11:00:00Z
+```
+
+A storage restore takes a scratch media root and refuses the live root named in the
+archive, and the component's `restore` requires `--media-root` (see the storage README).
+The deploy restore of a storage archive makes an empty scratch root inside its private
+stage and removes the stage afterwards. **Known limit:** the clips and range media of an
+archive are therefore not brought back by the deploy restore. State and configuration are.
+To get the media, run the component's `restore` yourself with a scratch root you keep.
+A restore that finishes with warnings exits 3, and the deploy rollback accepts that
+status. Restoring a clips-only archive into a root with no media also exits 3: state and
+configuration come back, and the media waits. An archive with no media exits 0 for a
+missing root, because there is no media to wait for. The rollback restores a pre-upgrade archive, which
+holds no media, so that restore exits 0.
+
+**Size limit.** The deploy tool stages an archive of at most 8 GiB (8,589,934,592 bytes,
+`ARCHIVE_MAX` in `deploy/picket-root-helper`) for `verify` and `restore`. The limit is not
+raised for media. A deploy backup whose media range makes an archive above 8 GiB still
+writes the archive, then its verify step refuses it, and the backup run reports `failed`.
+The archive stays in the backup directory and is not removed or verified by the deploy
+tool. Keep a media range below the limit. For a larger archive, run
+`python3 -m picket_storage.backup create` and `verify` directly as the service user, which
+has no such limit.
 
 ## Coverage and restore drills
 
@@ -228,7 +276,7 @@ directory, with a new media root, and rebuilds the media index there. Exit code 
 the drill passes: the archive verifies, the restore finishes with media intact, and the
 rebuilt index has the same row count and segment IDs as the media sidecars inside the
 archive. Exit code 1 prints the reason. The archive must hold at least one segment
-(`--clip` or `--segment-id` at backup time), because the manifest records no index snapshot.
+(`--clip`, `--segment-id` or a media range at backup time), because the manifest records no index snapshot.
 
 ## Soak and drills
 

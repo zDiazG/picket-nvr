@@ -302,10 +302,12 @@ the journal; a restore then removes that access, which fails closed.
   The hub keeps a table from media ID to camera, filled when it serves coverage, a playlist or a clip
   listing, to check the grant; an ID it has never listed is `404`. A row that nobody has listed for
   seven days is removed when a session opens.
-- **Segment times.** Storage coverage lists the media IDs of a recorded interval but no time per
-  segment, so the hub divides the interval by the segment count. That is exact for equal segments and
-  off by up to a few seconds at the end of a run. The media carries its own timestamps, so playback
-  is unaffected. Per-segment times in the coverage answer would remove the estimate.
+- **Segment times.** The coverage answer from storage lists each segment of a recorded interval with
+  its start and length (`segments`). The playlist takes the duration and the program date time of
+  each segment from them. A storage node that does not send `segments` gets the older estimate: the
+  interval is divided evenly across its media IDs. That split is exact for equal segments and off by
+  up to a few seconds at the end of a run. Playback is unaffected either way, since the media carries
+  its own timestamps.
 - **Storage node failures.** Each route that calls the storage node reports a failure with one code:
   - `503` `node_unreachable`: the connection was refused, so the node received nothing. Retry in 5 seconds.
   - `504` `node_timeout`: the node did not answer in time. It may still have applied the request, so check
