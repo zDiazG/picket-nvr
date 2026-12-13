@@ -1,4 +1,5 @@
-import Hls, { type ErrorData, type HlsConfig, type LevelLoadedData } from 'hls.js';
+import type Hls from 'hls.js';
+import type { ErrorData, HlsConfig, LevelLoadedData } from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mseSupported, startMse } from '../lib/mse.ts';
 import { getAudioPreference, setAudioCamera, setAudioVolume, useAudioPreference } from '../lib/audio.ts';
@@ -69,6 +70,17 @@ export const VOD_CONFIG: Partial<HlsConfig> = {
 };
 
 const REFUSED = new Set([401, 403, 404, 410]);
+const NATIVE_HLS = 'application/vnd.apple.mpegurl';
+
+/**
+ * hls.js is loaded on first use, so a page that plays live video through MSE never fetches it.
+ * The promise is kept: a second player waits for the same download.
+ */
+let hlsLoad: Promise<typeof import('hls.js').default> | null = null;
+export function loadHls(): Promise<typeof import('hls.js').default> {
+  hlsLoad ??= import('hls.js').then((m) => m.default);
+  return hlsLoad;
+}
 const MAX_RETRIES = 6;
 /** The sound icon fades this long after the pointer stops moving over the player. */
 const IDLE_MS = 2500;
@@ -211,6 +223,16 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       video.currentTime = Number.isFinite(details.totalduration) ? Math.min(offset, details.totalduration) : offset;
     };
 
+    // The browser's own HLS: the last choice, for a browser without Media Source Extensions.
+    const playNative = () => {
+      if (video.canPlayType(NATIVE_HLS)) {
+        video.src = src;
+        play();
+      } else {
+        fail({ httpStatus: null, message: t('player.unsupported') });
+      }
+    };
+
     const start = () => {
       if (disposed) return;
       hls?.destroy();
@@ -218,16 +240,26 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       seeked = false;
       set(attempt === 0 ? 'loading' : 'reconnecting');
 
-      if (!Hls.isSupported()) {
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = src;
-          play();
-        } else {
-          fail({ httpStatus: null, message: t('player.unsupported') });
-        }
+      // Order: hls.js, then the browser's HLS. hls.js is only fetched where Media Source Extensions
+      // exist, since it cannot play without them; the check does not import it.
+      if (!hasMediaSource()) {
+        playNative();
         return;
       }
+      loadHls().then(
+        (Hls) => {
+          if (disposed) return;
+          if (Hls.isSupported()) build(Hls);
+          else playNative();
+        },
+        () => {
+          if (!disposed) playNative();
+        },
+      );
+    };
 
+    const build = (Hls: typeof import('hls.js').default) => {
+      if (disposed) return;
       const h = new Hls(live ? LIVE_CONFIG : VOD_CONFIG);
       hls = h;
       h.on(Hls.Events.ERROR, (_e, data: ErrorData) => {
@@ -332,6 +364,11 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       )}
     </div>
   );
+}
+
+/** True where hls.js can play: Media Source Extensions, or the newer ManagedMediaSource. */
+function hasMediaSource(): boolean {
+  return typeof window.MediaSource !== 'undefined' || typeof (window as { ManagedMediaSource?: unknown }).ManagedMediaSource !== 'undefined';
 }
 
 function isNotAllowed(err: unknown): boolean {

@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -32,6 +33,11 @@ function video(container: HTMLElement, index = 0): HTMLVideoElement {
   const el = videos(container)[index];
   if (!el) throw new Error(`no video at index ${index}`);
   return el;
+}
+
+/** Waits until the player has loaded hls.js and created instance n (the import is asynchronous). */
+async function hlsReady(n = 0) {
+  await vi.waitFor(() => expect(instances[n]).toBeDefined());
 }
 
 /** The n-th HLS instance created by the player under test. */
@@ -117,6 +123,7 @@ describe('sound control', () => {
     });
 
     const { container } = render(<HlsPlayer src="/cam01/index.m3u8" live audioId="cam01" />);
+    await hlsReady();
     act(() => hlsAt().emit('hlsManifestParsed', {}));
 
     const button = await screen.findByRole('button', { name: 'Sound' });
@@ -143,6 +150,7 @@ describe('sound control', () => {
     });
 
     render(<HlsPlayer src="/cam01/index.m3u8" live audioId="cam01" />);
+    await hlsReady();
     act(() => hlsAt().emit('hlsManifestParsed', {}));
     const button = await screen.findByRole('button', { name: 'Sound' });
     await waitFor(() => expect(button).toHaveAttribute('title', 'The browser blocked sound. Select to enable it.'));

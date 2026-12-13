@@ -1,20 +1,10 @@
+import { lazy, Suspense } from 'react';
 import { HashRouter, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth.tsx';
 import { Shell } from './components/Shell.tsx';
 import { Guard } from './components/Guard.tsx';
-import { AddCameraPage } from './pages/AddCameraPage.tsx';
-import { CameraRoute } from './pages/CameraPage.tsx';
-import { MediaPage } from './pages/MediaPage.tsx';
-import { CameraDetailRoute, CamerasPage } from './pages/CamerasPage.tsx';
-import { ImportCamerasPage } from './pages/ImportCamerasPage.tsx';
-import { EventsPage } from './pages/EventsPage.tsx';
-import { ExportsPage } from './pages/ExportsPage.tsx';
 import { LivePage } from './pages/LivePage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
-import { RecordingsPage } from './pages/RecordingsPage.tsx';
-import { SettingsPage } from './pages/SettingsPage.tsx';
-import { SystemPage } from './pages/SystemPage.tsx';
-import { UsersPage } from './pages/UsersPage.tsx';
 import { SetupPage } from './pages/SetupPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx';
@@ -22,6 +12,20 @@ import { ReauthDialog } from './components/ReauthDialog.tsx';
 import { MotionProvider } from './motion.tsx';
 import { NotifyProvider } from './notify.tsx';
 import { useT } from './i18n/index.ts';
+
+// Every route except the landing page (and the sign-in screen) loads on first visit.
+const AddCameraPage = lazy(() => import('./pages/AddCameraPage.tsx').then((m) => ({ default: m.AddCameraPage })));
+const CameraRoute = lazy(() => import('./pages/CameraPage.tsx').then((m) => ({ default: m.CameraRoute })));
+const MediaPage = lazy(() => import('./pages/MediaPage.tsx').then((m) => ({ default: m.MediaPage })));
+const CamerasPage = lazy(() => import('./pages/CamerasPage.tsx').then((m) => ({ default: m.CamerasPage })));
+const CameraDetailRoute = lazy(() => import('./pages/CamerasPage.tsx').then((m) => ({ default: m.CameraDetailRoute })));
+const ImportCamerasPage = lazy(() => import('./pages/ImportCamerasPage.tsx').then((m) => ({ default: m.ImportCamerasPage })));
+const EventsPage = lazy(() => import('./pages/EventsPage.tsx').then((m) => ({ default: m.EventsPage })));
+const ExportsPage = lazy(() => import('./pages/ExportsPage.tsx').then((m) => ({ default: m.ExportsPage })));
+const RecordingsPage = lazy(() => import('./pages/RecordingsPage.tsx').then((m) => ({ default: m.RecordingsPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage.tsx').then((m) => ({ default: m.SettingsPage })));
+const SystemPage = lazy(() => import('./pages/SystemPage.tsx').then((m) => ({ default: m.SystemPage })));
+const UsersPage = lazy(() => import('./pages/UsersPage.tsx').then((m) => ({ default: m.UsersPage })));
 
 const STAFF = ['admin', 'operator'] as const;
 const ADMIN = ['admin'] as const;
@@ -73,6 +77,7 @@ function Screens() {
         <HashRouter>
           <NotifyProvider>
           <Shell>
+            <Suspense fallback={<p className="text-muted">{t('common.loading')}</p>}>
             <Routes>
               <Route path="/" element={<LivePage />} />
               <Route path="/recordings" element={<RecordingsPage />} />
@@ -89,6 +94,7 @@ function Screens() {
               <Route path="/system" element={<Guard access={STAFF}><SystemPage /></Guard>} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
+            </Suspense>
           </Shell>
           </NotifyProvider>
           <ReauthDialog />
