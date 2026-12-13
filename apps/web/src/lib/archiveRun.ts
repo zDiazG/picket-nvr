@@ -24,7 +24,11 @@ export function parseNextTag(playlist: string | null | undefined): number | null
   return null;
 }
 
-/** Whether a recorded interval carries its audio for the whole span. Missing means yes. */
+/**
+ * Whether a recorded interval's audio covers its picture. Missing means complete (an older node).
+ * `false` (short audio) and `null` (no audio track, which the hub plays video-only) both mean not
+ * complete, so the timeline hatches them.
+ */
 export function audioComplete(interval: { audio_complete?: boolean | null }): boolean {
-  return interval.audio_complete !== false;
+  return interval.audio_complete === undefined || interval.audio_complete === true;
 }

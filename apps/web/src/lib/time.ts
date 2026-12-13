@@ -229,15 +229,23 @@ export function buildBar(intervals: readonly Interval[], fromMs: number, toMs: n
   if (!(toMs > fromMs)) return [];
   const span = toMs - fromMs;
 
-  const clipped: { s: number; e: number; state: BarState; silent: boolean }[] = [];
+  // `segment` entries carry the audio flag of one coverage segment; the interval entry only sets the state.
+  const clipped: { s: number; e: number; state: BarState; segment: boolean; silent: boolean }[] = [];
   const cuts = new Set<number>([fromMs, toMs]);
-  for (const iv of intervals) {
-    const s = Math.max(parseUtc(iv.start_utc), fromMs);
-    const e = Math.min(parseUtc(iv.end_utc), toMs);
-    if (e <= s) continue;
-    clipped.push({ s, e, state: iv.state, silent: !audioComplete(iv) });
+  const add = (s0: number, e0: number, state: BarState, segment: boolean, silent: boolean) => {
+    const s = Math.max(s0, fromMs);
+    const e = Math.min(e0, toMs);
+    if (e <= s) return;
+    clipped.push({ s, e, state, segment, silent });
     cuts.add(s);
     cuts.add(e);
+  };
+  for (const iv of intervals) {
+    add(parseUtc(iv.start_utc), parseUtc(iv.end_utc), iv.state, false, false);
+    for (const seg of iv.segments ?? []) {
+      const s0 = parseUtc(seg.start_utc);
+      add(s0, s0 + seg.duration_ms, iv.state, true, !audioComplete(seg));
+    }
   }
   const points = [...cuts].sort((a, b) => a - b);
 
@@ -251,7 +259,7 @@ export function buildBar(intervals: readonly Interval[], fromMs: number, toMs: n
     }
     // Recorded time is silent only when every recorded interval covering it lacks audio; any
     // covering interval with audio makes the span audible.
-    const covering = clipped.filter((c) => c.state === 'recorded' && c.s <= a && c.e >= b);
+    const covering = clipped.filter((c) => c.segment && c.state === 'recorded' && c.s <= a && c.e >= b);
     const silent = state === 'recorded' && covering.length > 0 && covering.every((c) => c.silent);
     const last = raw[raw.length - 1];
     if (last && last.state === state && last.silent === silent) last.endMs = b;

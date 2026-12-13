@@ -45,8 +45,11 @@ describe('parseNextTag', () => {
 describe('audioComplete', () => {
   it('treats a missing flag as complete audio', () => {
     expect(audioComplete({})).toBe(true);
-    expect(audioComplete({ audio_complete: null })).toBe(true);
     expect(audioComplete({ audio_complete: true })).toBe(true);
+  });
+
+  it('treats null (no audio track, played video-only) as not complete', () => {
+    expect(audioComplete({ audio_complete: null })).toBe(false);
   });
 
   it('reports a stretch whose audio is incomplete', () => {
