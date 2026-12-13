@@ -18,6 +18,7 @@
   --rec: #1f9d55;
   --unc: #c98a00;
   --gap: #e2a3a3;
+  --cont: #0d9488;
   color-scheme: light;
 }
 :root[data-theme-base='graphite'],
@@ -35,6 +36,7 @@
   --rec: #34c06e;
   --unc: #e0a526;
   --gap: #7d333b;
+  --cont: #14b8a6;
   color-scheme: dark;
 }
 :root[data-theme-base='amoled'] {
@@ -55,6 +57,7 @@
   --rec: #1f9d55;
   --unc: #c98a00;
   --gap: #e2a3a3;
+  --cont: #0d9488;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -72,6 +75,7 @@
     --rec: #34c06e;
     --unc: #e0a526;
     --gap: #7d333b;
+    --cont: #14b8a6;
     color-scheme: dark;
   }
 }
@@ -114,6 +118,8 @@
   --accent-fg: var(--tok-accent-text);
   --danger: var(--tok-danger);
   --ok: var(--tok-ok);
+  /* Text on a status fill (live, continuous, the badge and the record button). Not part of a palette. */
+  --on-status: #ffffff;
 }
 
 @theme inline {
@@ -128,6 +134,8 @@
   --color-rec: var(--rec);
   --color-unc: var(--unc);
   --color-gap: var(--gap);
+  --color-cont: var(--cont);
+  --color-on-status: var(--on-status);
   --color-danger: var(--danger);
   --color-ok: var(--ok);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -199,7 +207,7 @@ body {
   padding: 0 0.35rem;
   border-radius: 999px;
   background: var(--danger);
-  color: #fff;
+  color: var(--on-status);
   font-size: 0.6875rem;
   font-weight: 700;
 }
@@ -255,7 +263,7 @@ body {
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  color: #fff;
+  color: var(--on-status);
 }
 .rec-button::before {
   content: '';

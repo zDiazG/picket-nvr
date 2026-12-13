@@ -53,12 +53,14 @@ export interface StateColors {
   rec: string;
   unc: string;
   gap: string;
+  /** Continuous (24/7) recording. */
+  cont: string;
 }
 
 export const STATE_COLORS: Record<Base, StateColors> = {
-  graphite: { rec: '#34c06e', unc: '#e0a526', gap: '#7d333b' },
-  amoled: { rec: '#34c06e', unc: '#e0a526', gap: '#7d333b' },
-  light: { rec: '#1f9d55', unc: '#c98a00', gap: '#e2a3a3' },
+  graphite: { rec: '#34c06e', unc: '#e0a526', gap: '#7d333b', cont: '#14b8a6' },
+  amoled: { rec: '#34c06e', unc: '#e0a526', gap: '#7d333b', cont: '#14b8a6' },
+  light: { rec: '#1f9d55', unc: '#c98a00', gap: '#e2a3a3', cont: '#0d9488' },
 };
 
 export const isBuiltinRef = (ref: string): ref is Base => (BASES as readonly string[]).includes(ref);

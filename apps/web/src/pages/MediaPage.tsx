@@ -287,7 +287,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
             {hoursOf(g.day).length > 0 && (
               <details open={onlyContinuous} className="rounded-lg border border-line bg-panel2/40 px-2 py-1">
                 <summary className="cursor-pointer py-1 text-sm font-medium">
-                  <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-teal-500 align-middle" aria-hidden="true" />
+                  <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-cont align-middle" aria-hidden="true" />
                   {t('media.section247')} · {hoursOf(g.day).length} h
                 </summary>
                 <ul className="flex snap-x gap-3 overflow-x-auto pb-2 pt-1" aria-label={`${t('media.section247')} ${dayLabel(g.day)}`}>

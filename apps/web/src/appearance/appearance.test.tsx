@@ -157,6 +157,7 @@ describe('index.css built-in tables', () => {
       expect(decl['--rec']).toBe(state.rec);
       expect(decl['--unc']).toBe(state.unc);
       expect(decl['--gap']).toBe(state.gap);
+      expect(decl['--cont']).toBe(state.cont);
     });
   }
   it('matches graphite for the OS dark default with no attribute', () => {

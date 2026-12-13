@@ -322,7 +322,7 @@ export function ImportCamerasPage() {
                 {t('import.previewNote')}
               </p>
               <div className="overflow-x-auto rounded-lg border border-line">
-                <table className="w-full text-left">
+                <table className="w-full text-left table-stack">
                   <caption className="sr-only">{t('import.previewCaption')}</caption>
                   <thead className="text-xs uppercase text-muted">
                     <tr>
@@ -414,18 +414,18 @@ function PreviewRow({ item, sharedLogin }: { item: PlanItem; sharedLogin: boolea
           : t('import.loginNone');
   return (
     <tr className="border-t border-line align-top">
-      <td className="p-2">
+      <td data-label={t('camera.login.camera')} className="p-2">
         <span className="font-medium">{item.name || t('import.noName')}</span>
         <span className="block font-mono text-xs text-muted">{item.id}</span>
       </td>
-      <td className="p-2 font-mono text-xs">{c?.address || '-'}</td>
-      <td className="p-2">{c ? (c.profile ?? t('import.profileDefault')) : '-'}</td>
-      <td className="p-2">{login}</td>
-      <td className="p-2">
+      <td data-label={t('import.address')} className="p-2 font-mono text-xs">{c?.address || '-'}</td>
+      <td data-label={t('import.profile247')} className="p-2">{c ? (c.profile ?? t('import.profileDefault')) : '-'}</td>
+      <td data-label={t('import.login')} className="p-2">{login}</td>
+      <td data-label={t('import.action')} className="p-2">
         <span className={item.action === 'invalid' ? 'text-danger' : item.action === 'remove' ? 'text-danger' : ''}>{t(ACTION_TEXT[item.action])}</span>
         {item.changes.length > 0 && <span className="block text-xs text-muted">{item.changes.join(', ')}</span>}
       </td>
-      <td className="p-2">
+      <td data-label={t('import.notes')} className="p-2">
         {item.errors.length + item.warnings.length === 0 ? (
           <span className="text-muted">-</span>
         ) : (

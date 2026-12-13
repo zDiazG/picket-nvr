@@ -324,7 +324,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
             video={video}
             live={!archive}
             badge={
-              <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${archive ? 'bg-panel2 text-muted' : 'bg-danger text-white'}`}>
+              <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${archive ? 'bg-panel2 text-muted' : 'bg-danger text-on-status'}`}>
                 {archive ? tr('camera.playback') : tr('camera.live')}
               </span>
             }
