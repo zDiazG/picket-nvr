@@ -171,6 +171,18 @@ whole; each schema also carries its major version in its `$id`.
   cannot record the grant revocations; repeating the request finishes the removal.
 - Hub OpenAPI: `POST /users/{user_id}/password-reset` and `PUT /me/password` can answer 503
   `journal_unavailable`. The password is unchanged, and the change is recorded so a restored backup keeps it.
+- Hub OpenAPI: `GET /media/{media_id}/video/init` and `GET /media/{media_id}/video`. A video-only playlist
+  run (segments with no audio track, or with incomplete audio) names the video init as its EXT-X-MAP and
+  the video route as its media. The route streams the fragments with the audio fragments removed. It is
+  not byte-range addressable; a Range header is ignored. Additive: no existing route changes.
+- Hub OpenAPI: the playlist of `GET /cameras/{camera_id}/playlist` plays one audio run, the consecutive
+  segments of one class (complete audio, or video only). When segments of the window follow the run, it
+  ends with `#EXT-X-PICKET-NEXT:<ISO 8601 UTC>`, the start of the first of them. The tag is a hub extension
+  and is absent when the run reaches the end of the window. Complete-audio runs are unchanged. Additive.
+- Storage OpenAPI and hub OpenAPI: `IntervalSegment.audio_complete` (boolean or null). Null when the
+  segment has no audio track; true when the audio covers the picture with no gap or shortfall longer than
+  0.5 s; false when the track falls short or is not measured yet. Absent in answers of older nodes, which
+  clients read as true. Additive.
 
 ### Changed
 

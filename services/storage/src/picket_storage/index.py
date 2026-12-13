@@ -16,10 +16,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from . import media, recovery
+from . import fmp4, media, recovery
 from .timeutil import format_utc, parse_utc
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+AUDIO_STATES = ("none", "complete", "incomplete")
+AUDIO_MEASURE_PER_REQUEST = 32   # older rows measured by a coverage request; the rest wait for later requests
 INTEGRITY_STATES = ("verified", "missing", "corrupt")
 DEFAULT_GAP_TOLERANCE = timedelta(seconds=2)
 DEFAULT_SCRUB_RATE = 32 * 1024 * 1024   # bytes per second: 400 GB takes about 3.5 hours, off the hot path
@@ -47,7 +49,8 @@ CREATE TABLE IF NOT EXISTS segments (
     sha256       TEXT NOT NULL,
     integrity    TEXT NOT NULL DEFAULT 'verified',
     origin       TEXT,
-    source_node  TEXT
+    source_node  TEXT,
+    audio_state  TEXT
 );
 CREATE INDEX IF NOT EXISTS segments_camera_start ON segments (camera_id, start_utc);
 """
@@ -68,7 +71,8 @@ class Index:
 
     def _migrate(self) -> None:
         """Create the schema, or bring an older index up to date (integrity column in
-        version 2, origin and source node in version 3).
+        version 2, origin and source node in version 3, audio state in version 4; rows of an
+        older index have no audio state until a coverage request measures them).
 
         The index is derived data: a failed migration is answered by rebuilding."""
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
@@ -82,6 +86,8 @@ class Index:
             for column in ("origin", "source_node"):
                 if column not in columns:
                     self.db.execute(f"ALTER TABLE segments ADD COLUMN {column} TEXT")
+            if "audio_state" not in columns:
+                self.db.execute("ALTER TABLE segments ADD COLUMN audio_state TEXT")
         else:
             self.db.executescript(SCHEMA)
         self.db.executescript("CREATE INDEX IF NOT EXISTS segments_camera_start ON segments (camera_id, start_utc);")
@@ -103,13 +109,14 @@ class Index:
             rows.append((
                 data["segment_id"], data["camera_id"], data["kind"], data["relative_path"],
                 data["start_utc"], data["end_utc"], data["duration_ms"], data["byte_length"], data["sha256"],
-                data["source"].get("origin"), data["source"]["node_id"],
+                data["source"].get("origin"), data["source"]["node_id"], audio_state_of(data),
             ))
         with self.db:
             self.db.execute("DELETE FROM segments")
             self.db.executemany(
                 "INSERT INTO segments (segment_id, camera_id, kind, relative_path, start_utc, end_utc, "
-                "duration_ms, byte_length, sha256, origin, source_node) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+                "duration_ms, byte_length, sha256, origin, source_node, audio_state) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         return len(rows)
 
     def snapshot(self) -> list[tuple]:
@@ -282,11 +289,11 @@ class Index:
         with self.lock, self.db:
             self.db.execute(
                 "INSERT OR REPLACE INTO segments (segment_id, camera_id, kind, relative_path, start_utc, end_utc, "
-                "duration_ms, byte_length, sha256, integrity, origin, source_node) "
-                "VALUES (?,?,?,?,?,?,?,?,?,'verified',?,?)",
+                "duration_ms, byte_length, sha256, integrity, origin, source_node, audio_state) "
+                "VALUES (?,?,?,?,?,?,?,?,?,'verified',?,?,?)",
                 (sidecar["segment_id"], sidecar["camera_id"], sidecar["kind"], sidecar["relative_path"],
                  sidecar["start_utc"], sidecar["end_utc"], sidecar["duration_ms"], sidecar["byte_length"],
-                 sidecar["sha256"], source.get("origin"), source.get("node_id")))
+                 sidecar["sha256"], source.get("origin"), source.get("node_id"), audio_state_of(sidecar)))
         if self.observer is not None:
             self.observer("published", media_id_of(sidecar["relative_path"]), sidecar["camera_id"], sidecar["kind"])
 
@@ -329,7 +336,8 @@ class Index:
         A gap lies between two known segments only; the nearest segment on each side of the
         window counts, so a gap that crosses the window edge is still reported."""
         low, high = format_utc(since), format_utc(until)
-        columns = "segment_id, relative_path, start_utc, end_utc, integrity, origin, source_node, duration_ms"
+        columns = ("segment_id, relative_path, start_utc, end_utc, integrity, origin, source_node, duration_ms, "
+                   "audio_state")
         base = f"SELECT {columns} FROM segments WHERE camera_id=? AND kind='continuous' AND "
         with self.lock:
             rows = list(self.db.execute(base + "end_utc > ? AND start_utc < ? ORDER BY start_utc", (camera_id, low, high)))
@@ -339,18 +347,18 @@ class Index:
         # The neighbours on either side only decide whether two runs touch; they are not in the window,
         # so they never add a media ID or a segment to the answer.
         parsed = [(media_id_of(row[1]), parse_utc(row[2]), parse_utc(row[3]), row[4], row[5] or "recorder", row[6],
-                   row[7]) for row in everything]
+                   row[7], row[8]) for row in everything]
 
         items: list[dict] = []
         run: dict | None = None
         run_key = None
-        for media_id, start, end, integrity, origin, node, duration_ms in parsed:
+        for media_id, start, end, integrity, origin, node, duration_ms, audio_state in parsed:
             if integrity != "verified":
                 items.append({"start": start, "end": end, "state": "uncertain", "media_ids": [media_id]})
                 continue
             key = (origin, node if origin != "recorder" else None)
             inside = start < until and end > since
-            segment = {"media_id": media_id, "start": start, "duration_ms": duration_ms}
+            segment = {"media_id": media_id, "start": start, "duration_ms": duration_ms, "audio_state": audio_state}
             if run is not None and key == run_key and start - run["end"] <= tolerance \
                     and len(run["media_ids"]) < max_media_ids:
                 run["end"] = max(run["end"], end)
@@ -384,6 +392,42 @@ class Index:
         order = {"recorded": 0, "uncertain": 1, "gap": 2}
         clipped.sort(key=lambda item: (item["start"], item["end"], order[item["state"]]))
         return clipped
+
+
+    def measure_missing(self, camera_id: str, since: datetime, until: datetime, root: Path,
+                        budget: int = AUDIO_MEASURE_PER_REQUEST) -> int:
+        """Measure the audio state of up to `budget` verified segments of the window that predate
+        the audio state column. A segment whose file cannot be read is recorded as incomplete: a
+        video-only answer is always playable, an unmeasured audio track is not. Returns the count."""
+        low, high = format_utc(since), format_utc(until)
+        with self.lock:
+            pending = list(self.db.execute(
+                "SELECT segment_id, relative_path FROM segments WHERE camera_id=? AND kind='continuous' "
+                "AND integrity='verified' AND audio_state IS NULL AND end_utc > ? AND start_utc < ? "
+                "ORDER BY start_utc LIMIT ?", (camera_id, low, high, budget)))
+        if not pending:
+            return 0
+        found = []
+        for segment_id, relative in pending:   # file reads happen outside the lock
+            try:
+                state = audio_state_of({"audio_complete": fmp4.audio_complete(fmp4.scan(root / relative))})
+            except (media.MediaError, OSError):
+                state = "incomplete"
+            found.append((state, segment_id))
+        with self.lock, self.db:
+            self.db.executemany("UPDATE segments SET audio_state=? WHERE segment_id=?", found)
+        return len(found)
+
+
+def audio_state_of(sidecar: dict) -> str | None:
+    """The audio state of a row from its sidecar: None when the sidecar predates the field (not
+    measured), "none" for no audio track, "complete" or "incomplete" otherwise."""
+    if "audio_complete" not in sidecar:
+        return None
+    value = sidecar["audio_complete"]
+    if value is None:
+        return "none"
+    return "complete" if value else "incomplete"
 
 
 def _like_escape(text: str) -> str:

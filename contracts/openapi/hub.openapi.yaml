@@ -2951,6 +2951,23 @@ paths:
         shared caches (Cache-Control private, no-store). A query is at most 24 hours
         and is not paged in this form; an empty range answers 404.
 
+        Audio runs. A playlist covers one run of consecutive segments of one audio class:
+        complete audio (`audio_complete` true in the coverage answer, or the field missing,
+        as older nodes answer it), or video only (`audio_complete` false, or null when the
+        segment has no audio track). The run starts at the first segment of the window and
+        ends at the first segment of the other class. A complete-audio run is played as
+        stored, with byte ranges. A video-only run names /api/v1/media/{media_id}/video/init
+        as each entry's EXT-X-MAP and /api/v1/media/{media_id}/video as its media, with no
+        byte ranges and no audio track. A video-only run declares no mp4a anywhere.
+
+        When segments of the window remain after the run, the playlist carries the tag
+        `#EXT-X-PICKET-NEXT:<ISO 8601 UTC with milliseconds and Z>` just before EXT-X-ENDLIST.
+        The tag names the start of the first segment after the run (strictly after the run's
+        first EXT-X-PROGRAM-DATE-TIME). A client requests a new playlist for the same camera
+        with the same `to` and with `from` set to that time to continue. The tag is absent when
+        the run reaches the end of the window. This is a hub extension; a client that does not
+        read it plays the run and stops at its end.
+
         A client that sends Accept application/json gets the same entries as JSON
         with the length of each segment's initialization part, paged with cursor and
         limit. Segments removed by retention are not listed; a player that gets 404 or 410
@@ -3083,6 +3100,91 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/NodeUnreachable"
+  /media/{media_id}/video/init:
+    get:
+      operationId: readMediaVideoInit
+      tags: [archive]
+      summary: Initialization part of one segment, for a video-only playlist run.
+      description: >
+        Served for every segment that a video-only playlist run names (see the playlist of
+        /cameras/{camera_id}/playlist). The stored initialization part with its audio track
+        and that track's trex removed. Other operations and media are unchanged. The access
+        check is the one of the media route. The answer is private and cached for at most five minutes.
+      x-access:
+        auth: session
+        grants: [view_archive]
+      x-node-call:
+        - storage GET /v1/media/{id}
+      parameters:
+        - name: media_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
+        "200":
+          description: The initialization part of the segment, without its audio track.
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "503":
+          $ref: "#/components/responses/NodeUnreachable"
+  /media/{media_id}/video:
+    get:
+      operationId: readMediaVideo
+      tags: [archive]
+      summary: Fragments of one segment with the audio fragments removed, streamed.
+      description: >
+        The media of a segment in a video-only playlist run. The hub reads the stored file from
+        the end of its initialization part and rewrites every moof: the traf of an audio track is
+        dropped, the moof size is corrected, and the trun data offsets are moved back by the bytes
+        removed. The mdat boxes pass through unchanged. The body is streamed without a
+        Content-Length and is not a byte-range resource: a Range header is ignored and the whole
+        body is returned with 200. Responses are private and cached for at most five minutes.
+        Access, unknown media and storage failures answer as the media route does.
+      x-access:
+        auth: session
+        grants: [view_archive]
+      x-node-call:
+        - storage GET /v1/media/{id}
+      parameters:
+        - name: media_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+      responses:
+        "502":
+          $ref: "#/components/responses/NodeError"
+        "504":
+          $ref: "#/components/responses/NodeTimeout"
+        "200":
+          description: The fragments of the segment, without the audio fragments.
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
         "503":
           $ref: "#/components/responses/NodeUnreachable"
   /events:
@@ -7156,3 +7258,11 @@ components:
         duration_ms:
           type: integer
           minimum: 0
+        audio_complete:
+          description: >
+            Whether the sound of the segment covers its picture. Null when the segment has no audio
+            track. True when the audio samples cover the video span with no gap and no shortfall
+            longer than 0.5 s at the start or the end. False when the track is declared but falls
+            short of that, or when the node has not measured it yet. Absent from answers of older
+            nodes, which clients read as true.
+          type: [boolean, "null"]

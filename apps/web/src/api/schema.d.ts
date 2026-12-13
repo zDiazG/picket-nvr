@@ -1175,6 +1175,8 @@ export interface paths {
         /**
          * An HLS VOD playlist of the retained segments of a range.
          * @description The default answer is an HLS video-on-demand playlist (application/vnd.apple.mpegurl, RFC 8216) over fragmented MP4 media: one EXT-X-MAP per segment naming the initialization part as a byte range of the stored file, then the fragments of the same file as an EXT-X-BYTERANGE, in time order, ending with EXT-X-ENDLIST. Each segment is an independent fragmented MP4 with its own initialization part, so every entry starts with EXT-X-DISCONTINUITY and its own EXT-X-MAP; a gap in the footage is a further discontinuity. Entry URIs are /api/v1/media/{media_id}, which serves Range requests, so a player may also fetch byte ranges. The playlist is built at request time and is not cached by shared caches (Cache-Control private, no-store). A query is at most 24 hours and is not paged in this form; an empty range answers 404.
+         *     Audio runs. A playlist covers one run of consecutive segments of one audio class: complete audio (`audio_complete` true in the coverage answer, or the field missing, as older nodes answer it), or video only (`audio_complete` false, or null when the segment has no audio track). The run starts at the first segment of the window and ends at the first segment of the other class. A complete-audio run is played as stored, with byte ranges. A video-only run names /api/v1/media/{media_id}/video/init as each entry's EXT-X-MAP and /api/v1/media/{media_id}/video as its media, with no byte ranges and no audio track. A video-only run declares no mp4a anywhere.
+         *     When segments of the window remain after the run, the playlist carries the tag `#EXT-X-PICKET-NEXT:<ISO 8601 UTC with milliseconds and Z>` just before EXT-X-ENDLIST. The tag names the start of the first segment after the run (strictly after the run's first EXT-X-PROGRAM-DATE-TIME). A client requests a new playlist for the same camera with the same `to` and with `from` set to that time to continue. The tag is absent when the run reaches the end of the window. This is a hub extension; a client that does not read it plays the run and stops at its end.
          *     A client that sends Accept application/json gets the same entries as JSON with the length of each segment's initialization part, paged with cursor and limit. Segments removed by retention are not listed; a player that gets 404 or 410 from the media route while playing reports footage expired.
          */
         get: operations["getPlaylist"];
@@ -1198,6 +1200,46 @@ export interface paths {
          * @description The hub resolves the camera of the media and checks view_archive for it. A caller with only view_live may also read a clip that ended within the last 24 hours. The hub learns the camera of a medium from the coverage, the playlist and the clip listing. A medium of a camera without the grant is 404. Media paths are never built from request input. The body is the stored fragmented MP4 (video/mp4), the media of the HLS playlist, and the route answers Range requests with 206 and Accept-Ranges bytes as the storage route does. It relays the Content-Range, Content-Length and ETag of storage. Responses are private and not cached by shared caches. A medium that retention removed answers 404, or 410 when the hub knows retention removed it.
          */
         get: operations["readMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{media_id}/video/init": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Initialization part of one segment, for a video-only playlist run.
+         * @description Served for every segment that a video-only playlist run names (see the playlist of /cameras/{camera_id}/playlist). The stored initialization part with its audio track and that track's trex removed. Other operations and media are unchanged. The access check is the one of the media route. The answer is private and cached for at most five minutes.
+         */
+        get: operations["readMediaVideoInit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{media_id}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fragments of one segment with the audio fragments removed, streamed.
+         * @description The media of a segment in a video-only playlist run. The hub reads the stored file from the end of its initialization part and rewrites every moof: the traf of an audio track is dropped, the moof size is corrected, and the trun data offsets are moved back by the bytes removed. The mdat boxes pass through unchanged. The body is streamed without a Content-Length and is not a byte-range resource: a Range header is ignored and the whole body is returned with 200. Responses are private and cached for at most five minutes. Access, unknown media and storage failures answer as the media route does.
+         */
+        get: operations["readMediaVideo"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2868,6 +2910,8 @@ export interface components {
             media_id: components["schemas"]["MediaId"];
             start_utc: components["schemas"]["UtcTimestamp"];
             duration_ms: number;
+            /** @description Whether the sound of the segment covers its picture. Null when the segment has no audio track. True when the audio samples cover the video span with no gap and no shortfall longer than 0.5 s at the start or the end. False when the track is declared but falls short of that, or when the node has not measured it yet. Absent from answers of older nodes, which clients read as true. */
+            audio_complete?: boolean | null;
         };
     };
     responses: {
@@ -5319,6 +5363,62 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            502: components["responses"]["NodeError"];
+            503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
+        };
+    };
+    readMediaVideoInit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                media_id: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The initialization part of the segment, without its audio track. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            410: components["responses"]["Gone"];
+            502: components["responses"]["NodeError"];
+            503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
+        };
+    };
+    readMediaVideo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                media_id: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fragments of the segment, without the audio fragments. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            410: components["responses"]["Gone"];
             502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
             504: components["responses"]["NodeTimeout"];

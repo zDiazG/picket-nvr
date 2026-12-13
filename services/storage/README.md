@@ -152,6 +152,11 @@ every tick (60 seconds by default). Recording continues in the meantime.
   whether the main stream has sound. A run with sound restarts after two segments
   without sound. A run without sound asks again every 300 seconds. A failed probe means
   no sound for that run. The picture is never held back for sound.
+- A published segment whose audio track holds no sample (the track is declared, but the
+  audio input stalled) logs a warning with the camera and the segment, and the camera's
+  child is restarted so the audio input reconnects. Restarts in a row for this are limited
+  to three; a segment with sound resets the count. The check counts packets with ffprobe
+  after each publication.
 - A child is restarted when no new bytes arrive for two segment lengths plus 30
   seconds. The RTSP socket timeout is 15 seconds. A child that exits is restarted after
   a wait that starts at 1 second and doubles up to 30 seconds. A child that ran for 60

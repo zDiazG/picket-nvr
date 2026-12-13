@@ -23,7 +23,7 @@ class FakeStorage:
 def archive_for(intervals: list[dict], ids: list[str]) -> Archive:
     archive = Archive(FakeStorage(intervals), nominal_segment_seconds=300)
     for media_id in ids:
-        archive._layouts[media_id] = Layout(init=100, size=1000)   # seeded: no prefix read needed
+        archive._layouts[media_id] = Layout(init=100, size=1000, init_bytes=b"", audio_tracks=frozenset())   # seeded: no prefix read needed
     return archive
 
 

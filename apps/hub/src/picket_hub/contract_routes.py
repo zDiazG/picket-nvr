@@ -89,6 +89,8 @@ OPERATIONS = (
     ("GET", "/cameras/{camera_id}/motion"),
     ("GET", "/cameras/{camera_id}/playlist"),
     ("GET", "/media/{media_id}"),
+    ("GET", "/media/{media_id}/video/init"),
+    ("GET", "/media/{media_id}/video"),
     ("GET", "/events"),
     ("GET", "/events/{event_id}"),
     ("PATCH", "/events/{event_id}"),
