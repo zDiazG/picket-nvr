@@ -1249,7 +1249,8 @@ components:
             $ref: "#/components/schemas/Error"
     PtzRefused:
       description: >
-        The camera cannot do this or is busy: ptz_unsupported (the probe found no PTZ),
+        The camera cannot do this or is busy: ptz_unsupported (the probe or the controller
+        found no PTZ),
         zoom_unsupported (zoom is not 0 and the camera has no zoom), presets_unsupported
         (the camera has no presets), presets_full (a new preset would exceed 256 presets),
         ptz_busy (another command for the camera is still running, or a preset is being saved
@@ -2000,9 +2001,32 @@ components:
             Node that produced the media of a recorded interval, when it was not
             recorded by this node's own recorder. Absent for recorder media.
           $ref: "#/components/schemas/Identifier"
+        segments:
+          description: >
+            Timing of each media ID of a recorded interval, in time order: the segment's real
+            start and duration, as the node indexed them. Only the segments that overlap the
+            requested window are listed, so `segments` and `media_ids` name the same media. A
+            reader that finds no `segments` (an answer from an older node) must estimate each
+            segment's time by dividing the interval, which is exact only for equal segments.
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/IntervalSegment"
         origin:
           description: Origin of the media in a recorded interval. Absent means recorder.
           enum: [recorder, fallback]
+    IntervalSegment:
+      type: object
+      required: [media_id, start_utc, duration_ms]
+      additionalProperties: false
+      properties:
+        media_id:
+          $ref: "#/components/schemas/MediaId"
+        start_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+        duration_ms:
+          type: integer
+          minimum: 0
     ChangePage:
       type: object
       required: [changes, next_cursor]

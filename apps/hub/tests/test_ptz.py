@@ -4,11 +4,13 @@ The node is the stub of tests/harness/stub_storage.py over real mutual TLS; what
 asserted, so a refused request is proved to have sent the node nothing.
 """
 
+import re
 import uuid
 
 import httpx
 import pytest
 
+from picket_hub import ptz as ptz_module
 from tests.conftest import Browser
 
 API = "/api/v1"
@@ -262,6 +264,13 @@ class TestNodeErrors:
         wanted = "invalid_request" if code == "weird" else code
         assert response.json()["code"] == wanted
 
+    def test_a_camera_without_ptz_on_the_node_is_409_ptz_unsupported_without_retry_after(self, ptz, storage):
+        storage.answers[NODE_PTZ] = (409, {"code": "ptz_unsupported", "message": "the camera reports no PTZ",
+                                           "request_id": "x"})
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
+        assert response.status_code == 409 and response.json()["code"] == "ptz_unsupported"
+        assert response.headers.get("retry-after") is None
+
     def test_a_camera_the_node_cannot_reach_is_503_ptz_unavailable_with_retry_after(self, ptz, storage):
         storage.answers[NODE_PTZ] = (503, {"code": "ptz_unavailable", "message": "no answer", "request_id": "x"})
         response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
@@ -281,6 +290,18 @@ class TestNodeErrors:
         for response in (ptz.post(f"{API}/cameras/cam01/ptz", json=command()), ptz.get(f"{API}/cameras/cam01/presets")):
             assert response.status_code == 503 and response.json()["code"] == "node_unreachable"
             assert "127.0.0.1" not in response.text
+
+    def test_a_node_that_does_not_answer_in_time_is_504_node_timeout(self, ptz, storage, monkeypatch):
+        body = command()
+        storage.answers[NODE_PTZ] = accepted(body)
+        assert ptz.post(f"{API}/cameras/cam01/ptz", json=body).status_code == 202   # takes the control lease
+        monkeypatch.setattr(ptz_module, "NODE_SECONDS", 0.2)
+        storage.delays[NODE_PTZ] = 1.0
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
+        assert response.status_code == 504 and response.json()["code"] == "node_timeout"
+        assert response.headers.get("retry-after") is None
+        assert "127.0.0.1" not in response.text
+        assert node_calls(storage)[-1]["body"]["action"] == "move", "the node received the command before the timeout"
 
     def test_a_refused_start_is_audited_as_a_failure_once(self, ptz, storage):
         storage.answers[NODE_PTZ] = (409, {"code": "ptz_unsupported", "message": "no", "request_id": "x"})
@@ -314,6 +335,14 @@ class TestPresets:
         storage.answers[NODE_PTZ] = accepted(recall)
         ptz.post(f"{API}/cameras/cam01/ptz", json=recall)
         assert len(audit(ptz, "ptz.preset")) == 2
+
+    def test_a_recall_on_a_camera_without_presets_is_409_presets_unsupported_not_503(self, ptz, storage):
+        recall = {"command_id": str(uuid.uuid4()), "action": "recall_preset", "preset_id": "2"}
+        storage.answers[NODE_PTZ] = (409, {"code": "presets_unsupported", "message": "the camera reports no presets",
+                                           "request_id": "x"})
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=recall)
+        assert response.status_code == 409 and response.json()["code"] == "presets_unsupported"
+        assert response.headers.get("retry-after") is None
 
 
 class TestPresetWrites:
@@ -594,3 +623,51 @@ def test_a_database_with_the_old_grant_check_is_rebuilt_and_keeps_its_grants(tmp
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("INSERT INTO grants VALUES ('u1', 'cam01', 'export')")
     assert rows == [("u1", "cam01", "ptz"), ("u1", "cam01", "view_live")]
+
+
+class TestCallLog:
+    """One INFO line per PTZ call. The lines carry the fields an operator needs to line a press up
+    with the node's line, and never a lease, a session or a camera login."""
+
+    def lines(self, caplog, action: str) -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.name == "picket_hub.ptz" and f"action={action} " in r.getMessage()]
+
+    def test_a_move_logs_one_line_with_the_request_id_the_node_received(self, ptz, storage, caplog):
+        caplog.set_level("INFO", logger="picket_hub.ptz")
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
+        assert response.status_code == 202
+        (line,) = self.lines(caplog, "move")
+        request_id = response.headers["X-Request-Id"]
+        assert f"request={request_id} " in line
+        assert "camera='cam01' request=" in line
+        assert "outcome=accepted code=-" in line
+        assert re.search(r" elapsed_ms=\d+$", line)
+        index = max(i for i, w in enumerate(storage.writes) if w["path"] == "/v1/ptz/cam01")
+        assert storage.write_request_ids[index] == request_id
+        assert storage.writes[index]["body"]["lease_id"] not in "\n".join(r.getMessage() for r in caplog.records)
+
+    def test_a_long_camera_id_is_cut_to_64_characters_in_the_log(self, ptz, storage, caplog):
+        caplog.set_level("INFO", logger="picket_hub.ptz")
+        response = ptz.post(f"{API}/cameras/{'c' * 200}/ptz", json=command())
+        assert response.status_code == 404
+        (line,) = self.lines(caplog, "move")
+        assert f"camera='{'c' * 64}' " in line and "c" * 65 not in line
+
+    def test_a_refused_call_logs_its_code_and_sends_nothing(self, ptz, storage, caplog):
+        caplog.set_level("INFO", logger="picket_hub.ptz")
+        assert ptz.post(f"{API}/cameras/cam01/ptz", json=command()).status_code == 202   # takes the lease first
+        before = len(storage.writes)
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=command(pan=0))
+        assert response.status_code == 400
+        *_, line = self.lines(caplog, "move")   # the warm-up move logged first
+        assert "outcome=refused code=no_movement" in line
+        assert len(storage.writes) == before
+
+    def test_taking_control_logs_its_own_line(self, ptz, storage, caplog):
+        caplog.set_level("INFO", logger="picket_hub.ptz")
+        storage.answers[NODE_PTZ] = (202, {"outcome": "accepted"})
+        response = ptz.post(f"{API}/cameras/cam01/ptz/control", json={})
+        assert response.status_code == 201
+        (line,) = self.lines(caplog, "control")
+        assert "outcome=accepted" in line
+        assert response.json()["lease_id"] not in line

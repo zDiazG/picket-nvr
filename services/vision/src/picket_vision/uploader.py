@@ -11,7 +11,8 @@ OpenAPI over mutual TLS with the standard library only:
 Both are idempotent for the same id and checksum (200 with the prior outcome, 201 on first
 publication), so a retry after a lost answer is safe. 409, 400 and 413 are permanent for the
 item (``UploadRejected``), except a 400 with code ``unknown_camera``, which is transient; everything else, including an unreachable node, 401 and 5xx, is a
-transient ``UploadError`` and the spool keeps the item.
+transient ``UploadError`` and the spool keeps the item. A spool file that is no longer on disk
+raises ``SpoolFileMissing`` before any request is sent; the spool drops that item.
 """
 
 from __future__ import annotations
@@ -34,6 +35,11 @@ class UploadError(RuntimeError):
 
 class UploadRejected(UploadError):
     """Storage refused this item for good (400, 409 or 413). Retrying cannot help."""
+
+
+class SpoolFileMissing(UploadError):
+    """The spooled media is no longer on disk. Storage was not asked about the item, and the link
+    is not the cause, so the spool drops the record and moves on."""
 
 
 @dataclass(frozen=True)
@@ -87,6 +93,8 @@ class FakeUploader:
     def _put(self, kind: str, media_id: str, path: Path, metadata: dict) -> Receipt:
         with self.lock:
             self.calls.append(media_id)
+            if not path.exists():
+                raise SpoolFileMissing("the spooled file is not on disk")
             if not self.online:
                 raise UploadError("storage unreachable")
             if self.fail_next > 0:
@@ -208,6 +216,15 @@ class HttpsUploader:
                 raise UploadError("the storage certificate does not carry the expected storage node name")
 
     def _request(self, method: str, target: str, headers: dict[str, str], body: Path | bytes | None) -> tuple[int, bytes]:
+        # The file is opened before the connection exists: a file that vanished since the caller
+        # checked it is reported without a connection or a request. An open handle stays readable
+        # if the file is removed later, so the send below cannot see the spool item disappear.
+        stream = None
+        if isinstance(body, Path):
+            try:
+                stream = body.open("rb")
+            except FileNotFoundError:
+                raise SpoolFileMissing("the spooled file is not on disk") from None
         conn = self._connect()
         try:
             conn.putrequest(method, target)
@@ -217,10 +234,9 @@ class HttpsUploader:
             self._check_peer(conn)
             if isinstance(body, bytes):
                 conn.send(body)
-            elif body is not None:
-                with body.open("rb") as stream:
-                    while chunk := stream.read(CHUNK):
-                        conn.send(chunk)
+            elif stream is not None:
+                while chunk := stream.read(CHUNK):
+                    conn.send(chunk)
             response = conn.getresponse()
             return response.status, response.read(1 << 16)
         except UploadError:
@@ -228,6 +244,8 @@ class HttpsUploader:
         except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
             raise UploadError(f"storage unreachable ({type(exc).__name__})") from None
         finally:
+            if stream is not None:
+                stream.close()
             conn.close()
 
     def ping(self) -> bool:
@@ -238,7 +256,10 @@ class HttpsUploader:
         return status == 200
 
     def _put(self, route: str, media_id: str, query: dict[str, str], path: Path, metadata: dict) -> Receipt:
-        size = path.stat().st_size
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            raise SpoolFileMissing("the spooled file is not on disk") from None
         if size != metadata["byte_length"]:
             raise UploadRejected("the spooled file does not match its metadata")
         headers = {"Content-Type": "video/mp4",

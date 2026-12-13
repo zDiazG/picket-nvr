@@ -27,16 +27,25 @@ TREE_LIMIT_FILES = 5000
 TREE_SKIP_DIRS = {"__pycache__"}
 
 
-def tree_digest(base: Path) -> str:
+RELEASE_MARKERS = frozenset({".tree-sha256", "requirements.lock", "venv"})   # keep in step with the root helper
+
+
+def tree_digest(base: Path, skip_top: frozenset[str] = frozenset()) -> str:
     """Digest of a directory tree: relative names and file contents, no metadata.
 
-    The root helper computes the same value when it installs a tree; both skip bytecode.
+    The root helper computes the same value when it installs a tree; both skip bytecode, and both skip
+    the top-level names in skip_top (the markers the deploy adds after the tree is installed).
     """
     outer = hashlib.sha256()
     count = 0
     for current, dirs, files in os.walk(base):
-        dirs[:] = sorted(d for d in dirs if d not in TREE_SKIP_DIRS)
-        for name in sorted(files):
+        top = Path(current) == Path(base)
+        for d in dirs:
+            if Path(current, d).is_symlink():
+                raise ValueError(f"unsupported entry in release tree: {Path(current, d).relative_to(base)}")
+        dirs[:] = sorted(d for d in dirs if d not in TREE_SKIP_DIRS and not (top and d in skip_top))
+        files = sorted(f for f in files if not (top and f in skip_top))
+        for name in files:
             if name.endswith(".pyc"):
                 continue
             path = Path(current) / name
@@ -133,8 +142,8 @@ class Host:
     def machine(self) -> str:
         return platform.machine()
 
-    def tree_digest(self, path: str) -> str:
-        return tree_digest(self.real(path))
+    def tree_digest(self, path: str, skip_top: frozenset[str] = frozenset()) -> str:
+        return tree_digest(self.real(path), skip_top)
 
     # system probes
     def os_release(self) -> dict[str, str]:
