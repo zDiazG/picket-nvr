@@ -14,8 +14,23 @@ export default defineConfig({
     // In mock mode the plugin answers /api/v1 itself; otherwise proxy to the hub.
     proxy: mock ? undefined : { '/api': { target: HUB, changeOrigin: false, ws: true } },
   },
-  // hls.js alone is about 500 kB; the page needs it to show anything, so one bundle is fine.
-  build: { sourcemap: false, target: 'es2022', chunkSizeWarningLimit: 1000 },
+  build: {
+    sourcemap: false,
+    target: 'es2022',
+    chunkSizeWarningLimit: 1000,
+    // Vendor chunks keep hls.js and React cacheable across app releases. hls.js is still
+    // needed by the landing page, so it stays on the initial path.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-hls', test: /node_modules[\\/]hls\.js[\\/]/, priority: 20 },
+            { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|react-router|scheduler|react-router-dom)[\\/]/, priority: 10 },
+          ],
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     env: { TZ: 'UTC' },
