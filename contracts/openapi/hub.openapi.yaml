@@ -1116,9 +1116,9 @@ paths:
         the certificate fingerprint, the role and the instance ID in the peer
         certificate and in the node's health answer equal the request. A mismatch is
         refused with 422 and a code that names which one: fingerprint_mismatch,
-        role_mismatch or instance_mismatch. A node that does not answer is refused
-        with 503 and code node_unreachable; an identity the hub cannot prove is 503 node_untrusted, and a node that
-        answers too late is 504 node_timeout. Audited.
+        role_mismatch or instance_mismatch. A node whose connection is refused is 503 node_unreachable,
+        and nothing was sent. An identity the hub cannot prove is 503 node_untrusted. A node that does not
+        answer in time is 504 node_timeout. Audited.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -2419,8 +2419,8 @@ paths:
         capture_grant_required. A duration outside 5 to 28800 is 400 capture_duration_out_of_range.
         A camera the caller cannot see is 404. Storage refusal passes through:
         503 capture_source_unavailable when neither source can serve the session, and the node's failures use the NodeFailure
-        codes: 503 node_unreachable when the node does not answer, 504 node_timeout when it answers too late, and
-        502 node_error for an answer the hub cannot use.
+        codes: 503 node_unreachable when the connection to the node is refused, 504 node_timeout when the node
+        does not answer in time, and 502 node_error for an answer the hub cannot use.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -2596,8 +2596,8 @@ paths:
 
         Where the command goes: to the vision node assigned to the camera when one is
         enrolled, otherwise to the camera's storage node, which holds the camera login
-        and the only ONVIF client (ADR-0030). The hub never contacts a camera. A node
-        that does not answer is 503 node_unreachable, one that answers too late is 504 node_timeout, and an answer
+        and the only ONVIF client (ADR-0030). The hub never contacts a camera. A node whose connection
+        is refused is 503 node_unreachable, one that does not answer in time is 504 node_timeout, and an answer
         the hub cannot use is 502 node_error. A camera that lacks the operation
         is 409 with the node's code: ptz_unsupported, zoom_unsupported or
         presets_unsupported; ptz_busy means another command for the camera is still

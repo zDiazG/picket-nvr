@@ -121,8 +121,10 @@ the file is owned by the service user.
 
 `examples/hub.toml` shows the usual keys with their values. Keys it leaves out, with their
 defaults: `storage.timeout_seconds` (15), `live.start_timeout_seconds` (20), `live.ffmpeg` and
-`live.ffprobe` (`ffmpeg` and `ffprobe`), `session.recent_sign_in_seconds` (900) and
-`session.secure_cookie` (`true`; `false` is for plain-HTTP lab use only).
+`live.ffprobe` (`ffmpeg` and `ffprobe`), `session.recent_sign_in_seconds` (900), `session.idle_seconds` (43200, 12 hours),
+`session.absolute_seconds` (2592000, 30 days) and `session.secure_cookie` (`true`; `false` is for plain-HTTP lab use only).
+A session ends after `idle_seconds` without a request that renews it, and in any case at
+`absolute_seconds` after sign-in. Background checks, such as a stream asking again for its session, do not renew it.
 
 The storage node is reached over mutual TLS with the
 hub certificate issued by the deploy tool (role `hub`). The hub trusts only the configured CA and
@@ -364,7 +366,7 @@ the journal; a restore then removes that access, which fails closed.
   camera; it forwards the command to the storage node over mutual TLS, which probes the camera over
   ONVIF and bounds every move. A vision node would come first, but the hub knows none yet. The node's
   refusals keep their code: `409` `ptz_unsupported`, `zoom_unsupported`, `presets_unsupported`,
-  `ptz_busy`, `presets_full` (a save would exceed 256 presets); `404` `preset_not_found`; `503` `ptz_unavailable` (the control connection is down, with `Retry-After`) or `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
+  `ptz_busy`, `presets_full` (a save would exceed 256 presets), and the lease codes `ptz_control_expired`, `ptz_control_superseded` and `stale_ptz_command`; `404` `preset_not_found`; `503` `ptz_unavailable` (the control connection is down, with `Retry-After`) or `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
   camera list, cached for 10 seconds. After a failed refresh the last list is kept for 60 seconds, then
   the capabilities read false. Commands are limited to 10
   per second and 100 per minute per user and camera (`429`, `Retry-After`). `POST /cameras/{id}/ptz/control`

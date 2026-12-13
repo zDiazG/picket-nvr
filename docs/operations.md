@@ -219,7 +219,7 @@ backup is recorded, when the link points at neither release of the recorded upgr
 previous release directory is gone. State written since the upgrade is discarded.
 
 The storage restore runs against an empty scratch media root. A pre-upgrade archive holds no media,
-so the restore exits 0 without a warning. An archive that carries clips or a media range reports
+so the restore exits 0 without a warning when the credentials it names are still on the host. An archive that carries clips or a media range reports
 `media root missing: clips were not restored` and exits 3, and rollback accepts that as a completed
 restore with a warning.
 
@@ -246,7 +246,7 @@ Use the isolated restore drill below to validate an archive before restoring per
 | Role | The archive holds | Left out |
 | --- | --- | --- |
 | storage | state databases except the media index, configuration, clips named with `--clip` or `--segment-id`, and the media of one camera for a range when `--media-camera`, `--media-start` and `--media-end` are given | the rest of the media; see [services/storage/README.md](../services/storage/README.md#backup-and-restore) |
-| hub | online copy of `hub.sqlite3`, the one-time setup token while it exists, configuration | `live/` (open live sessions) |
+| hub | online copy of `hub.sqlite3`, the one-time setup token while it exists, the access journal (`access-journal.jsonl`), configuration | `live/` (open live sessions) |
 | vision | `alerts.json`, the layout marker, configuration | clip spool and cache, `status.json`, the restreamer configuration |
 
 A media range is for the storage role only. Its times are UTC with a zone, the end is

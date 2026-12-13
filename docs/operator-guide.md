@@ -142,7 +142,9 @@ The restore drill needs an archive containing at least one selected segment.
 and `--online` is safe for the hub: its database is copied with SQLite's online backup.
 
 - The hub archive holds `hub.sqlite3` (accounts, grants, settings, audit log, notification
-  settings), the one-time setup token while it exists, and the configuration.
+  settings), the one-time setup token while it exists, the access journal (`access-journal.jsonl`), and the
+  configuration. A restore merges the archived journal with the host's copy and replays it, so access removed
+  after the backup stays removed and a password changed after the backup keeps its new value.
 - The vision archive holds `alerts.json`, the layout marker and the configuration. Clips waiting
   in the spool are not in it: they are uploaded or expire, and a restored node starts with an
   empty spool.
@@ -188,7 +190,7 @@ Hub and vision have no migration step.
    when the previous release directory is gone.
 
    The storage restore runs against an empty scratch media root. A pre-upgrade archive holds no media,
-   so the restore exits 0 without a warning. An archive that carries clips or a media range reports
+   so the restore exits 0 without a warning when the credentials it names are still on the host. An archive that carries clips or a media range reports
    `media root missing: clips were not restored` and exits 3, and rollback accepts that as a completed
    restore with a warning.
 
