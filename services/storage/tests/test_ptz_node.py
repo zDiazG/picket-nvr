@@ -510,6 +510,16 @@ class PresetWrites(PtzCase):
         self.assertEqual((status, body["code"]), (409, "presets_unsupported"))
         self.assertEqual(self.camera.ptz_log, [])
 
+    def test_a_camera_the_controller_has_no_ptz_for_is_409_ptz_unavailable_not_503(self) -> None:
+        self.build()
+        self.probe()
+        # The probe and the controller disagree for a moment: the controller's target lost its PTZ.
+        self.ptz.controller.targets["cam01"].capabilities["ptz"] = False
+        status, response, error = self.move(pan=0.5)
+        self.assertEqual((status, error["code"], response.getheader("Retry-After")),
+                         (409, "ptz_unavailable", None))
+        self.assertEqual(self.camera.ptz_log, [])
+
     def test_a_recall_on_a_camera_that_drops_its_preset_list_is_409_not_503(self) -> None:
         self.build()
         self.probe()

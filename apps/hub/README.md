@@ -332,8 +332,9 @@ the journal; a restore then removes that access, which fails closed.
   camera; it forwards the command to the storage node over mutual TLS, which probes the camera over
   ONVIF and bounds every move. A vision node would come first, but the hub knows none yet. The node's
   refusals keep their code: `409` `ptz_unsupported`, `zoom_unsupported`, `presets_unsupported`,
-  `ptz_busy`, `presets_full` (a save would exceed 256 presets); `404` `preset_not_found`; `503` `ptz_unavailable` (the node cannot reach the camera) or
-  `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
+  `ptz_busy`, `presets_full` (a save would exceed 256 presets); `404` `preset_not_found`; `409` `ptz_unavailable`
+  without `Retry-After` when the node has no PTZ for the camera; `503` `ptz_unavailable` (the node cannot reach the
+  camera, with `Retry-After`) or `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
   camera list, cached for 10 seconds. After a failed refresh the last list is kept for 60 seconds, then
   the capabilities read false. Commands are limited to 10
   per second and 100 per minute per user and camera (`429`, `Retry-After`). `POST /cameras/{id}/ptz/control`

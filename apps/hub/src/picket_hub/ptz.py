@@ -19,11 +19,12 @@ preset recall are audited each time.
 
 The node decides what the camera can do. Its codes pass through: 409 ``ptz_unsupported``,
 ``zoom_unsupported``, ``presets_unsupported``, ``ptz_busy``, ``ptz_control_expired``,
-``ptz_control_superseded``, ``stale_ptz_command``, ``presets_full`` and ``presets_unsupported``, and
+``ptz_control_superseded``, ``stale_ptz_command``, ``presets_full``, and
 ``ptz_busy`` (a save while the camera moves); taking control of a camera another user moved
 less than 15 s ago is 409 ``ptz_control_held`` with Retry-After, unless the caller is an admin and
-that user is not; 404 ``preset_not_found``; 503
-``ptz_unavailable`` when the node answers but cannot reach the camera. Other node failures use the
+that user is not; 404 ``preset_not_found``; 409 ``ptz_unavailable`` without Retry-After when the
+node has no PTZ for the camera; 503 ``ptz_unavailable`` with Retry-After when the node answers but
+cannot reach the camera. Other node failures use the
 shared codes of node_errors.py (503 ``node_unreachable`` when the connection is refused, 504
 ``node_timeout``, 502 ``node_error``).
 """

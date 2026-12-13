@@ -1243,6 +1243,7 @@ components:
     PtzRefused:
       description: >
         The camera cannot do this or is busy: ptz_unsupported (the probe found no PTZ),
+        ptz_unavailable (the controller has no PTZ for the camera; permanent, no Retry-After),
         zoom_unsupported (zoom is not 0 and the camera has no zoom), presets_unsupported
         (the camera has no presets), presets_full (a new preset would exceed 256 presets),
         ptz_busy (another command for the camera is still running, or a preset is being saved

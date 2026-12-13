@@ -264,6 +264,13 @@ class TestNodeErrors:
         wanted = "invalid_request" if code == "weird" else code
         assert response.json()["code"] == wanted
 
+    def test_a_camera_without_ptz_on_the_node_is_409_ptz_unavailable_without_retry_after(self, ptz, storage):
+        storage.answers[NODE_PTZ] = (409, {"code": "ptz_unavailable", "message": "the camera has no PTZ",
+                                           "request_id": "x"})
+        response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())
+        assert response.status_code == 409 and response.json()["code"] == "ptz_unavailable"
+        assert response.headers.get("retry-after") is None
+
     def test_a_camera_the_node_cannot_reach_is_503_ptz_unavailable_with_retry_after(self, ptz, storage):
         storage.answers[NODE_PTZ] = (503, {"code": "ptz_unavailable", "message": "no answer", "request_id": "x"})
         response = ptz.post(f"{API}/cameras/cam01/ptz", json=command())

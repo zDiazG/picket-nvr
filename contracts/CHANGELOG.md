@@ -115,6 +115,9 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Changed
 
+- Storage and hub OpenAPI: a camera the node's controller has no PTZ for answers 409 `ptz_unavailable`
+  without `Retry-After`. It answered 503 `ptz_unavailable` with `Retry-After`. The 503 stays for a camera
+  whose control connection is down.
 - Storage OpenAPI: a route the node does not serve answers 404 `unknown_route`. It answered `not_found`,
   the code of a camera the node does not have. The `Error` example list names `unknown_route`.
 - Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`

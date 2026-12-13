@@ -353,7 +353,9 @@ per camera at a time, and a second one gets 409 `ptz_busy`.
 Refusals:
 
 - 409 `ptz_unsupported`, `zoom_unsupported` or `presets_unsupported`. The camera is not
-  sent anything.
+  sent anything. A probe that found no PTZ answers `ptz_unsupported`.
+- 409 `ptz_unavailable`, without `Retry-After`, when the node's controller has no PTZ for the
+  camera. That condition does not clear by waiting.
 - 404 `preset_not_found`.
 - 503 `ptz_unavailable`, with `Retry-After: 5`, when the camera has not answered the
   probe or its control connection fails.

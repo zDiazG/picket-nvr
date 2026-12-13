@@ -308,6 +308,9 @@ def _failure(exc: PtzError) -> ApiError:
         return ApiError(404, "preset_not_found", "the camera reports no such preset")
     if exc.code == "ptz-busy":
         return ApiError(409, "ptz_busy", "another command for this camera is still running")
+    if exc.code == "ptz-unavailable":
+        # The controller has no PTZ for the camera. That does not clear by waiting, so no Retry-After.
+        return ApiError(409, "ptz_unavailable", "the camera has no PTZ")
     if exc.code == "presets-unsupported":
         return ApiError(409, "presets_unsupported", "the camera reports no presets")
     if exc.status == 400:
