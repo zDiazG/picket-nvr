@@ -121,7 +121,8 @@ export function itemFromNodeClip(c: NodeClip): ClipItem | null {
 
 const NODE_PAGES = 10;
 const NODE_PAGE_SIZE = 200;
-const RECENT_DAYS = 7;
+/** The recent list and the page's clip load reach this far back. */
+export const RECENT_DAYS = 7;
 
 /**
  * The clips of one camera that overlap a range (the last week when none is given), newest first.
