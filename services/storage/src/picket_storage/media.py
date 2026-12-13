@@ -53,27 +53,6 @@ def probe(path: Path, timeout: float = 60.0) -> Probe:
     )
 
 
-def packet_counts(path: Path, timeout: float = 600.0) -> dict[str, int]:
-    """Samples per stream kind ("video", "audio") in a finished file, from the packets ffprobe reads.
-    A track that is declared but holds no sample counts zero; a fragmented file keeps such a track in
-    its initialization part, so the container probe alone cannot tell it apart. Raises MediaError."""
-    try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-count_packets", "-show_entries", "stream=codec_type,nb_read_packets",
-             "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=timeout, check=True,
-        ).stdout
-        streams = json.loads(out).get("streams", [])
-        counts: dict[str, int] = {}
-        for stream in streams:
-            kind = stream.get("codec_type")
-            if kind in ("video", "audio"):
-                counts[kind] = counts.get(kind, 0) + int(stream.get("nb_read_packets", 0))
-    except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
-        raise MediaError(f"packet count failed: {type(exc).__name__}") from exc
-    return counts
-
-
 def sha256_and_size(path: Path, chunk: int = 1024 * 1024) -> tuple[str, int]:
     digest = hashlib.sha256()
     size = 0

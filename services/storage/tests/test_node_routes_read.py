@@ -94,13 +94,13 @@ class Coverage(Fixture):
         self.assertIsNone(body["next_cursor"])
         self.assertEqual(body["intervals"], [
             {"start_utc": at(0), "end_utc": at(10), "state": "recorded", "media_ids": [first, second],
-             "segments": [{"media_id": first, "start_utc": at(0), "duration_ms": 1000},
-                          {"media_id": second, "start_utc": at(5), "duration_ms": 1000}]},
+             "segments": [{"media_id": first, "start_utc": at(0), "duration_ms": 1000, "audio_complete": False},
+                          {"media_id": second, "start_utc": at(5), "duration_ms": 1000, "audio_complete": False}]},
             {"start_utc": at(10), "end_utc": at(20), "state": "gap"},
             {"start_utc": at(20), "end_utc": at(25), "state": "recorded", "media_ids": [third],
-             "segments": [{"media_id": third, "start_utc": at(20), "duration_ms": 1000}]},
+             "segments": [{"media_id": third, "start_utc": at(20), "duration_ms": 1000, "audio_complete": False}]},
             {"start_utc": at(25), "end_utc": at(30), "state": "recorded", "media_ids": [fallback],
-             "segments": [{"media_id": fallback, "start_utc": at(25), "duration_ms": 1000}],
+             "segments": [{"media_id": fallback, "start_utc": at(25), "duration_ms": 1000, "audio_complete": False}],
              "origin": "fallback", "source_node_id": "vision-01"},
             {"start_utc": at(30), "end_utc": at(35), "state": "uncertain", "media_ids": [damaged]},
         ])
@@ -120,8 +120,8 @@ class Coverage(Fixture):
         body = self.query(start=at(2), end=at(8))[2]
         self.assertEqual(body["intervals"], [{
             "start_utc": at(2), "end_utc": at(8), "state": "recorded", "media_ids": [first, second],
-            "segments": [{"media_id": first, "start_utc": at(0), "duration_ms": 300_000},
-                         {"media_id": second, "start_utc": at(5), "duration_ms": 300_000}]}])
+            "segments": [{"media_id": first, "start_utc": at(0), "duration_ms": 300_000, "audio_complete": False},
+                         {"media_id": second, "start_utc": at(5), "duration_ms": 300_000, "audio_complete": False}]}])
         self.assertNotIn(before, str(body))
         self.assertNotIn(after, str(body))
 
@@ -146,8 +146,8 @@ class Coverage(Fixture):
         body = self.query(start=at(9, 30), end=at(10, 30))[2]
         self.assertEqual(body["intervals"], [{
             "start_utc": at(9, 30), "end_utc": at(10, 1), "state": "recorded", "media_ids": [second, last],
-            "segments": [{"media_id": second, "start_utc": at(5), "duration_ms": 300_000},
-                         {"media_id": last, "start_utc": at(10), "duration_ms": 1_000}]}])
+            "segments": [{"media_id": second, "start_utc": at(5), "duration_ms": 300_000, "audio_complete": False},
+                         {"media_id": last, "start_utc": at(10), "duration_ms": 1_000, "audio_complete": False}]}])
 
     def test_the_window_clips_intervals_and_a_gap_across_its_edge_is_reported(self) -> None:
         self.add(at(0), at(5))
