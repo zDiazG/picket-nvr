@@ -13,6 +13,8 @@ import {
   formatDuration,
   parseClock,
   parseDuration,
+  fitTickLabels,
+  type TimelineTick,
   timelineTicks,
   hourTicks,
   jump,
@@ -386,5 +388,37 @@ describe('parseDuration and formatDuration', () => {
   });
   it('writes a step the way the menu names it', () => {
     expect([10, 90, 600, 5400, 3600, 7200].map(formatDuration)).toEqual(['10s', '90s', '10min', '90min', '1h', '2h']);
+  });
+});
+
+describe('fitTickLabels', () => {
+  const tick = (leftPct: number, kind: TimelineTick['kind'], label: string | null) => ({ ms: leftPct, leftPct, kind, label });
+  const labelsOf = (ticks: ReturnType<typeof fitTickLabels>) => ticks.map((t) => t.label);
+
+  it('keeps every label when there is room', () => {
+    const ticks = [tick(0, 'day', '13 Dec'), tick(50, 'hour', '12'), tick(100, 'day', '14 Dec')];
+    expect(labelsOf(fitTickLabels(ticks, 360))).toEqual(['13 Dec', '12', '14 Dec']);
+  });
+
+  it('drops the interior day label that would collide with the end label at 360 px', () => {
+    // A midnight 96% along a 360 px bar, next to the far-edge label.
+    const ticks = [tick(0, 'day', '13 Dec'), tick(96, 'day', '14 Dec'), tick(100, 'day', 'Dec')];
+    const out = labelsOf(fitTickLabels(ticks, 360));
+    expect(out[0]).toBe('13 Dec');
+    expect(out[2]).toBe('Dec');
+    expect(out[1]).toBeNull();
+  });
+
+  it('never drops an edge label for an hour label', () => {
+    const ticks = [tick(0, 'day', '13 Dec'), tick(2, 'hour', '02'), tick(100, 'day', '14 Dec')];
+    expect(labelsOf(fitTickLabels(ticks, 360))).toEqual(['13 Dec', null, '14 Dec']);
+  });
+
+  it('leaves ticks without labels and does not mutate its input', () => {
+    const ticks = [tick(0, 'day', '13 Dec'), tick(30, 'minor', null), tick(100, 'day', '14 Dec')];
+    const before = JSON.stringify(ticks);
+    const out = fitTickLabels(ticks, 360);
+    expect(out[1]?.label).toBeNull();
+    expect(JSON.stringify(ticks)).toBe(before);
   });
 });

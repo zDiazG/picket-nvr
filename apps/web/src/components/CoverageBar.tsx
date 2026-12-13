@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Interval } from '../api/types.ts';
 import { clipDetail, clusterMarkers, type ClipItem, type MarkerGroup } from '../lib/clips.ts';
-import { HOUR, MINUTE, buildBar, fractionAt, formatClock, timeAtFraction, timelineTicks } from '../lib/time.ts';
+import { HOUR, MINUTE, buildBar, fitTickLabels, fractionAt, formatClock, timeAtFraction, timelineTicks } from '../lib/time.ts';
 import { ClipIcon } from './ClipIcon.tsx';
 import { useT, tp } from '../i18n/index.ts';
 
@@ -71,6 +71,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
   const press = useRef<{ x: number; moved: boolean } | null>(null);
   const segments = useMemo(() => buildBar(intervals, fromMs, toMs), [intervals, fromMs, toMs]);
   const ticks = useMemo(() => timelineTicks(fromMs, toMs, timeZone, width), [fromMs, toMs, timeZone, width]);
+  const labelled = useMemo(() => fitTickLabels(ticks, width), [ticks, width]);
   const groups = useMemo(() => clusterMarkers(items, fromMs, toMs, width), [items, fromMs, toMs, width]);
   const [hover, setHover] = useState<number | null>(null);
   /** Where the keyboard cursor is, once the bar has focus. */
@@ -262,7 +263,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
         ))}
       </div>
       <div className="relative h-4 text-[11px] text-muted" aria-hidden="true">
-        {ticks.map((t) =>
+        {labelled.map((t) =>
           t.label ? (
             <span
               key={`${t.kind}-${t.ms}`}
