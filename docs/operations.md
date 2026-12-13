@@ -180,9 +180,12 @@ look for the listener on `listen.port` with `ss -ltn` on the storage node.
 Set `release_version` (and `release_source`) in the descriptor to the new release, then run
 `picket-deploy upgrade`. The steps: checks, stop the unit, back up and verify, install the
 new release directory, run the component's migration, switch `current`, start, and wait for
-a healthy unit (`--health-timeout`, 30 seconds by default). A failure after the backup
-restores it when the migration had started, switches `current` back and restarts the
-previous release. The new release directory stays installed.
+a healthy unit (`--health-timeout`, 30 seconds by default). Before the unit stops, `deploy.json`
+holds an `upgrading` entry that records whether the unit was running; once the backup is verified,
+the entry also names the backup. A failure at any step restores the backup when the migration had
+started, switches `current` back and restarts the previous release. The new release directory stays
+installed. An existing release directory is reused only while its files still match its
+`.tree-sha256` record; otherwise the upgrade is refused before the unit stops.
 
 With `python = "venv"`, the install step also builds the new release's venv while the unit is
 stopped; see [Release virtual environments](#release-virtual-environments).
@@ -195,8 +198,21 @@ changes it, run `picket-deploy apply` before the upgrade.
 
 `picket-deploy rollback --yes` restores the backup taken before the last upgrade and
 switches back to the previous release. It refuses without `--yes`, when no pre-upgrade
-backup is recorded, when the backup belongs to another upgrade, or when the previous release
-directory is gone. State written since the upgrade is discarded.
+backup is recorded, when the link points at neither release of the recorded upgrade, or when the
+previous release directory is gone. State written since the upgrade is discarded.
+
+The storage restore runs against an empty scratch media root. A pre-upgrade archive holds no media,
+so the restore exits 0 without a warning. An archive that carries clips or a media range reports
+`media root missing: clips were not restored` and exits 3, and rollback accepts that as a completed
+restore with a warning.
+
+If an upgrade stopped before it finished, `upgrade` reports the unfinished upgrade and refuses to
+run again, except in one case. Without a recorded backup no migration ran and the new release directory may exist: a rerun of
+`upgrade` clears the entry, starts the unit again if it was running before the upgrade, and then
+asks for a new run. With a recorded backup, run `picket-deploy rollback --yes` while `current`
+points at either release; it restores the backup and starts the unit if it was running. In any
+other state, check the unit and the data by hand, then remove the `upgrading` entry from
+`deploy.json` in the deploy state directory.
 
 Both commands take the deploy lock and append to the deploy history in the deploy state
 directory.

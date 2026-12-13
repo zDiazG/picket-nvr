@@ -32,3 +32,13 @@ def update_component(state_dir: Path, component: str, **fields) -> dict:
     entry.update(fields)
     save(state_dir, data)
     return data
+
+
+def set_component(state_dir: Path, component: str, fields: dict | None) -> None:
+    """Replace a component's whole record, or remove it when ``fields`` is None."""
+    data = load(state_dir)
+    if fields is None:
+        data.pop(component, None)
+    else:
+        data[component] = dict(fields)
+    save(state_dir, data)

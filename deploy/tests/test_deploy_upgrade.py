@@ -8,6 +8,7 @@ import json
 import stat
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import deploy_fakes as fakes
 from picket_deploy import apply as apply_module
@@ -172,6 +173,200 @@ class UpgradeFailureTests(Base):
             self.sb.close()
             self.setUp()
         self._used = True
+
+
+class RecordedSwitchTests(Base):
+    """The record names the backup before the link moves; recovery covers any exception; a rerun
+    refuses an unfinished upgrade and a link that disagrees with the record."""
+
+    def test_the_backup_and_the_upgrade_are_recorded_before_the_link_moves(self) -> None:
+        c = self.component()
+        seen = {}
+        original = c.do_set_symlink
+
+        def spy(link, target):
+            seen["record"] = records.load(self.sb.state)["storage"]
+            return original(link, target)
+
+        c.do_set_symlink = spy
+        self.assertEqual(self.go(c), EXIT_OK)
+        record = seen["record"]
+        self.assertTrue(record["pre_upgrade_backup"]["path"].startswith(ARCHIVE_PREFIX))
+        self.assertEqual((record["upgrading"]["from"], record["upgrading"]["to"]), ("0.0.9", "0.1.0"))
+        self.assertEqual(record["previous"], "0.0.9")
+        self.assertIsNone(records.load(self.sb.state)["storage"]["upgrading"], "cleared once the upgrade is done")
+
+    def test_a_non_runner_error_at_the_switch_moves_back_to_the_previous_release(self) -> None:
+        c = self.component()
+        original = c.do_set_symlink
+
+        failures = []
+
+        def moved_then_failed(link, target):
+            if not failures:   # only the switch fails; the switch back must work
+                failures.append(link)
+                original(link, target)
+                raise OSError("link moved, then the step reported a failure")
+            return original(link, target)
+
+        c.do_set_symlink = moved_then_failed
+        self.assertEqual(self.go(c), EXIT_FAILED)
+        self.assertTrue(c.restored)
+        self.assertIn("Traceback", "\n".join(self.log), "an error that is not a runner failure prints its traceback")
+        self.assertIn("rolled back to 0.0.9", self.log[-1])
+        self.assertEqual(self.current(), "/opt/picket/storage/0.0.9")
+        self.assertEqual((self.data(), self.format(), self.active()), ("data-v1", "1", "active"))
+        self.assertEqual(self.history()[-1]["outcome"], "rolled-back")
+        self.assertNotIn("storage", records.load(self.sb.state))
+
+    def test_a_non_runner_error_in_the_health_step_moves_back_to_the_previous_release(self) -> None:
+        c = self.component()
+        real_health = upgrade.component.health
+        calls = []
+
+        def crashing_once(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise ValueError("status probe crashed")
+            return real_health(*args, **kwargs)
+
+        with mock.patch.object(upgrade.component, "health", crashing_once):
+            self.assertEqual(self.go(c), EXIT_FAILED)
+        self.assertEqual(self.current(), "/opt/picket/storage/0.0.9")
+        self.assertEqual((self.data(), self.format(), self.active()), ("data-v1", "1", "active"))
+        self.assertEqual(self.history()[-1]["outcome"], "rolled-back")
+        self.assertNotIn("storage", records.load(self.sb.state))
+
+    def test_a_rerun_after_the_link_moved_refuses_and_rollback_recovers(self) -> None:
+        c = self.component()
+        original = c.do_set_symlink
+
+        def die_after_the_switch(link, target):
+            original(link, target)
+            raise KeyboardInterrupt  # the process dies: no recovery runs
+
+        c.do_set_symlink = die_after_the_switch
+        with self.assertRaises(KeyboardInterrupt):
+            self.go(c)
+        self.assertEqual(self.current(), "/opt/picket/storage/0.1.0")
+        self.assertEqual(records.load(self.sb.state)["storage"]["upgrading"]["to"], "0.1.0")
+
+        rerun = fakes.FakeComponent(self.host, self.desc)   # the fixture is already in place
+        self.assertEqual(self.go(rerun), EXIT_REFUSED)
+        self.assertEqual(rerun.log, [])
+        text = "\n".join(self.log)
+        self.assertIn("did not finish", text)
+        self.assertNotIn("nothing to do", text)
+        self.assertIn("rollback --yes restores the backup taken before the upgrade and returns to 0.0.9", text)
+
+        back = fakes.FakeComponent(self.host, self.desc)
+        self.assertEqual(upgrade.rollback(self.desc, self.host, back, self.sb.state, yes=True, health_timeout=0,
+                                          out=self.log.append), EXIT_OK)
+        self.assertEqual((self.current(), self.data(), self.format()), ("/opt/picket/storage/0.0.9", "data-v1", "1"))
+
+    def test_a_link_and_record_that_disagree_are_refused_not_nothing_to_do(self) -> None:
+        self.assertEqual(self.go(self.component()), EXIT_OK)
+        records.update_component(self.sb.state, "storage", current="0.0.9")
+        rerun = fakes.FakeComponent(self.host, self.desc)
+        self.assertEqual(self.go(rerun), EXIT_REFUSED)
+        self.assertNotIn("nothing to do", "\n".join(self.log))
+        self.assertEqual(rerun.log, [])
+
+        self.log.clear()
+        records.update_component(self.sb.state, "storage", current="0.1.0")
+        self.host.real("/opt/picket/storage/current").unlink()
+        self.host.real("/opt/picket/storage/current").symlink_to("/opt/picket/storage/0.0.9")
+        self.assertEqual(self.go(fakes.FakeComponent(self.host, self.desc)), EXIT_REFUSED)
+        self.assertIn("the record says 0.1.0", "\n".join(self.log))
+
+    def test_a_death_after_the_unit_stops_is_cleared_by_a_rerun_that_starts_the_unit(self) -> None:
+        c = self.component()
+        original = c.do_systemctl
+
+        def die_after_the_stop(action, unit=""):
+            original(action, unit)
+            if action == "stop":
+                raise KeyboardInterrupt  # no backup yet: the process dies with the unit stopped
+
+        c.do_systemctl = die_after_the_stop
+        with self.assertRaises(KeyboardInterrupt):
+            self.go(c)
+        self.assertEqual(self.active(), "inactive")
+        self.assertEqual(self.current(), "/opt/picket/storage/0.0.9")
+        entry = records.load(self.sb.state)["storage"]
+        self.assertTrue(entry["upgrading"]["was_active"], "the marker says the unit was running")
+        self.assertIsNone(entry["pre_upgrade_backup"])
+
+        rerun = fakes.FakeComponent(self.host, self.desc)
+        self.assertEqual(self.go(rerun), EXIT_REFUSED)
+        self.assertEqual(rerun.log[:1], ["systemctl:start"], "the rerun starts the unit and changes nothing else")
+        self.assertIn("no migration ran; the new release directory may exist", "\n".join(self.log))
+        self.assertNotIn("install-tree", rerun.log)
+        self.assertEqual(self.active(), "active")
+        self.assertEqual((self.current(), self.data(), self.format()), ("/opt/picket/storage/0.0.9", "data-v1", "1"))
+        self.assertIsNone(records.load(self.sb.state)["storage"]["upgrading"])
+        self.assertEqual(self.history()[-1]["outcome"], "resumed")
+
+        self.assertEqual(self.go(fakes.FakeComponent(self.host, self.desc)), EXIT_OK, "a new run upgrades")
+        self.assertEqual(self.current(), "/opt/picket/storage/0.1.0")
+
+    def test_a_death_during_the_migration_is_rolled_back_from_the_record(self) -> None:
+        c = self.component()
+        original = c.do_run_component
+
+        def die_after_the_migration(action, *args):
+            result = original(action, *args)
+            if action == "migrate":
+                raise KeyboardInterrupt  # the data has been migrated; the link has not moved
+            return result
+
+        c.do_run_component = die_after_the_migration
+        with self.assertRaises(KeyboardInterrupt):
+            self.go(c)
+        self.assertEqual((self.current(), self.format()), ("/opt/picket/storage/0.0.9", "2"))
+        entry = records.load(self.sb.state)["storage"]
+        self.assertIsNotNone(entry["pre_upgrade_backup"])
+        self.assertTrue(entry["upgrading"]["was_active"])
+
+        rerun = fakes.FakeComponent(self.host, self.desc)
+        self.assertEqual(self.go(rerun), EXIT_REFUSED)
+        self.assertEqual(rerun.log, [], "a rerun never restores or starts on its own once a backup exists")
+        self.assertIn("rollback --yes restores the backup", "\n".join(self.log))
+
+        back = fakes.FakeComponent(self.host, self.desc)
+        self.assertEqual(upgrade.rollback(self.desc, self.host, back, self.sb.state, yes=True, health_timeout=0,
+                                          out=self.log.append), EXIT_OK)
+        self.assertEqual((self.current(), self.data(), self.format(), self.active()),
+                         ("/opt/picket/storage/0.0.9", "data-v1", "1", "active"))
+        self.assertIsNone(records.load(self.sb.state)["storage"]["upgrading"])
+
+
+class ExistingReleaseTests(Base):
+    """A release directory that already exists is reused only while it matches its own record."""
+
+    def test_a_directory_that_matches_its_record_is_reused(self) -> None:
+        c = self.component()
+        c.do_install_tree(f"{fakes.SOURCE}/src", "/opt/picket/storage/0.1.0")
+        self.assertEqual(self.go(c), EXIT_OK)
+        self.assertEqual(self.current(), "/opt/picket/storage/0.1.0")
+
+    def test_a_directory_that_differs_from_its_record_is_refused_before_the_unit_stops(self) -> None:
+        c = self.component()
+        c.do_install_tree(f"{fakes.SOURCE}/src", "/opt/picket/storage/0.1.0")
+        (self.host.real("/opt/picket/storage/0.1.0/picket_storage/__init__.py")).write_text("TAMPERED = 1\n")
+        self.assertEqual(self.go(c), EXIT_REFUSED)
+        self.assertNotIn("systemctl:stop", c.log)
+        self.assertIn("differs from its .tree-sha256 record", "\n".join(self.log))
+        self.assertEqual((self.current(), self.active()), ("/opt/picket/storage/0.0.9", "active"))
+        self.assertIsNone(records.load(self.sb.state).get("storage", {}).get("upgrading"))
+
+    def test_a_directory_without_a_record_is_refused_before_the_unit_stops(self) -> None:
+        c = self.component()
+        self.host.real("/opt/picket/storage/0.1.0/picket_storage").mkdir(parents=True)
+        self.assertEqual(self.go(c), EXIT_REFUSED)
+        self.assertNotIn("systemctl:stop", c.log)
+        self.assertIn("exists without its .tree-sha256 record", "\n".join(self.log))
+        self.assertEqual(self.active(), "active")
 
 
 class UpgradeRefusalTests(Base):
@@ -370,6 +565,15 @@ class RollbackTests(Base):
         self.assertEqual(self.current(), "/opt/picket/storage/0.1.0")
 
 
+class RestoreTargetTests(unittest.TestCase):
+    def test_the_restore_step_never_names_the_live_media_root(self) -> None:
+        desc = fakes.make_descriptor()
+        step = component.restore_step(desc, "/opt/picket/storage/0.0.9", "/var/lib/picket/deploy/backups/a.tar",
+                                      replace=True)
+        self.assertNotIn(desc.media_root, step.args)
+        self.assertEqual(step.args[-1], "--replace")
+
+
 class CliTests(Base):
     def call(self, *argv: str):
         path = self.sb.state.parent / "host.toml"
@@ -545,6 +749,22 @@ class HelperComponentTests(unittest.TestCase):
         self.assertTrue(list((root / "etc/picket").glob("storage.toml.replaced-*")))
         self.assertFalse(self.stages[0].exists())
 
+    def test_storage_restore_runs_against_an_empty_scratch_media_root(self) -> None:
+        seen = {}
+
+        def effect(rest):
+            scratch = Path(self.value(rest, "--media-root"))
+            seen["path"] = str(scratch)
+            seen["empty"] = scratch.is_dir() and not any(scratch.iterdir())
+        self.effect = effect
+        self.code = 3   # the storage restore reports the missing media as a warning and exits 3
+        self.assertEqual(self.run_c(*self.restore_args("--replace")), "report")
+        self.assertTrue(seen["empty"], "the scratch media root exists and is empty")
+        self.assertNotIn("/srv/picket-media", seen["path"])
+        self.code = 2
+        with self.assertRaises(self.sb.helper_module.Failed):
+            self.run_c(*self.restore_args("--replace"))
+
     def test_restore_without_replace_refuses_before_running_anything(self) -> None:
         with self.assertRaises(self.sb.helper_module.Failed):
             self.run_c(*self.restore_args())
@@ -594,6 +814,10 @@ class HelperComponentTests(unittest.TestCase):
         for name, args in cases:
             with self.subTest(name), self.assertRaises(self.refused):
                 self.run_c(*args)
+        # A media root named by the caller is an extra argument, and restore accepts only --replace there.
+        with self.assertRaisesRegex(self.refused, "unknown option"):
+            self.run_c("restore", self.rel, archive, "/var/lib/picket/storage", "/etc/picket",
+                       "/etc/picket/credentials", self.USER, "/srv/picket-media")
         self.assertEqual(self.runs, [])
 
 
