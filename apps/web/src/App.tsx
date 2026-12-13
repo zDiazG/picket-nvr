@@ -9,6 +9,7 @@ import { SetupPage } from './pages/SetupPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx';
 import { ReauthDialog } from './components/ReauthDialog.tsx';
+import { AppearanceProvider } from './appearance/provider.tsx';
 import { MotionProvider } from './motion.tsx';
 import { NotifyProvider } from './notify.tsx';
 import { useT } from './i18n/index.ts';
@@ -36,9 +37,11 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 export function App() {
   return (
-    <MotionProvider>
-      <Screens />
-    </MotionProvider>
+    <AppearanceProvider>
+      <MotionProvider>
+        <Screens />
+      </MotionProvider>
+    </AppearanceProvider>
   );
 }
 

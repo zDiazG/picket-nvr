@@ -35,7 +35,7 @@ export function CamerasPage() {
             <p className="text-muted">{t('cameras.empty')}{isAdmin && ` ${t('cameras.emptyAdmin')}`}</p>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-line bg-panel">
-              <table className="w-full text-left">
+              <table className="w-full text-left table-stack">
                 <caption className="sr-only">{t('nav.cameras')}</caption>
                 <thead className="text-xs uppercase text-muted">
                   <tr>
@@ -48,14 +48,14 @@ export function CamerasPage() {
                 <tbody>
                   {list.map((c) => (
                     <tr key={c.id} className="border-t border-line">
-                      <td className="p-2">
+                      <td data-label={t('cameras.col.name')} className="p-2">
                         <Link to={`/cameras/${encodeURIComponent(c.id)}`} className="font-medium text-accent hover:underline">
                           {c.name}
                         </Link>
                       </td>
-                      <td className="p-2"><CaptureBadge camera={c} /></td>
-                      <td className="p-2">{labelFor(t, RECORDING, c.state.recording)}</td>
-                      <td className="p-2">{labelFor(t, DETECTION, c.state.detection)}</td>
+                      <td data-label={t('cameras.col.capture')} className="p-2"><CaptureBadge camera={c} /></td>
+                      <td data-label={t('cameras.col.recording')} className="p-2">{labelFor(t, RECORDING, c.state.recording)}</td>
+                      <td data-label={t('cameras.col.detection')} className="p-2">{labelFor(t, DETECTION, c.state.detection)}</td>
                     </tr>
                   ))}
                 </tbody>

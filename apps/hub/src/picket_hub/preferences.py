@@ -19,6 +19,11 @@ names none. A document stored before these existed reads as UTC and the defaults
 `default_language` (instance) is the language for users who have none of their own; null follows the
 browser. `language` (user) is the user's language; null follows the instance. Both are `en` or `pt-BR`.
 The hub stores them and does not translate anything.
+
+`density` (instance: `default_density`) is the layout density, `comfortable` or `compact`. The
+instance value is the default for users who have none; `density` (user, null follows the instance)
+is refused with 403 `appearance_locked` while the instance is locked, as the theme and scale are. A
+document stored before it reads as comfortable and null.
 """
 
 import json
@@ -67,9 +72,9 @@ DEFAULT_TIME_ZONE = "UTC"
 DEFAULT_CAPTURE = {"default_part_seconds": 900, "default_duration_seconds": 1800}
 DEFAULT_APPEARANCE = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False,
                       "palettes": [], "motion": DEFAULT_MOTION, "time_zone": DEFAULT_TIME_ZONE,
-                      "capture": DEFAULT_CAPTURE, "default_language": None}
+                      "capture": DEFAULT_CAPTURE, "default_language": None, "default_density": "comfortable"}
 DEFAULT_USER = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None,
-                "language": None}
+                "language": None, "density": None}
 
 Identifier = Annotated[str, StringConstraints(pattern=IDENTIFIER)]
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$")]
@@ -80,6 +85,8 @@ TimeZoneName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_+-
                                                 max_length=64)]
 # The languages the web interface ships. A value outside this list is a schema error (400).
 Language = Literal["en", "pt-BR"]
+# The layout density. The browser maps each name to its spacing tokens.
+Density = Literal["comfortable", "compact"]
 
 
 class Strict(BaseModel):
@@ -172,6 +179,8 @@ class AppearanceIn(Strict):
     capture: CaptureDefaultsIn = None  # type: ignore[assignment]
     # Omitted keeps the stored value; null follows the browser's language.
     default_language: Language | None = None
+    # Omitted keeps the stored value. The default for users who have not chosen a density.
+    default_density: Density = None  # type: ignore[assignment]
 
 
 class Layout(Strict):
@@ -187,6 +196,8 @@ class SettingsIn(Strict):
     motion: MotionOverrideIn | None = None
     # Omitted keeps the stored language; null follows the instance.
     language: Language | None = None
+    # Omitted keeps the stored density; null follows the instance. Refused while the instance is locked.
+    density: Density | None = None
 
 
 def known_time_zone(name: str) -> bool:
@@ -237,6 +248,7 @@ class Preferences:
         document.setdefault("time_zone", DEFAULT_TIME_ZONE)
         document.setdefault("capture", dict(DEFAULT_CAPTURE))
         document.setdefault("default_language", None)
+        document.setdefault("default_density", DEFAULT_APPEARANCE["default_density"])
         return document
 
     def capture_defaults(self) -> dict:
@@ -293,6 +305,7 @@ class Preferences:
         document = json.loads(row["value"]) if row else json.loads(json.dumps(DEFAULT_USER))
         document.setdefault("motion", None)
         document.setdefault("language", None)
+        document.setdefault("density", None)
         if document["motion"] is not None:
             document["motion"].setdefault("follow_system", None)
         theme = document["theme"]
@@ -327,7 +340,7 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
         hub = hub_ref()
         document = body.model_dump()
         current = hub.preferences.appearance()
-        for key in ("motion", "time_zone", "capture", "default_language"):
+        for key in ("motion", "time_zone", "capture", "default_language", "default_density"):
             if key not in body.model_fields_set:
                 document[key] = current[key]
         if "motion" in body.model_fields_set and "follow_system" not in body.motion.model_fields_set:
@@ -360,8 +373,12 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
             document["motion"]["follow_system"] = stored["follow_system"] if stored else None
         if "language" not in body.model_fields_set:
             document["language"] = preferences.user(session.user.id)["language"]
-        if appearance["locked"] and (document["theme"] is not None or document["scale"] is not None):
-            raise ApiError(403, "appearance_locked", "an administrator locked the theme and scale")
+        if "density" not in body.model_fields_set:
+            document["density"] = preferences.user(session.user.id)["density"]
+        # Only what the request sets is checked: a stored density carried over for a layout-only write is not a change.
+        if appearance["locked"] and (document["theme"] is not None or document["scale"] is not None
+                                     or body.density is not None):
+            raise ApiError(403, "appearance_locked", "an administrator locked the theme, scale and density")
         theme = document["theme"]
         if theme and theme.startswith("palette:") and theme[8:] not in {p["id"] for p in appearance["palettes"]}:
             raise ApiError(422, "unknown_palette", f"there is no palette {theme[8:]}")

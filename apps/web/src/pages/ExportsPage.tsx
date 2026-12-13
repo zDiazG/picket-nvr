@@ -23,7 +23,7 @@ export function ExportsPage() {
               <p className="text-muted">{t('exports.none')}</p>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-line bg-panel">
-                <table className="w-full text-left">
+                <table className="w-full text-left table-stack">
                   <caption className="sr-only">{t('exports.jobsCaption')}</caption>
                   <thead className="text-xs uppercase text-muted">
                     <tr>
@@ -37,13 +37,13 @@ export function ExportsPage() {
                   <tbody>
                     {jobs.map((j) => (
                       <tr key={j.id} className="border-t border-line">
-                        <td className="p-2">{names.get(j.camera_id) ?? j.camera_id}</td>
-                        <td className="p-2">{t('exports.range', { from: formatDateTime(j.from_utc), to: formatDateTime(j.to_utc) })}</td>
-                        <td className="p-2">
+                        <td data-label={t('camera.login.camera')} className="p-2">{names.get(j.camera_id) ?? j.camera_id}</td>
+                        <td data-label={t('exports.col.range')} className="p-2">{t('exports.range', { from: formatDateTime(j.from_utc), to: formatDateTime(j.to_utc) })}</td>
+                        <td data-label={t('exports.col.state')} className="p-2">
                           {t(EXPORT_STATE[j.state])}
                           {j.failure_code ? ` (${labelFor(t, EXPORT_FAILURE, j.failure_code)})` : ''}
                         </td>
-                        <td className="p-2">{j.byte_length ? formatBytes(j.byte_length) : '-'}</td>
+                        <td data-label={t('exports.col.size')} className="p-2">{j.byte_length ? formatBytes(j.byte_length) : '-'}</td>
                         <td className="p-2">
                           {j.state === 'ready' && (
                             <a className="text-accent hover:underline" href={exportDownloadUrl(j.id)} download>{t('common.download')}</a>

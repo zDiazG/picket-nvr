@@ -41,6 +41,11 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub density: `Density` (`comfortable` or `compact`). `Appearance.default_density` and its
+  write field (default `comfortable`) set the instance density; `UserSettings.density` (null follows the
+  instance) is the user's choice. Both are optional in writes, and an omitted value keeps the stored one.
+  `locked` covers density too: `PUT /me/settings` refuses a density with 403 `appearance_locked` while the
+  instance is locked.
 - Storage OpenAPI and hub role: `PATCH /v1/cameras/{camera}` accepts a login, flat as in
   `PUT .../credentials`: `username` and `password` as a pair, or `use_login_of` naming another
   camera of the node. The hub's `PATCH /cameras/{camera_id}` takes the same fields and forwards

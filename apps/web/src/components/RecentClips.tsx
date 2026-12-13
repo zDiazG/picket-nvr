@@ -26,7 +26,7 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
             )}
           </Thumb>
         ) : (
-          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded bg-[#070a0c] text-[11px] text-white/60">{t('recentClips.expired')}</div>
+          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded bg-panel2 text-[11px] text-muted">{t('recentClips.expired')}</div>
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium" title={heading}>{heading}</p>

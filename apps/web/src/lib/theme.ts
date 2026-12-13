@@ -1,31 +1,36 @@
-export type Theme = 'dark' | 'light';
-const KEY = 'picket.theme';
+/**
+ * The theme choice older builds kept in this browser only (`picket.theme`, values `dark` and
+ * `light`). The account setting replaced it; the appearance provider moves a legacy value to the
+ * account once and then removes the key.
+ */
+export const LEGACY_KEY = 'picket.theme';
 
-function stored(): Theme | null {
+type ThemeRef = string;
+
+const LEGACY_MAP: Record<string, ThemeRef> = { dark: 'graphite', light: 'light' };
+
+/** The theme the legacy key names, or null. Reads only; does not remove the key. */
+export function readLegacyTheme(storage: Storage | null = safeStorage()): ThemeRef | null {
   try {
-    const v = localStorage.getItem(KEY);
-    return v === 'dark' || v === 'light' ? v : null;
+    const raw = storage?.getItem(LEGACY_KEY);
+    return raw && Object.hasOwn(LEGACY_MAP, raw) ? (LEGACY_MAP[raw] ?? null) : null;
   } catch {
     return null;
   }
 }
 
-export function currentTheme(): Theme {
-  const set = document.documentElement.dataset.theme;
-  if (set === 'dark' || set === 'light') return set;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-export function applyStoredTheme(): void {
-  const t = stored();
-  if (t) document.documentElement.dataset.theme = t;
-}
-
-export function setTheme(t: Theme): void {
-  document.documentElement.dataset.theme = t;
+export function clearLegacyTheme(storage: Storage | null = safeStorage()): void {
   try {
-    localStorage.setItem(KEY, t);
+    storage?.removeItem(LEGACY_KEY);
   } catch {
-    /* private mode: the choice lasts for this page only */
+    /* nothing to remove */
+  }
+}
+
+function safeStorage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
   }
 }

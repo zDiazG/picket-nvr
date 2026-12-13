@@ -5,12 +5,19 @@ export const CSRF_HEADER = 'X-CSRF-Token';
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-/** Error carrying the stable code of the hub's Error body. */
+/** One refused value of a 422: where it is (a JSON path into the request) and what is wrong with it. */
+export interface Violation {
+  path: string;
+  message: string;
+}
+
+/** Error carrying the stable code of the hub's Error body, and the violations of a 422 when it has them. */
 export class HubError extends Error {
   readonly status: number;
   readonly code: string;
   readonly requestId: string | null;
   readonly retryAfter: number | null;
+  readonly violations: Violation[];
 
   constructor(status: number, body: Partial<ApiError> | null, retryAfter: number | null = null) {
     super(body?.message ?? `request failed with status ${status}`);
@@ -19,6 +26,11 @@ export class HubError extends Error {
     this.code = body?.code ?? `http_${status}`;
     this.requestId = body?.request_id ?? null;
     this.retryAfter = retryAfter;
+    const raw = (body as { violations?: unknown } | null)?.violations;
+    this.violations = Array.isArray(raw)
+      ? raw.filter((v): v is Violation => typeof v === 'object' && v !== null && typeof (v as Violation).path === 'string'
+          && typeof (v as Violation).message === 'string')
+      : [];
   }
 }
 

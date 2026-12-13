@@ -137,7 +137,7 @@ function UserTable({ users, selected, onSelect }: { users: User[]; selected: str
   const tr = useT();
   return (
     <div className="relative overflow-x-auto rounded-lg border border-line bg-panel">
-      <table className="w-full text-left">
+      <table className="w-full text-left table-stack">
         <caption className="sr-only">{tr('nav.users')}</caption>
         <thead className="text-xs uppercase text-muted">
           <tr>
@@ -152,14 +152,14 @@ function UserTable({ users, selected, onSelect }: { users: User[]; selected: str
         <tbody>
           {users.map((u) => (
             <tr key={u.id} className={`border-t border-line ${u.id === selected ? 'bg-panel2' : ''}`}>
-              <td className="p-2">
+              <td data-label={tr('users.col.user')} className="p-2">
                 <span className="font-medium">{u.display_name ?? u.user_name}</span>
                 {u.display_name && <span className="ml-2 text-muted">{u.user_name}</span>}
               </td>
-              <td className="p-2">{u.email ?? '-'}</td>
-              <td className="p-2">{u.roles.map((r) => labelFor(tr, ROLE, r)).join(', ')}</td>
-              <td className="p-2">{statusText(u, tr)}</td>
-              <td className="p-2">{formatDateTime(u.last_sign_in_utc)}</td>
+              <td data-label={tr('field.email')} className="p-2">{u.email ?? '-'}</td>
+              <td data-label={tr('settings.roles')} className="p-2">{u.roles.map((r) => labelFor(tr, ROLE, r)).join(', ')}</td>
+              <td data-label={tr('users.col.status')} className="p-2">{statusText(u, tr)}</td>
+              <td data-label={tr('users.col.lastSignIn')} className="p-2">{formatDateTime(u.last_sign_in_utc)}</td>
               <td className="p-2 text-right">
                 <button
                   type="button"
@@ -250,7 +250,7 @@ function GrantEditor({ cameras, value, onChange }: { cameras: Camera[]; value: G
     onChange({ ...value, [cameraId]: on ? [...cur, action] : cur.filter((a) => a !== action) });
   }
   return (
-    <table className="text-left">
+    <table className="text-left table-stack">
       <caption className="sr-only">{tr('users.cameraAccess')}</caption>
       <thead className="text-xs uppercase text-muted">
         <tr>
@@ -261,9 +261,9 @@ function GrantEditor({ cameras, value, onChange }: { cameras: Camera[]; value: G
       <tbody>
         {cameras.map((c) => (
           <tr key={c.id}>
-            <td className="py-1 pr-4">{c.name}</td>
+            <td data-label={tr('users.col.camera')} className="py-1 pr-4">{c.name}</td>
             {ACTIONS.map((a) => (
-              <td key={a.id} className="py-1 pr-4">
+              <td key={a.id} data-label={tr(a.labelKey)} className="py-1 pr-4">
                 <input
                   type="checkbox"
                   aria-label={tr('users.checkAria', { action: tr(a.labelKey), camera: c.name })}

@@ -164,7 +164,7 @@ export interface paths {
         get: operations["getMySettings"];
         /**
          * Replace the signed-in user's preferences.
-         * @description Refused with 403 and code appearance_locked when the instance appearance is locked and the request sets a theme or scale. The layout can always be set. A theme naming a palette that does not exist is refused with 422. motion is stored as given, also while the instance does not let users change animations; the browser then ignores it. Omitted, the stored motion is kept.
+         * @description Refused with 403 and code appearance_locked when the instance appearance is locked and the request sets a theme, scale or density. The layout can always be set. A theme naming a palette that does not exist is refused with 422. motion is stored as given, also while the instance does not let users change animations; the browser then ignores it. Omitted, the stored motion is kept.
          */
         put: operations["putMySettings"];
         post?: never;
@@ -1507,7 +1507,7 @@ export interface paths {
         };
         /**
          * The instance appearance with its default theme, scale, accent, palettes, the lock and the animation switches.
-         * @description Any signed-in user reads it. The effective value for a user is the instance value when locked is true, otherwise the user's own theme and scale from /me/settings, then the instance default. The browser caches the last value. From 0.9.0 the hub always returns motion; a document stored before it reads as every switch on. From 0.9.0 it also always returns time_zone and capture; a document stored before them reads as UTC and parts of 900 seconds in sessions of 1800 seconds.
+         * @description Any signed-in user reads it. The effective value for a user is the instance value when locked is true, otherwise the user's own theme, scale and density from /me/settings, then the instance default. It also returns default_density. The browser caches the last value. From 0.9.0 the hub always returns motion; a document stored before it reads as every switch on. From 0.9.0 it also always returns time_zone and capture; a document stored before them reads as UTC and parts of 900 seconds in sessions of 1800 seconds.
          */
         get: operations["getAppearance"];
         /**
@@ -1776,6 +1776,11 @@ export interface components {
         ThemeRef: string;
         Scale: number;
         /**
+         * @description comfortable is the default spacing. compact tightens the spacing, control height and radius, and fits more tiles on a wall monitor.
+         * @enum {string}
+         */
+        Density: "comfortable" | "compact";
+        /**
          * @description The languages the web interface ships. English is the source of every message.
          * @enum {string}
          */
@@ -1783,6 +1788,8 @@ export interface components {
         UserSettings: {
             theme: components["schemas"]["ThemeRef"] | null;
             scale: components["schemas"]["Scale"] | null;
+            /** @description The user's layout density. Null follows the instance (Appearance.default_density). Omitted in a write, the stored value is kept. Refused with 403 appearance_locked while the instance is locked. */
+            density?: components["schemas"]["Density"] | null;
             camera_layout: {
                 group_id: components["schemas"]["Identifier"] | null;
                 columns: number | null;
@@ -2589,8 +2596,10 @@ export interface components {
             capture?: components["schemas"]["CaptureDefaults"];
             /** @description The language for a user who has not chosen one. Null follows the browser's language. Default null. */
             default_language?: components["schemas"]["Language"] | null;
+            /** @description The density for a user who has not chosen one. Default comfortable. */
+            default_density?: components["schemas"]["Density"];
         };
-        /** @description The same document without the contrast metadata, which the hub computes. An omitted motion, time_zone, capture or default_language keeps the stored one. */
+        /** @description The same document without the contrast metadata, which the hub computes. An omitted motion, time_zone, capture, default_language or default_density keeps the stored one. */
         AppearanceWrite: {
             default_theme: components["schemas"]["ThemeRef"];
             default_scale: components["schemas"]["Scale"];
@@ -2608,6 +2617,8 @@ export interface components {
             time_zone?: components["schemas"]["TimeZoneName"];
             capture?: components["schemas"]["CaptureDefaults"];
             default_language?: components["schemas"]["Language"] | null;
+            /** @description The instance density. An omitted value keeps the stored one (comfortable for a document stored without it). */
+            default_density?: components["schemas"]["Density"];
         };
         About: {
             /** @constant */

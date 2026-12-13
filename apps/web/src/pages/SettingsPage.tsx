@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
-import { getAbout, getAppearance, getHealthOverview, getRegistration, listCameras, listNodes, putRegistration } from '../api/client.ts';
+import { getAbout, getHealthOverview, getRegistration, listCameras, listNodes, putRegistration } from '../api/client.ts';
 import type { Registration, UserNotifySettings } from '../api/types.ts';
 import { ChangePasswordForm } from './ChangePasswordPage.tsx';
 import { describeAuthError } from './AuthForm.tsx';
@@ -12,7 +12,10 @@ import { SETTINGS_SECTIONS, allowed, useRoles } from '../lib/access.ts';
 import { formatBytes, formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
 import { useSidebar, type SidebarMode } from '../lib/sidebar.ts';
-import { currentTheme, setTheme, type Theme } from '../lib/theme.ts';
+import { useAppearance } from '../appearance/provider.tsx';
+import type { Density } from '../appearance/builtins.ts';
+import { DENSITIES, DENSITY_KEY, InstanceAppearanceSettings, PaletteEditor } from './InstanceAppearanceSettings.tsx';
+import { describeHubError } from '../lib/errors.ts';
 import { LOCALES, useT, type Locale, type MessageKey } from '../i18n/index.ts';
 import { NODE_ROLE, ROLE, labelFor, themeText } from '../i18n/labels.ts';
 import { NotFoundPage } from './NotFoundPage.tsx';
@@ -32,7 +35,7 @@ export function SettingsPage() {
     <>
       <PageTitle>{t('nav.settings')}</PageTitle>
       <div className="grid gap-4 md:grid-cols-[13rem_1fr]">
-        <nav aria-label={t('nav.settings')} className="flex gap-1 overflow-x-auto md:flex-col">
+        <nav aria-label={t('nav.settings')} className="flex flex-wrap gap-1 md:flex-col">
           {sections.map((s) => (
             <NavLink
               key={s.id}
@@ -396,38 +399,105 @@ function InstanceLanguageSetting() {
 
 function AppearanceSettings() {
   const t = useT();
-  const [theme, setLocal] = useState<Theme>(currentTheme());
-  const instance = useResource(getAppearance);
-  const pick = (next: Theme) => {
-    setTheme(next);
-    setLocal(next);
+  const { resolved, appearance, settings, isAdmin, saveUserTheme, saveUserSettings, saveInstance } = useAppearance();
+  const [error, setError] = useState<string | null>(null);
+  const palettes = appearance?.palettes ?? [];
+  const options = ['graphite', 'amoled', 'light', ...palettes.map((p) => `palette:${p.id}`)];
+  const label = (ref: string) => themeText(t, ref, palettes);
+  const run = (change: () => Promise<void>) => {
+    setError(null);
+    change().catch((err: unknown) => setError(describeHubError(err)));
   };
+  const locked = resolved.locked;
   return (
     <div className="space-y-3">
       <LanguageSetting />
-      <Card title={t('settings.theme.title')}>
-        <fieldset className="flex gap-4">
+      <Card title={t('settings.theme.userTitle')}>
+        <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={locked}>
           <legend className="sr-only">{t('settings.theme.legend')}</legend>
-          {(['light', 'dark'] as const).map((option) => (
-            <label key={option} className="flex items-center gap-2">
-              <input type="radio" name="theme" checked={theme === option} onChange={() => pick(option)} />
-              {option === 'light' ? t('shell.themeLight') : t('shell.themeDark')}
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="theme"
+              checked={settings?.theme == null}
+              onChange={() => run(() => saveUserTheme(null))}
+            />
+            {t('settings.theme.followInstance')}
+          </label>
+          {options.map((ref) => (
+            <label key={ref} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="theme"
+                checked={settings?.theme === ref}
+                onChange={() => run(() => saveUserTheme(ref))}
+              />
+              {label(ref)}
             </label>
           ))}
         </fieldset>
-        <p className="mt-2 text-xs text-muted">{t('settings.savedHere')}</p>
+        {locked ? (
+          <p className="mt-2 text-xs text-muted" role="status">{t('err.code.appearance_locked')}</p>
+        ) : (
+          <p className="mt-2 text-xs text-muted">{t('settings.theme.accountHelp')}</p>
+        )}
+        {error ? <p className="mt-2 text-xs text-danger" role="alert">{error}</p> : null}
+      </Card>
+      <Card title={t('settings.density.userTitle')}>
+        <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={locked}>
+          <legend className="sr-only">{t('settings.density.legend')}</legend>
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="density"
+              checked={settings?.density == null}
+              onChange={() => run(() => saveUserSettings({ density: null }))}
+            />
+            {t('settings.theme.followInstance')}
+          </label>
+          {DENSITIES.map((d) => (
+            <label key={d} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="density"
+                checked={settings?.density === d}
+                onChange={() => run(() => saveUserSettings({ density: d as Density }))}
+              />
+              {t(DENSITY_KEY[d])}
+            </label>
+          ))}
+        </fieldset>
+        {locked ? <p className="mt-2 text-xs text-muted">{t('settings.density.locked')}</p> : <p className="mt-2 text-xs text-muted">{t('settings.density.accountHelp')}</p>}
       </Card>
       <SidebarSetting />
       <Card title={t('settings.instanceDefault')}>
-        <ResourceView resource={instance} title={t('settings.instanceAppearance')} what={t('settings.instanceWhat')}>
-          {(a) => (
+        {appearance ? (
+          <>
             <p>
-              {t('settings.instanceLine', { theme: themeText(t, a.default_theme, a.palettes), scale: a.default_scale })}{' '}
-              {a.locked ? t('settings.lockedByAdmin') : t('settings.chooseOwn')}
+              {t('settings.instanceLine', { theme: label(appearance.default_theme), scale: appearance.default_scale })}{' '}
+              {appearance.locked ? t('settings.lockedByAdmin') : t('settings.chooseOwn')}
             </p>
-          )}
-        </ResourceView>
+            {isAdmin ? (
+              <label className="mt-3 flex flex-wrap items-center gap-2">
+                {t('settings.theme.instanceLabel')}
+                <select
+                  className="field"
+                  value={appearance.default_theme}
+                  onChange={(e) => run(() => saveInstance({ default_theme: e.target.value }))}
+                >
+                  {options.map((ref) => (
+                    <option key={ref} value={ref}>{label(ref)}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {isAdmin ? <InstanceAppearanceSettings /> : null}
+          </>
+        ) : (
+          <p className="text-muted">{t('settings.instanceUnavailable')}</p>
+        )}
       </Card>
+      {isAdmin && appearance ? <PaletteEditor /> : null}
       <AnimationSettings />
     </div>
   );
@@ -443,7 +513,7 @@ function Nodes() {
           <p className="text-muted">{t('settings.noNodes')}</p>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-line bg-panel">
-            <table className="w-full text-left">
+            <table className="w-full text-left table-stack">
               <caption className="sr-only">{t('settings.section.nodes')}</caption>
               <thead className="text-xs uppercase text-muted">
                 <tr>
@@ -457,11 +527,11 @@ function Nodes() {
               <tbody>
                 {list.map((n) => (
                   <tr key={n.node_id} className="border-t border-line">
-                    <td className="p-2 font-medium">{n.node_id}</td>
-                    <td className="p-2">{labelFor(t, NODE_ROLE, n.role)}</td>
-                    <td className="p-2"><StatusBadge value={n.enabled ? n.state : 'disabled'} /></td>
-                    <td className="p-2">{n.version ?? '-'}</td>
-                    <td className="p-2">{formatDateTime(n.last_contact_utc)}</td>
+                    <td data-label={t('settings.nodes.node')} className="p-2 font-medium">{n.node_id}</td>
+                    <td data-label={t('settings.nodes.role')} className="p-2">{labelFor(t, NODE_ROLE, n.role)}</td>
+                    <td data-label={t('settings.nodes.state')} className="p-2"><StatusBadge value={n.enabled ? n.state : 'disabled'} /></td>
+                    <td data-label={t('settings.nodes.version')} className="p-2">{n.version ?? '-'}</td>
+                    <td data-label={t('settings.nodes.lastContact')} className="p-2">{formatDateTime(n.last_contact_utc)}</td>
                   </tr>
                 ))}
               </tbody>

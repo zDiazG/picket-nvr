@@ -393,6 +393,33 @@ export function timelineTicks(fromMs: number, toMs: number, timeZone: string, wi
   return out;
 }
 
+/**
+ * Keeps the tick labels that fit: a label is dropped when its estimated box would touch a label
+ * already kept. Edge labels win, then day labels, then hour labels, so the date at either end of
+ * the bar is never removed for an hour. The estimate is a character width times the text length.
+ */
+export function fitTickLabels(ticks: readonly TimelineTick[], widthPx: number, charPx = 7, gapPx = 6): TimelineTick[] {
+  const boxOf = (t: TimelineTick, text: string): [number, number] => {
+    const w = text.length * charPx;
+    const x = (t.leftPct / 100) * widthPx;
+    if (t.leftPct === 0) return [x, x + w];
+    if (t.leftPct === 100) return [x - w, x];
+    return [x - w / 2, x + w / 2];
+  };
+  const rank = (t: TimelineTick) => (t.leftPct === 100 ? 0 : t.leftPct === 0 ? 1 : t.kind === 'day' ? 2 : 3);
+  const order = ticks.map((_, i) => i).filter((i) => ticks[i]?.label).sort((a, b) => rank(ticks[a]!) - rank(ticks[b]!) || a - b);
+  const kept: [number, number][] = [];
+  const out = ticks.map((t) => ({ ...t }));
+  for (const i of order) {
+    const t = out[i]!;
+    const box = boxOf(t, t.label ?? '');
+    const clash = kept.some(([a, b]) => box[0] < b + gapPx && a < box[1] + gapPx);
+    if (clash) t.label = null;
+    else kept.push(box);
+  }
+  return out;
+}
+
 /** The instant a typed local time ("14:05" or "14:05:30") means on the local day `ymd`, or null when it is not a time. */
 export function parseClock(text: string, ymd: string, timeZone: string): number | null {
   const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text.trim());

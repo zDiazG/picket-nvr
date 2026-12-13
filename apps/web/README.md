@@ -310,16 +310,36 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
 
 ### Side menu, themes and shell
 
-- A button at the top left collapses the menu to an icon rail, or hides it and brings it back.
-  The Appearance page under Settings offers the same choice as three radio buttons: Full, Icons
-  only and Hidden.
-  Below 1024 px the menu already is a rail, so the button hides it. The choice is kept per user in
-  this browser (`src/lib/sidebar.ts`).
-- Dark and light themes use CSS variables. The theme follows the OS until the user picks one.
-- The shell wraps every page. Phones get a bottom bar of icons (the labels stay for screen readers),
-  widths from 768 px get an icon rail, and widths from 1024 px get a labelled sidebar. The nav lists
-  only the areas the signed-in role may use.
-- Usable at phone width.
+- From 1024 px a button at the top left collapses the menu to an icon rail, or hides it and brings
+  it back. The Appearance page under Settings offers the same choice as three radio buttons: Full,
+  Icons only and Hidden. The choice is kept per user in this browser (`src/lib/sidebar.ts`).
+- Below 1024 px the menu is an off-canvas drawer, opened by the button in the top bar. Escape or a
+  tap on the dimmed page closes it, Tab stays inside it, focus returns to the button, and choosing
+  a page closes it (`src/components/Shell.tsx`).
+- Themes: graphite (dark, default), amoled, light, and the palettes the instance defines. The user's
+  theme is saved with `PUT /me/settings`; the instance default and the lock come from
+  `GET /settings/appearance`. A locked instance disables the user's choice. The OS setting decides
+  only until the hub answers. `src/appearance/resolve.ts` picks the values; `src/styles/index.css`
+  maps the `--tok-*` variables that the provider writes onto the names the components use.
+  Scale applies as a font-size percentage on `<html>`.
+- Density: `comfortable` (the spacing the interface has always had) or `compact`. The user's choice is
+  `density` in `PUT /me/settings` (null follows the instance); the instance default is
+  `default_density` in `GET`/`PUT /settings/appearance`. A locked instance disables the user's choice
+  and applies the instance default. `resolve.ts` picks the value and the provider sets `data-density`
+  on `<html>`. `src/styles/index.css` defines the density tokens (`--space-1` to `--space-4`,
+  `--control-h`, `--radius`, `--btn-px`, `--btn-gap`, `--field-px`) and the shared classes (`.btn`,
+  `.field`, `.tile-grid`, the shell header and side menu) read them; components do not fork by density.
+  `public/appearance-boot.js` applies the cached density before the bundle loads.
+- Settings > Appearance, admin: the instance theme, text size, density, a custom accent, the lock, and up
+  to 8 palettes with 10 colors each (`src/pages/InstanceAppearanceSettings.tsx`). The palette editor
+  saves the whole list with `PUT /settings/appearance`. When the hub refuses a color for contrast, the
+  message appears next to the token it names; the form keeps the draft so the color can be corrected.
+- The shell wraps every page. The nav lists only the areas the signed-in role may use. Below 640 px
+  the top bar shows icons for the theme and the bell, and sign-out moves to the bottom of the drawer.
+- Tables stack into cards below 640 px. Mark a table `table-stack` and give each cell a
+  `data-label` (`src/styles/index.css`); every list table uses this one pattern.
+- Player, PTZ and transport controls use the `hit` class: 44 px on phones and touch screens.
+- Usable at phone width (360 px): checked by the overflow sweep below.
 
 ### Animations
 
@@ -362,7 +382,7 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
 | `/settings/general` | Account and version | admin, operator | `GET /about`, `GET /me` |
 | `/settings/storage` | Free space against the reserve | admin, operator | `GET /health/overview` |
 | `/settings/notifications` | This browser's notification switch, categories, cameras, quiet hours, in-page messages | all | `GET`, `PUT /me/notifications`, `GET /cameras` |
-| `/settings/appearance` | Light and dark toggle, side menu choice, instance default, animations; admins also set the instance animations and test them | all | `GET`, `PUT /settings/appearance`, `GET`, `PUT /me/settings` |
+| `/settings/appearance` | Theme and density (account, instance default), side menu choice, animations; admins also set the instance text size, density, accent, lock, palettes and animations | all | `GET`, `PUT /settings/appearance`, `GET`, `PUT /me/settings` |
 | `/settings/account` | Change your password | all | `PUT /me/password` |
 | `/settings/sign-up` | Sign-up on (with approval) or off | admin | `GET`, `PUT /settings/registration` |
 | `/settings/nodes` | Node registry | admin | `GET /nodes` |
@@ -442,6 +462,23 @@ Any other route answers 501 "not implemented".
   Record control reports a failed request, and clip playback does not run.
 - The live and archive playlists need a test video once: `npm run mock:media` (needs FFmpeg).
   The files go to the ignored `mock/media/`.
+
+### Overflow sweep
+
+`ci/overflow-sweep.mjs` opens every route of the mock hub at 360x740 and 390x844, in the graphite,
+amoled and light themes, and reports any page that scrolls sideways. It also lists the horizontal
+scrollers that clip their content (a table cut off at the edge). It is not part of `ci/check`:
+Playwright is not a dependency of this package. Run it against a mock hub:
+
+```sh
+npm run dev:mock &                       # keep it running; the default URL is http://127.0.0.1:5173
+mkdir -p /tmp/pw && (cd /tmp/pw && npm i --no-audit --no-fund playwright && npx playwright install chromium)
+PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node ci/overflow-sweep.mjs > sweep.json
+```
+
+Set `PICKET_CHROMIUM` to a Chromium binary to skip the browser download, `PICKET_SWEEP_OUT` to a
+directory for one full-page PNG per case, and `PICKET_SWEEP_THEMES` to change the themes. The
+script exits 1 when a page overflows, 2 when it cannot start.
 
 ### API types
 
@@ -547,7 +584,7 @@ files wrongly without saying so.
   only when the answer has no `playlist_path` (`liveManifestPath` in
   `src/components/LiveView.tsx`). The `live.mp4` stream is used only when the manifest path ends
   in `index.m3u8`.
-- `UserSettings` (`PUT /me/settings`) holds a theme, a scale, the camera layout and animation
+- `UserSettings` (`PUT /me/settings`) holds a theme, a scale, a density, the camera layout and animation
   switches, and it refuses other fields. The side menu choice therefore lives in this browser, per user
   (`src/lib/sidebar.ts`). A field for it in the contract would let the choice follow the user
   across devices.

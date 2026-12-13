@@ -42,7 +42,7 @@ export function SystemPage() {
             <p className="text-xs text-muted">{t('system.generated', { time: formatDateTime(o.generated_utc) })}</p>
             <Card title={t('system.nodesStorage')}>
               <div className="overflow-x-auto">
-                <table className="w-full text-left">
+                <table className="w-full text-left table-stack">
                   <caption className="sr-only">{t('settings.section.nodes')}</caption>
                   <thead className="text-xs uppercase text-muted">
                     <tr><th className="p-2">{t('settings.nodes.node')}</th><th className="p-2">{t('settings.nodes.role')}</th><th className="p-2">{t('cameras.state')}</th><th className="p-2">{t('settings.nodes.lastContact')}</th><th className="p-2">{t('system.alerts')}</th><th className="w-48 p-2">{t('settings.freeSpace')}</th></tr>
@@ -50,12 +50,12 @@ export function SystemPage() {
                   <tbody>
                     {o.nodes.map((n) => (
                       <tr key={n.node_id} className="border-t border-line">
-                        <td className="p-2 font-medium">{n.node_id}</td>
-                        <td className="p-2">{labelFor(t, NODE_ROLE, n.role)}</td>
-                        <td className="p-2"><StatusBadge value={n.stale && n.state === 'reachable' ? 'stale' : n.state} /></td>
-                        <td className="p-2">{formatDateTime(n.last_contact_utc)}</td>
-                        <td className="p-2">{n.open_alerts}</td>
-                        <td className="p-2">
+                        <td data-label={t('settings.nodes.node')} className="p-2 font-medium">{n.node_id}</td>
+                        <td data-label={t('settings.nodes.role')} className="p-2">{labelFor(t, NODE_ROLE, n.role)}</td>
+                        <td data-label={t('cameras.state')} className="p-2"><StatusBadge value={n.stale && n.state === 'reachable' ? 'stale' : n.state} /></td>
+                        <td data-label={t('settings.nodes.lastContact')} className="p-2">{formatDateTime(n.last_contact_utc)}</td>
+                        <td data-label={t('system.alerts')} className="p-2">{n.open_alerts}</td>
+                        <td data-label={t('settings.freeSpace')} className="p-2">
                           {n.reserve ? (
                             <div className="space-y-1">
                               <ReserveBar free={n.reserve.free_bytes} reserve={n.reserve.reserve_bytes} />

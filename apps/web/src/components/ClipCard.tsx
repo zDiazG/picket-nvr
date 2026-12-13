@@ -30,7 +30,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
   return (
     <article
       data-kind={clip.kind}
-      className={`overflow-hidden rounded-lg border bg-panel transition-colors hover:border-accent/60 ${continuous ? 'border-line border-l-4 border-l-teal-500' : 'border-line'}`}
+      className={`overflow-hidden rounded-lg border bg-panel transition-colors hover:border-accent/60 ${continuous ? 'border-line border-l-4 border-l-cont' : 'border-line'}`}
     >
       <div className="relative aspect-video">
         {active && clip.playUrl && clip.playsAs === 'hls' ? (
@@ -45,7 +45,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
               </span>
             </button>
             {continuous && (
-              <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded bg-teal-600/90 px-1.5 py-0.5 text-[11px] font-semibold text-white" data-testid="badge-247">
+              <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded bg-cont px-1.5 py-0.5 text-[11px] font-semibold text-on-status" data-testid="badge-247">
                 <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" fill="currentColor" /></svg>
                 {t('clip.continuousSd')}
               </span>
@@ -57,7 +57,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
             )}
           </Thumb>
         ) : (
-          <div className="absolute inset-0 grid place-items-center bg-[#070a0c] text-xs text-white/60">{t('clip.expired')}</div>
+          <div className="absolute inset-0 grid place-items-center bg-panel2 text-xs text-muted">{t('clip.expired')}</div>
         )}
       </div>
       <div className="flex items-start gap-2 px-3 py-2">
