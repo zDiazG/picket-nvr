@@ -407,7 +407,7 @@ describe('saving and removing presets', () => {
     await screen.findByRole('list', { name: 'Presets' });
     await typeName('Gate 2');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Save current position' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('the camera already holds 256 presets');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This camera has no free preset slots. Delete a preset first.');
     expect(screen.getByLabelText('Preset name')).toHaveValue('Gate 2');
     expect(screen.getByRole('button', { name: 'Pan left' })).toBeInTheDocument();
   });

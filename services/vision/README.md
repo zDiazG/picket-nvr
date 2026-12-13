@@ -30,10 +30,14 @@ Built and tested:
   the spool and go to `POST /v1/activity`. Nothing in the running service creates windows
   yet, so the running node sends none.
 - **Local mode fallback.** When storage stays unreachable until the spool is 90 percent
-  full by bytes or by age, the node applies each camera's recording mode itself. Mode `all`
-  keeps every segment. Modes `motion` and `events` keep a segment that overlaps an activity
-  window, widened by the camera's pre and post capture, and drop the others. Kept segments
-  go to the spool as clips. The fallback ends when storage answers.
+  full by bytes or by age, the node raises `local-mode-fallback` until storage answers.
+  Detection is not built, so the fallback keeps every segment in the spool in every mode,
+  as mode `all` does; the spool still drops its oldest footage when it is full. Activity-based
+  keep or drop decisions come with detection.
+- **Missing spool files.** A spooled file that is no longer on disk is logged as a warning
+  with its item id and camera, counted as `recording.spool.missing` in `status.json`, and
+  dropped from the spool. The upload continues with the next item. The node does not treat
+  it as a storage link failure.
 - **Spool and cache limits.** Refused items go to a bounded `rejected/` directory. A
   transient `unknown_camera` answer is retried. Low disk space deletes cache footage first,
   at most one hour per tick. The spool is touched only when the cache is empty and the

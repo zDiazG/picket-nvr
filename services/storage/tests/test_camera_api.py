@@ -7,6 +7,7 @@ source is a closed port fails verification, which exercises the rollback.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -247,7 +248,8 @@ class Patch(CameraApiFixture):
         self.assertEqual(self.create()[0], 201)
         before = self.managed.read_bytes()
         self.sources["cam02"] = self.dead
-        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"address": "192.0.2.99:8000"})
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02",
+                                     {"address": "192.0.2.99:8000", "username": "admin", "password": PASSWORD})
         self.assertEqual((status, body["code"], body["rolled_back"]), (422, "stream_test_failed", True))
         self.assertEqual(self.managed.read_bytes(), before)
         self.assertEqual({c.id: c.onvif for c in self.node.service.config.cameras}["cam02"], "192.0.2.22:80")
@@ -271,6 +273,84 @@ class Patch(CameraApiFixture):
         self.assertEqual(self.call("PATCH", "/v1/cameras/cam77", {"name": "x"})[0], 404)
         status, _r, body = self.call("PATCH", "/v1/cameras/cam01", {"verify": True})
         self.assertEqual((status, body["code"]), (400, "empty_change"))
+
+
+class AddressLogin(CameraApiFixture):
+    """A new host needs its own login. A port or path change keeps the stored one."""
+
+    NEW_HOST = "192.0.2.99:8000"
+
+    def stored(self) -> dict:
+        return {c.id: c for c in self.node.service.config.cameras}
+
+    def test_a_host_change_without_a_login_is_refused_and_writes_nothing(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        before, credential = self.managed.read_bytes(), self.credential("camera-cam02").read_bytes()
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"address": self.NEW_HOST})
+        self.assertEqual((status, body["code"]), (422, "login_required"))
+        self.assertEqual(self.managed.read_bytes(), before)
+        self.assertEqual(self.credential("camera-cam02").read_bytes(), credential)
+        self.assertEqual(self.stored()["cam02"].onvif, "192.0.2.22:80")
+
+    def test_a_host_change_with_a_login_applies_the_address_and_the_login(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02",
+                                     {"address": self.NEW_HOST, "username": "ops", "password": "new-pw"})
+        self.assertEqual((status, body["applied"]["changed"]), (200, True), body)
+        self.assertEqual(self.stored()["cam02"].onvif, self.NEW_HOST)
+        self.assertEqual(self.credential("camera-cam02").read_text(), "ops:new-pw\n")
+        self.assertIn(f'onvif = "{self.NEW_HOST}"', self.managed.read_text())
+        self.assertNotIn("new-pw", self.managed.read_text())
+
+    def test_a_port_change_keeps_the_stored_login(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        credential = self.credential("camera-cam02").read_bytes()
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"address": "192.0.2.22:8000"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.stored()["cam02"].onvif, "192.0.2.22:8000")
+        self.assertEqual(self.stored()["cam02"].credential, "camera-cam02")
+        self.assertEqual(self.credential("camera-cam02").read_bytes(), credential)
+
+    def test_the_host_comparison_ignores_case(self) -> None:
+        self.assertEqual(self.create(address="Cam.Example.test:80")[0], 201)
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"address": "cam.example.TEST:8000"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.stored()["cam02"].onvif, "cam.example.TEST:8000")
+
+    def test_use_login_of_reuses_the_other_cameras_login(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        self.assertEqual(self.create("cam03")[0], 201)
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02",
+                                     {"address": self.NEW_HOST, "use_login_of": "cam03"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.stored()["cam02"].credential, "camera-cam03")
+        self.assertEqual(self.stored()["cam02"].onvif, self.NEW_HOST)
+        self.assertEqual(self.credential("camera-cam03").read_text(), f"admin:{PASSWORD}\n")
+
+    def test_a_failed_verification_rolls_back_the_address_and_the_login(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        before, credential = self.managed.read_bytes(), self.credential("camera-cam02").read_bytes()
+        self.sources["cam02"] = self.dead
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02",
+                                     {"address": self.NEW_HOST, "username": "ops", "password": "new-pw"})
+        self.assertEqual((status, body["code"], body["rolled_back"]), (422, "stream_test_failed", True))
+        self.assertEqual(self.managed.read_bytes(), before)
+        self.assertEqual(self.credential("camera-cam02").read_bytes(), credential)
+        self.assertEqual(self.stored()["cam02"].onvif, "192.0.2.22:80")
+
+    def test_login_refusals_write_nothing(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        before = self.managed.read_bytes()
+        cases = [
+            ({"address": self.NEW_HOST, "username": "ops"}, 400, "invalid_field"),
+            ({"address": self.NEW_HOST, "use_login_of": "cam02"}, 400, "invalid_field"),
+            ({"address": self.NEW_HOST, "use_login_of": "cam77"}, 422, "unknown_login"),
+        ]
+        for change, status, code in cases:
+            with self.subTest(change=change):
+                got, _r, body = self.call("PATCH", "/v1/cameras/cam02", change)
+                self.assertEqual((got, body["code"]), (status, code))
+                self.assertEqual(self.managed.read_bytes(), before)
 
 
 class Credentials(CameraApiFixture):
@@ -302,6 +382,118 @@ class Credentials(CameraApiFixture):
         status, _r, body = self.call("PUT", "/v1/cameras/cam02/credentials", {"username": "x", "password": "y"})
         self.assertEqual((status, body["code"]), (422, "stream_test_failed"))
         self.assertEqual(self.credential("camera-cam02").read_text(), f"admin:{PASSWORD}\n")
+
+    def test_replacing_the_owners_login_keeps_the_login_of_cameras_that_share_it(self) -> None:
+        """The owner's file is shared through use_login_of: the owner gets a fresh file, the other camera keeps the old login."""
+        self.assertEqual(self.create("cam02")[0], 201)
+        self.sources["cam03"] = self.stream.url
+        self.assertEqual(self.call("POST", "/v1/cameras", {"id": "cam03", "name": "Gate", "address": "192.0.2.23:80",
+                                                           "login": {"use_login_of": "cam02"}})[0], 201)
+        status, _r, body = self.call("PUT", "/v1/cameras/cam02/credentials", {"username": "owner2", "password": "new-pw"})
+        self.assertEqual(status, 200, body)
+        cameras = {c.id: c for c in self.node.service.config.cameras}
+        self.assertEqual(cameras["cam03"].credential, "camera-cam02")
+        self.assertTrue(cameras["cam02"].credential.startswith("camera-cam02-"), cameras["cam02"].credential)
+        self.assertEqual(self.credential(cameras["cam02"].credential).read_text(), "owner2:new-pw\n")
+        self.assertEqual(self.credential("camera-cam02").read_text(), f"admin:{PASSWORD}\n")
+        self.assertNotIn("new-pw", json.dumps(body))
+
+    def test_a_camera_that_switches_to_another_login_removes_its_own_file(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        self.sources["cam03"] = self.stream.url
+        self.assertEqual(self.call("POST", "/v1/cameras", {"id": "cam03", "name": "Gate", "address": "192.0.2.23:80",
+                                                           "login": {"username": "u3", "password": "p3"}})[0], 201)
+        self.assertTrue(self.credential("camera-cam03").exists())
+        status, _r, body = self.call("PUT", "/v1/cameras/cam03/credentials", {"use_login_of": "cam02"})
+        self.assertEqual(status, 200, body)
+        self.assertFalse(self.credential("camera-cam03").exists())
+        self.assertEqual(self.credential("camera-cam02").read_text(), f"admin:{PASSWORD}\n")
+
+    def test_a_shared_file_is_removed_when_its_last_user_moves_on(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        self.sources["cam03"] = self.stream.url
+        self.assertEqual(self.call("POST", "/v1/cameras", {"id": "cam03", "name": "Gate", "address": "192.0.2.23:80",
+                                                           "login": {"use_login_of": "cam02"}})[0], 201)
+        self.assertEqual(self.call("PUT", "/v1/cameras/cam02/credentials", {"username": "o2", "password": "p2"})[0], 200)
+        self.assertTrue(self.credential("camera-cam02").exists())
+        status, _r, body = self.call("PUT", "/v1/cameras/cam03/credentials", {"username": "u3", "password": "p3"})
+        self.assertEqual(status, 200, body)
+        self.assertFalse(self.credential("camera-cam02").exists())
+        self.assertEqual(self.credential("camera-cam03").read_text(), "u3:p3\n")
+
+    def test_a_username_with_a_trailing_line_break_is_refused(self) -> None:
+        self.assertEqual(self.create()[0], 201)
+        before = self.credential("camera-cam02").read_bytes()
+        status, _r, body = self.call("PUT", "/v1/cameras/cam02/credentials", {"username": "viewer\n", "password": "x"})
+        self.assertEqual((status, body["code"]), (400, "invalid_field"))
+        self.assertEqual(self.credential("camera-cam02").read_bytes(), before)
+
+
+class CredentialFiles(CameraApiFixture):
+    """Which credential files a change deletes: only this node's camera-* names that no camera, ntfy token or
+    TLS key uses. The main file names camera-tls as the TLS key and camera-ntfy as the ntfy token."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        main = self.node.base / "storage.toml"
+        text = main.read_text().replace('tls_key_credential = "storage-tls-key"', 'tls_key_credential = "camera-tls"')
+        main.write_text(text.replace('token_credential = "ntfy-token"', 'token_credential = "camera-ntfy"'))
+        managed = self.node.service.managed_credentials_dir
+        managed.mkdir(parents=True, exist_ok=True)
+        for name in ("camera-tls", "camera-ntfy", "camera-orphan"):
+            (managed / name).write_text("token\n")
+
+    def camera(self, camera_id: str) -> config.Camera:
+        return next(c for c in self.node.service.config.cameras if c.id == camera_id)
+
+    def manager(self) -> camera_api.Manager:
+        return camera_api.Manager(self.node.context)
+
+    def test_a_successful_change_sweeps_the_orphans_and_keeps_what_the_configuration_names(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        self.assertFalse(self.credential("camera-orphan").exists())
+        self.assertTrue(self.credential("camera-tls").exists())
+        self.assertTrue(self.credential("camera-ntfy").exists())
+        self.assertTrue(self.credential("camera-cam02").exists())
+
+    def test_a_remove_keeps_a_camera_name_that_the_ntfy_token_uses(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        camera = dataclasses.replace(self.camera("cam02"), credential="camera-ntfy")
+        result = self.manager().remove(camera, [])
+        self.assertFalse(result["credential_removed"])
+        self.assertTrue(self.credential("camera-ntfy").exists())
+        self.assertFalse(self.credential("camera-cam02").exists(), "the change also sweeps the camera's own file")
+
+    def test_a_remove_never_deletes_a_login_file_of_another_naming(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        legacy = self.credential("legacy-login")
+        legacy.write_text("admin:old\n")
+        camera = dataclasses.replace(self.camera("cam02"), credential="legacy-login")
+        result = self.manager().remove(camera, [])
+        self.assertFalse(result["credential_removed"])
+        self.assertEqual(legacy.read_text(), "admin:old\n")
+
+    def test_a_retired_credential_is_kept_while_the_tls_key_names_it(self) -> None:
+        loaded = config.load(self.node.base / "storage.toml")
+        previous = dataclasses.replace(self.camera("cam01"), credential="camera-tls")
+        target = dataclasses.replace(previous, credential="camera-other")
+        self.manager()._retire_credential(previous, target, loaded)
+        self.assertTrue(self.credential("camera-tls").exists())
+        previous = dataclasses.replace(previous, credential="camera-orphan")
+        self.manager()._retire_credential(previous, target, loaded)
+        self.assertFalse(self.credential("camera-orphan").exists())
+
+    def test_a_stream_test_of_a_stored_login_waits_for_no_change(self) -> None:
+        self.assertEqual(self.create("cam02")[0], 201)
+        body = {"camera_id": "cam02", "address": f"127.0.0.1:{closed_port()}"}
+        self.assertTrue(self.node.service.cameras_lock.acquire(blocking=False))
+        try:
+            status, _r, answer = self.call("POST", "/v1/cameras/test", body)
+        finally:
+            self.node.service.cameras_lock.release()
+        self.assertEqual((status, answer["code"]), (409, "change_in_progress"))
+        status, _r, answer = self.call("POST", "/v1/cameras/test", body)
+        self.assertEqual(status, 200, answer)
 
 
 class Probe(CameraApiFixture):

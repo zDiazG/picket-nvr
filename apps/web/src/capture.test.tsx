@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from './api/client.ts';
@@ -59,6 +59,31 @@ describe('CaptureControl', () => {
     await waitFor(() => expect(onActive).toHaveBeenLastCalledWith(true));
     fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
     await waitFor(() => expect(onActive).toHaveBeenLastCalledWith(false));
+  });
+
+  it('asks once when it opens and does not poll while no capture runs', async () => {
+    vi.useFakeTimers();
+    const hub = stubHub({ 'GET /cameras/cam01/capture': () => apiError(404, 'capture_not_active', 'none') });
+    render(<CaptureControl cameraId="cam01" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(hub.find('GET', '/cameras/cam01/capture')).toHaveLength(1);
+  });
+
+  it('polls the state of a running capture every ten seconds', async () => {
+    vi.useFakeTimers();
+    const hub = stubHub({ 'GET /cameras/cam01/capture': () => json(200, ACTIVE) });
+    render(<CaptureControl cameraId="cam01" />);
+    // The first answer starts the poll; the effects run inside this step, before the clock moves on.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    // The first check on open, then one each ten seconds while the recording runs: at 10, 20 and 30 s.
+    expect(hub.find('GET', '/cameras/cam01/capture')).toHaveLength(4);
   });
 
   it('says what the hub refused without showing a code', async () => {

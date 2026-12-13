@@ -100,7 +100,7 @@ class Listener(unittest.TestCase):
     def test_unknown_route_and_wrong_method_have_the_error_shape(self) -> None:
         status, _r, body = self.call("GET", "/v1/nothing", "hub")
         self.assertEqual(status, 404)
-        self.assert_error(body, "not_found")
+        self.assert_error(body, "unknown_route")
         status, response, body = self.call("POST", "/v1/any", "hub", body=b"")
         self.assertEqual(status, 405)
         self.assertEqual(response.getheader("Allow"), "GET")

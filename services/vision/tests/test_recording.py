@@ -17,7 +17,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 from harness import schema_lite, synthetic  # noqa: E402
 from picket_vision import media, recording, uploader  # noqa: E402
 from picket_vision.config import RecordingPolicy  # noqa: E402
-from picket_vision.timeutil import parse_utc  # noqa: E402
+from picket_vision.ids import uuid7  # noqa: E402
+from picket_vision.timeutil import format_utc, parse_utc  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "contracts"
 CLIP_SCHEMA = json.loads((FIXTURES / "schemas" / "clip-metadata.schema.json").read_text())
@@ -63,7 +64,7 @@ class Base(unittest.TestCase):
     mode = "motion"
     pre = 5
     post = 5
-    local = False      # start in the local mode fallback: segments wait in the cache for the mode decision
+    local = False      # start in the local mode fallback (the spool keeps every segment in every mode)
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -102,6 +103,21 @@ class Base(unittest.TestCase):
         path.write_bytes(fake_mp4(self.counter, size))
         return self.manager.add_segment(camera, path, T0 + timedelta(seconds=offset),
                                         T0 + timedelta(seconds=offset + length))
+
+    def cached(self, offset: int, length: int = 10, camera: str = "cam01", size: int = 400) -> recording.CachedSegment:
+        """A segment in the cache, placed as a restart finds one: a media file and its record under
+        ``cache/<camera>/``. Nothing adds to the cache at run time, so this places one directly."""
+        self.counter += 1
+        start, end = T0 + timedelta(seconds=offset), T0 + timedelta(seconds=offset + length)
+        segment_id = uuid7(recording.to_ms(end))
+        target = self.manager._camera_dir(camera) / f"{segment_id}.mp4"
+        target.write_bytes(fake_mp4(self.counter, size))
+        target.with_suffix(".json").write_text(json.dumps({"camera_id": camera, "start_utc": format_utc(start),
+                                                           "end_utc": format_utc(end)}))
+        segment = recording.CachedSegment(segment_id, camera, start, end, target, target.stat().st_size)
+        self.manager.writes.append((self.clock(), segment.size))   # what add_segment records for the write rate
+        self.manager.pending.setdefault(camera, []).append(segment)
+        return segment
 
     def at(self, seconds: float) -> None:
         self.clock.now = T0 + timedelta(seconds=seconds)
@@ -163,7 +179,7 @@ class ModeMotion(Base):
     local = True
 
     def test_a_segment_without_activity_is_dropped_only_after_the_decision_time(self) -> None:
-        seg = self.segment(0)
+        seg = self.cached(0)
         self.at(10 + 5 + 1)    # end + pre, inside the grace
         self.assertTrue(seg.path.exists())
         self.at(10 + 5 + 3)
@@ -173,7 +189,7 @@ class ModeMotion(Base):
 
     def test_motion_keeps_the_overlapping_segment_and_widens_by_pre_and_post(self) -> None:
         for offset in (0, 10, 20, 30, 40):
-            self.segment(offset)
+            self.cached(offset)
         self.manager.mark_active("cam01", T0 + timedelta(seconds=22), T0 + timedelta(seconds=24), "motion",
                                  {"motion_score": 0.4})
         self.at(50 + 5 + 3)
@@ -192,7 +208,7 @@ class ModeMotion(Base):
         self.assertEqual(self.manager.state()["dropped_by_mode"], 3)
 
     def test_a_late_mark_still_keeps_a_segment_waiting_for_its_decision(self) -> None:
-        seg = self.segment(0)
+        seg = self.cached(0)
         self.at(12)   # too early to drop
         self.manager.mark_active("cam01", T0 + timedelta(seconds=12), T0 + timedelta(seconds=13))
         self.at(13)   # pre capture reaches back to 7 s, inside the segment
@@ -200,7 +216,7 @@ class ModeMotion(Base):
         self.assertFalse(seg.path.exists())
 
     def test_event_marks_do_not_keep_a_motion_mode_segment(self) -> None:
-        self.segment(0)
+        self.cached(0)
         self.manager.mark_active("cam01", T0, T0 + timedelta(seconds=5), "event")
         self.at(30)
         self.assertEqual(self.spooled(), [])
@@ -219,7 +235,7 @@ class ModeEvents(Base):
     local = True
 
     def test_events_with_objects_make_an_object_trigger(self) -> None:
-        self.segment(0)
+        self.cached(0)
         self.manager.mark_active("cam01", T0 + timedelta(seconds=2), T0 + timedelta(seconds=4), "motion")
         self.manager.mark_active(
             "cam01", T0 + timedelta(seconds=2), T0 + timedelta(seconds=4), "event",
@@ -232,7 +248,7 @@ class ModeEvents(Base):
         self.assertEqual(item.metadata["trigger"]["model"], "ssd-mobilenet-v2")
 
     def test_motion_marks_alone_keep_nothing(self) -> None:
-        self.segment(0)
+        self.cached(0)
         self.manager.mark_active("cam01", T0, T0 + timedelta(seconds=9), "motion")
         self.at(30)
         self.assertEqual(self.spooled(), [])
@@ -243,14 +259,14 @@ class CacheRetention(Base):
 
     def test_age_bound_drops_pending_segments(self) -> None:
         self.build(cache_max_age_seconds=20, decision_grace=1000)   # decisions never come first
-        seg = self.segment(0)
+        seg = self.cached(0)
         self.at(35)
         self.assertFalse(seg.path.exists())
         self.assertEqual(self.manager.state()["cache"]["dropped_age"], 1)
 
     def test_byte_bound_drops_the_oldest_first(self) -> None:
         self.build(cache_max_bytes=2 * (32 + 8 + 8 + 8 + 1000) + 5, decision_grace=1000)
-        first, second, third = (self.segment(offset, size=1000) for offset in (0, 10, 20))
+        first, second, third = (self.cached(offset, size=1000) for offset in (0, 10, 20))
         self.at(25)
         self.assertFalse(first.path.exists())
         self.assertTrue(second.path.exists() and third.path.exists())
@@ -261,8 +277,8 @@ class Headroom(Base):
     def test_low_free_space_deletes_the_oldest_hour_first_and_alerts(self) -> None:
         self.build(decision_grace=100000, cache_max_age_seconds=86400)
         self.enter_local_mode()
-        old = [self.segment(offset) for offset in (0, 10)]
-        late = self.segment(4000)   # more than an hour after the oldest
+        old = [self.cached(offset) for offset in (0, 10)]
+        late = self.cached(4000)   # more than an hour after the oldest
         self.assertGreater(self.manager.write_rate(), 0)
         # space is short while any footage of the first hour exists, and fine once it is gone
         self.manager.free_bytes = lambda _p: 1 if any(s.path.exists() for s in old) else 10**12
@@ -275,7 +291,7 @@ class Headroom(Base):
     def test_enough_free_space_deletes_nothing(self) -> None:
         self.build(decision_grace=100000)
         self.enter_local_mode()
-        seg = self.segment(0)
+        seg = self.cached(0)
         self.at(30)
         self.assertTrue(seg.path.exists())
         self.assertNotIn("cache-headroom-low", [key for key, _ in self.manager.conditions(self.clock.now)])
@@ -316,9 +332,9 @@ class Headroom(Base):
         self.spool_two()
         self.enter_local_mode()
         self.manager.policies["cam02"] = self.manager.policies["cam01"] = RecordingPolicy("motion", 5, 5)
-        hour_one = [self.segment(offset) for offset in (0, 10)]
-        hour_two = [self.segment(4000), self.segment(4010)]
-        hour_three = [self.segment(9000)]
+        hour_one = [self.cached(offset) for offset in (0, 10)]
+        hour_two = [self.cached(4000), self.cached(4010)]
+        hour_three = [self.cached(9000)]
         self.manager.free_bytes = lambda _p: 1
         self.at(30)
         self.assertFalse(any(s.path.exists() for s in hour_one))
@@ -360,7 +376,7 @@ class Fallback(Base):
         self.assertTrue(meta["segment_id"][14] == "7")
         del first
 
-    def test_a_nearly_full_spool_with_storage_down_switches_to_the_mode_until_it_returns(self) -> None:
+    def test_a_nearly_full_spool_with_storage_down_switches_to_the_fallback_until_it_returns(self) -> None:
         one = len(fake_mp4(1))
         self.build(spool_bytes=10 * one)
         self.fake.online = False
@@ -376,15 +392,13 @@ class Fallback(Base):
         self.assertTrue(self.manager.local_mode_active, "9 of 10 slots is 90 percent")
         self.assertIn("local-mode-fallback", [key for key, _ in self.manager.conditions(self.clock.now)])
         seg = self.segment(400)
-        self.assertTrue(seg.path.exists(), "waits in the cache for the mode decision")
-        self.assertEqual(self.manager.state()["cache"]["segments"], 1)
+        self.assertEqual(self.spooled()[-1].kind, "segment", "fallback spools it, whatever the mode")
+        self.assertEqual(self.manager.state()["cache"]["segments"], 0)
         self.manager.mark_active("cam01", T0 + timedelta(seconds=402), T0 + timedelta(seconds=405))
         self.at(430)
-        self.assertEqual(self.spooled()[-1].kind, "clip")
-        quiet = self.segment(440)
-        self.at(470)
-        self.assertFalse(quiet.path.exists())
-        self.assertEqual(self.manager.state()["dropped_by_mode"], 1)
+        self.assertIn(seg.id, [item.id for item in self.spooled()], "an activity window drops nothing")
+        self.assertEqual(self.spooled()[-1].kind, "segment")
+        self.assertEqual(self.manager.state()["dropped_by_mode"], 0)
         self.fake.online = True
         self.at(480)
         self.assertFalse(self.manager.local_mode_active)
@@ -534,17 +548,33 @@ class Restart(Base):
         self.assertEqual(list((spool_dir / ".tmp").iterdir()), [])
         self.assertFalse((spool_dir / "broken.json").exists())
 
-    def test_pending_cache_segments_are_adopted_and_strays_removed(self) -> None:
+    def test_cache_leftovers_move_to_the_spool_on_restart_and_strays_are_removed(self) -> None:
         self.build()
         self.manager.policies["cam01"] = RecordingPolicy("motion", 5, 5)
-        self.enter_local_mode()
-        seg = self.segment(0)
+        seg = self.cached(0)
         stray = self.dir / "cache" / "cam01" / "stray.mp4"
         stray.write_bytes(b"x")
         self.build()
-        self.assertTrue(seg.path.exists())
+        self.assertEqual([i.id for i in self.spooled()], [seg.id], "keep every segment while detection is not built")
+        self.assertFalse(seg.path.exists())
+        self.assertFalse(seg.path.with_suffix(".json").exists())
         self.assertFalse(stray.exists())
-        self.assertEqual(self.manager.state()["cache"]["segments"], 1)
+        self.assertEqual(self.manager.state()["cache"]["segments"], 0)
+        self.assertEqual(self.manager.drain(), 1)
+
+    def test_a_leftover_for_a_camera_no_longer_configured_is_dropped_not_spooled(self) -> None:
+        # A spool item for an unknown camera would be held by storage's transient unknown_camera answer,
+        # and the drain stops at it. The restart applies the same gate as a new segment.
+        self.build()
+        gone = self.cached(0, camera="cam09")
+        kept = self.cached(10)
+        self.build()   # the new manager is configured for cam01 only
+        self.assertEqual([i.id for i in self.spooled()], [kept.id])
+        self.assertFalse(gone.path.exists())
+        self.assertFalse(gone.path.with_suffix(".json").exists())
+        self.assertEqual(self.manager.stats.refused, 1)
+        self.assertEqual(self.manager.drain(), 1)
+        self.assertEqual(list(self.fake.store), [kept.id], "the upload is not held back by the dropped leftover")
 
     def test_an_item_survives_a_restart_and_is_delivered_once(self) -> None:
         self.segment(0)
@@ -638,13 +668,20 @@ class Activity(Base):
         self.assertLess(len(files), 6)
         self.assertGreaterEqual(self.manager.outbox.pending(), 1)
 
-    def test_a_mode_decision_still_uses_the_same_windows_in_local_mode(self) -> None:
+    def test_a_mode_decision_still_uses_the_same_windows_for_cached_segments(self) -> None:
+        self.cached(0)
+        self.mark(2, 4)
+        self.at(30)
+        (item,) = self.spooled()
+        self.assertEqual(item.kind, "clip")
+
+    def test_in_fallback_the_same_windows_leave_the_segment_a_segment(self) -> None:
         self.enter_local_mode()
         self.segment(0)
         self.mark(2, 4)
         self.at(30)
         (item,) = self.spooled()
-        self.assertEqual(item.kind, "clip")
+        self.assertEqual(item.kind, "segment", "fallback keeps every mode's footage as segments")
 
 
 class Coverage(Base):
@@ -654,7 +691,7 @@ class Coverage(Base):
         self.segment(10)
         self.segment(60)
         self.enter_local_mode()
-        self.segment(70)    # pending in the cache
+        self.segment(70)    # fallback: spooled, the same as mode all
         covered, gaps = self.manager.coverage("cam01")
         self.assertEqual([((a - T0).seconds, (b - T0).seconds) for a, b in covered], [(0, 20), (60, 80)])
         self.assertEqual([((a - T0).seconds, (b - T0).seconds) for a, b in gaps], [(20, 60)])
@@ -697,6 +734,70 @@ class Ingest(unittest.TestCase):
     def test_a_camera_without_a_policy_is_refused(self) -> None:
         path = synthetic.make_fragmented_mp4(self.dir / "in.mp4", seconds=2.0)
         self.assertIsNone(self.manager.ingest("cam09", path, T0))
+
+
+class MissingSpoolFile(Base):
+    mode = "all"
+
+    def test_a_missing_first_item_is_skipped_and_the_second_still_uploads(self) -> None:
+        self.segment(0)
+        self.segment(10)
+        first, second = self.spooled()
+        first.path.unlink()
+        with self.assertLogs("picket_vision.recording", "WARNING"):
+            self.assertEqual(self.manager.drain(), 1)
+        self.assertEqual(self.spooled(), [], "the missing item's record is dropped with it")
+        self.assertNotIn(first.id, self.fake.store)
+        self.assertEqual(list(self.fake.store), [second.id])
+        state = self.manager.state()
+        self.assertEqual((state["spool"]["missing"], state["uploaded"]), (1, 1))
+        self.assertEqual(state["last_error"], "spooled file missing")
+
+    def test_a_missing_item_is_logged_with_its_id_and_camera_but_not_its_path(self) -> None:
+        self.segment(0)
+        first = self.spooled()[0]
+        first.path.unlink()
+        with self.assertLogs("picket_vision.recording", "WARNING") as logs:
+            self.manager.drain()
+        self.assertEqual(len(logs.records), 1)
+        message = logs.output[0]
+        self.assertIn(first.id, message)
+        self.assertIn("cam01", message)
+        self.assertNotIn(str(self.dir), message, "the warning names the item, not its path")
+
+    def test_a_missing_item_is_not_a_link_failure(self) -> None:
+        self.segment(0)
+        self.segment(10)
+        first, _ = self.spooled()
+        first.path.unlink()
+        with self.assertLogs("picket_vision.recording", "WARNING"):
+            self.manager.drain()
+        self.assertIsNone(self.manager.down_since, "only a real link error marks storage down")
+        self.assertFalse(self.manager.fallback_active)
+        self.assertNotIn("storage-unreachable", [key for key, _ in self.manager.conditions(self.clock.now)])
+
+
+class FallbackKeepsEveryMode(Base):
+    """Detection is not built. In local fallback no mode can judge a segment, so every mode keeps it."""
+    mode = "motion"
+    local = True
+
+    def test_motion_fallback_with_zero_activity_windows_keeps_every_segment(self) -> None:
+        self.segment(0)
+        self.segment(10)
+        self.assertEqual(self.manager.active, {}, "no activity window exists")
+        self.at(200)    # past end + pre + decision grace: the mode would have dropped both by now
+        self.assertEqual([item.kind for item in self.spooled()], ["segment", "segment"])
+        state = self.manager.state()
+        self.assertEqual((state["dropped_by_mode"], state["cache"]["segments"]), (0, 0))
+        self.assertTrue(state["local_mode_active"], "the fallback itself is still raised")
+
+    def test_events_fallback_with_zero_activity_windows_keeps_every_segment(self) -> None:
+        self.manager.policies["cam01"] = RecordingPolicy("events", 5, 5)
+        self.segment(0)
+        self.at(200)
+        self.assertEqual([item.kind for item in self.spooled()], ["segment"])
+        self.assertEqual(self.manager.state()["dropped_by_mode"], 0)
 
 
 if __name__ == "__main__":

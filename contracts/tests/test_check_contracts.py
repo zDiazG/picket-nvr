@@ -353,6 +353,19 @@ class OpenApiExampleTests(unittest.TestCase):
         self.assertTrue(self.errors("hub", "CameraCreate", {k: v for k, v in body.items() if k != "storage"}))
         self.assertTrue(self.errors("hub", "CameraCreate", dict(body, stream_url="rtsp://192.0.2.50/live")))
 
+    def test_camera_logins_keep_the_storage_node_limits(self) -> None:
+        base = {"address": "192.0.2.50:554", "username": "viewer", "password": "example-only"}
+        bodies = {"CameraConnection": base, "CameraPatch": base,
+                  "CameraCredentials": {k: v for k, v in base.items() if k != "address"}}
+        refused = [("username", "u:x"), ("username", "u\n"), ("username", "u" * 129), ("username", ""),
+                   ("password", "pw\n"), ("password", "pw\nsecond"), ("password", ""), ("password", "p" * 257)]
+        for schema, body in bodies.items():
+            self.assertEqual(self.errors("hub", schema, body), [], schema)
+            self.assertEqual(self.errors("hub", schema, dict(body, username="u" * 128, password="p" * 256)), [], schema)
+            self.assertEqual(self.errors("hub", schema, dict(body, password="pw:with/odd@chars")), [], schema)
+            for field, value in refused:
+                with self.subTest(schema=schema, field=field, value=value):
+                    self.assertTrue(self.errors("hub", schema, dict(body, **{field: value})))
 
 class FailureTests(unittest.TestCase):
     def setUp(self) -> None:
