@@ -132,9 +132,12 @@ export function Shell({ children }: { children: ReactNode }) {
               {me.display_name ?? me.user_name}
             </span>
           )}
-          <button type="button" className="btn hidden sm:inline-flex" onClick={() => void signOut()}>
-            {t('common.signOut')}
-          </button>
+          {/* Wrapped: .btn sets display unlayered, which would override a hidden class on the button itself. */}
+          <span className="hidden sm:inline-flex">
+            <button type="button" className="btn" onClick={() => void signOut()}>
+              {t('common.signOut')}
+            </button>
+          </span>
         </div>
       </header>
       {test.active && (
