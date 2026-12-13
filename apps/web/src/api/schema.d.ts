@@ -941,7 +941,7 @@ export interface paths {
         put?: never;
         /**
          * Create a live session for one camera after checking the grant.
-         * @description The hub checks the view_live grant, creates a relay session on the vision node and returns the path of the WebSocket. The browser chooses the session ID; repeating the request with the same ID and camera returns the existing session with 200. The hub does not transcode. If the browser cannot play the stream's codec the answer is 409 with code codec_unsupported and no session exists. The hub checks the grant again every 30 seconds while the stream is open and closes it when the grant, the account or the session is gone. The hub renews the node session on the browser's behalf while the grant holds. Where the video comes from: the hub reads the camera's stream from its storage node over mutual TLS (storage GET /v1/cameras/{camera}/live), so it holds no camera credential and needs no shared host with the restreamer. When the storage node cannot be reached, the hub may use a fallback restreamer that the operator configured for the camera; it never contacts the camera itself.
+         * @description The hub checks the view_live grant, starts the camera's stream if it is not already running, and returns the session. The browser chooses the session ID; repeating the request with the same ID and camera returns the existing session with 200. The answer has connect_path, the session's status, and playlist_path, the HLS playlist. The video is read from the session's file route (getLiveSessionFile). The hub does not transcode. If the browser cannot play the stream's codec the answer is 409 with code codec_unsupported and no session exists. Where the video comes from: the hub reads the camera's stream from its storage node over mutual TLS (storage GET /v1/cameras/{camera}/live), so it holds no camera credential and needs no shared host with the restreamer. When the storage node cannot produce the stream, the hub may use a fallback restreamer that the operator configured for the camera; it never contacts the camera itself.
          */
         post: operations["createLiveSession"];
         delete?: never;
@@ -958,8 +958,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Upgrade to a WebSocket that carries the stream of one live session.
-         * @description The Origin header must equal an allowed origin. The hub relays the node's fragmented MP4 as binary messages, starting with the initialization segment, for Media Source Extensions. One socket carries one stream. The hub closes the socket with code 4401 when the session ends, 4403 when the grant is revoked, 4410 when the node ended the stream and 4503 when the node became unreachable.
+         * Read the status of one live session and renew it.
+         * @description Returns the session with 200. Each call renews the session, so a browser that calls it while it plays keeps the session open. The video is not on this route: it is at /live-sessions/{session_id}/live.mp4 for Media Source Extensions, and the HLS playlist is at /live-sessions/{session_id}/index.m3u8. expires_utc says when the session ends without another renewal. A revoked grant ends the session and the call answers 403.
          */
         get: operations["connectLiveSession"];
         put?: never;
@@ -969,6 +969,26 @@ export interface paths {
          * @description Repeating it returns 204. Only the session's own user or an admin can end it.
          */
         delete: operations["deleteLiveSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live-sessions/{session_id}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the video or the HLS playlist of one live session.
+         * @description The name live.mp4 returns the session's video as a fragmented MP4 stream for Media Source Extensions. The response has no length. It starts with the initialisation segment, then carries fragments from a keyframe on. The hub checks the browser session and the view_live grant when the stream opens, and again every 30 seconds while it stays open. The stream ends when the browser session is no longer valid (after sign-out, or when the account is not active), when the account must change its password, when the grant is revoked (the live session ends with it), when the session is ended or expires, or when the camera stream stops. Any other name is a file of the session's HLS playlist: index.m3u8, and the init.mp4 and segment files it names. The playlist is not cached. The other files are cached privately for 60 seconds. Only the session's own user or an admin can read it. A name the session does not have is 404.
+         */
+        get: operations["getLiveSessionFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2235,7 +2255,10 @@ export interface components {
             video_codec: string;
             audio_codec?: string;
             expires_utc: components["schemas"]["UtcTimestamp"];
+            /** @description The session's status. A GET returns the session and renews it. The video is at connect_path followed by /live.mp4. */
             connect_path: string;
+            /** @description The HLS playlist of the session, for a browser that plays HLS. */
+            playlist_path?: string;
             /**
              * @description How often the hub checks the grant while the stream is open.
              * @constant
@@ -2817,11 +2840,18 @@ export interface components {
             media_ids?: components["schemas"]["MediaId"][];
             /** @description Node that produced the media of a recorded interval, when it was not recorded by this node's own recorder. Absent for recorder media. */
             source_node_id?: components["schemas"]["Identifier"];
+            /** @description Timing of each media ID of a recorded interval, in time order: the segment's real start and duration, as the node indexed them. Only the segments that overlap the requested window are listed, so `segments` and `media_ids` name the same media. A reader that finds no `segments` (an answer from an older node) must estimate each segment's time by dividing the interval, which is exact only for equal segments. */
+            segments?: components["schemas"]["IntervalSegment"][];
             /**
              * @description Origin of the media in a recorded interval. Absent means recorder.
              * @enum {unknown}
              */
             origin?: "recorder" | "fallback";
+        };
+        IntervalSegment: {
+            media_id: components["schemas"]["MediaId"];
+            start_utc: components["schemas"]["UtcTimestamp"];
+            duration_ms: number;
         };
     };
     responses: {
@@ -4655,16 +4685,19 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
-            503: components["responses"]["NodeUnreachable"];
+            /** @description The camera stream is not available (code camera_offline). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     connectLiveSession: {
         parameters: {
             query?: never;
-            header: {
-                Upgrade: "websocket";
-                Connection: "Upgrade";
-            };
+            header?: never;
             path: {
                 session_id: components["schemas"]["Uuid"];
             };
@@ -4672,18 +4705,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Switching to WebSocket. */
-            101: {
+            /** @description The session. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["LiveSession"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            410: components["responses"]["Gone"];
         };
     };
     deleteLiveSession: {
@@ -4706,6 +4739,41 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getLiveSessionFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: components["schemas"]["Uuid"];
+                /** @description live.mp4, index.m3u8 or a segment file named by the playlist. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                    "application/vnd.apple.mpegurl": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The camera stream is not available (code camera_offline, live.mp4 only). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getCameraCapture: {

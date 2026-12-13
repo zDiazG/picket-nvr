@@ -126,8 +126,9 @@ do too. Markers of expired footage are dimmed.
   (30min unless an admin changed it; a length not in the menu starts as Custom). A custom length
   is a whole number of seconds or minutes from 5 s to 8 h. The user needs the live grant on
   the camera.
-- The server holds the deadline. The page asks for the state every 10 s and shows the time
-  left as a countdown, such as `-1:30:00`.
+- The server holds the deadline. While a recording runs, the page asks for its state every 10 s
+  and shows the time left as a countdown, such as `-1:30:00`. While none runs, the page asks once
+  when the control opens and again when the tab comes back to the front. It does not poll.
 - While recording, the button reads Recording and a click stops it. The menu gives way to the
   countdown. The fill and the REC dot pulse together every 1.6 s, a ring grows from the dot on
   each pulse, and a sheen crosses the label about every 3 s. With the recording animation switch
@@ -504,9 +505,8 @@ files wrongly without saying so.
 
 ## Contract gaps (hub.openapi.yaml 0.9.0)
 
-- Live view. The contract describes a WebSocket that carries fMP4. The hub serves HLS files and
-  a `live.mp4` stream for each session. Its live session answer adds `playlist_path`, which the
-  0.9.0 `LiveSession` does not declare. The player takes `playlist_path` and uses `connect_path`
+- Live view. The live session answer is the session's status (`connect_path`) and carries
+  `playlist_path`, the HLS playlist. The player takes `playlist_path` and uses `connect_path`
   only when the answer has no `playlist_path` (`liveManifestPath` in
   `src/components/LiveView.tsx`). The `live.mp4` stream is used only when the manifest path ends
   in `index.m3u8`.

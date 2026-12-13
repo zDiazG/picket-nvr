@@ -8,8 +8,8 @@ import re
 import time
 import uuid
 
-_CAMERA_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
-_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_CAMERA_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 
 
 def uuid7(now_ms: int | None = None) -> str:

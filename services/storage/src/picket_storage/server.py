@@ -217,7 +217,7 @@ class Router:
         if allowed:
             raise ApiError(405, "method_not_allowed", "this method is not allowed here",
                            {"Allow": ", ".join(sorted(set(allowed)))})
-        raise ApiError(404, "not_found", "no such route")
+        raise ApiError(404, "unknown_route", "no such route")
 
 
 Registrar = Callable[[Router, Any], None]

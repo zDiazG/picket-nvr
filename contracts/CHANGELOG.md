@@ -9,6 +9,10 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub `NodeError` (502 `node_error`) and `NodeTimeout` (504 `node_timeout`) responses, next to the
+  existing `NodeUnreachable` (503 `node_unreachable`, `node_untrusted`), on every operation that calls a
+  storage node. A 404 `unknown_route` from the node is a 502 `node_error`, not a missing camera.
+  Additive: no response body or code of an existing answer changes.
 - Hub `UserSettings.language` (`Language`: `en` or `pt-BR`; null follows the instance) and
   `Appearance.default_language` (null follows the browser's language). Both are optional in
   writes; an omitted value keeps the stored one. A value outside the list is a 400
@@ -105,9 +109,34 @@ whole; each schema also carries its major version in its `$id`.
   the instance. An omitted `motion` in `PUT /settings/appearance` or `PUT /me/settings`
   keeps the stored value. Schema `hub/appearance` gains the optional `motion`, with valid
   and invalid fixtures.
+- Coverage `Interval` (hub and storage OpenAPI) gains the optional `segments` array of
+  `IntervalSegment` (`media_id`, `start_utc`, `duration_ms`) for each media ID of a recorded
+  interval. It lists the real start and length of the segments that overlap the requested
+  window. Answers without it stay valid, and readers keep the equal-division estimate for them.
+  The storage node no longer lists in `media_ids` the neighbours that lie outside the window.
+
+- Hub OpenAPI 0.9.0: `LiveSession` gains the optional `playlist_path`, the path of the session's HLS
+  playlist (`/api/v1/live-sessions/{session_id}/index.m3u8`). The hub sends it with every live session.
+- Hub OpenAPI 0.9.0 declares `GET /live-sessions/{session_id}/{name}`. The name `live.mp4` returns the
+  session's fragmented MP4 stream. Any other name returns a file of the HLS playlist. Only the session's
+  user or an administrator may read it.
+
+- The hub test suite compares the hub's route list with this document. A route the hub serves that this
+  document does not declare fails the test unless the route is listed as internal.
+- Hub OpenAPI: the routes that remove access (`PATCH` and `DELETE /users/{user_id}`, `approve`,
+  `reject`, `DELETE /users/{user_id}/sessions`, `PUT /users/{user_id}/grants`) can answer 503
+  `journal_unavailable`. The change is refused and the database is unchanged. `DELETE /cameras/{camera_id}`
+  answers 207 with status `partial` when the storage node removed the camera but the access journal
+  cannot record the grant revocations; repeating the request finishes the removal.
+- Hub OpenAPI: `POST /users/{user_id}/password-reset` and `PUT /me/password` can answer 503
+  `journal_unavailable`. The password is unchanged, and the change is recorded so a restored backup keeps it.
 
 ### Changed
 
+- Storage `replaceEmergencyIdentities` description: a snapshot stays in force only until it expires, so a
+  verifier from before a hub restore works on the node until a newer snapshot arrives. Description only.
+- Storage OpenAPI: a route the node does not serve answers 404 `unknown_route`. It answered `not_found`,
+  the code of a camera the node does not have. The `Error` example list names `unknown_route`.
 - Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`
   (it was `secondary`), matching `main`. Requests still accept `primary` and `secondary`
   as aliases of `main` and `sub`.
@@ -116,13 +145,24 @@ whole; each schema also carries its major version in its `$id`.
   used to be saved with a default port, so a camera on another port looked offline. An
   address with a port is unchanged, and existing cameras are not touched.
 - Vision OpenAPI `PtzCommand` requires `lease_id` and `sequence`, so a command without
-  them no longer validates. The vision document stays at version 0.3.0 in this
-  unreleased set.
+  them no longer validates.
 
 ### Removed
 
+- Vision OpenAPI: the live relay operations (`POST /v1/cameras/{camera}/live`, and `GET`, `PUT` and
+  `DELETE` on `/v1/live-sessions/{session}`) and their `LiveSession` and `LiveSessionRequest`
+  schemas. The vision node never implemented them and no code calls them; the video comes from the
+  storage node's live relay. The vision document stays at version 0.3.0 in this unreleased set.
 - Hub `UserNotifySettings.browser.system_notification`. Whether a browser shows notifications is
   chosen on each device, because the permission belongs to the browser.
+
+### Fixed
+
+- Hub OpenAPI: the live session routes describe the flow the hub runs. `GET /live-sessions/{session_id}`
+  returns the session as JSON (200) and is no longer a WebSocket upgrade. The video is read from
+  `GET /live-sessions/{session_id}/live.mp4` (fragmented MP4 for Media Source Extensions) and the HLS
+  playlist from `.../index.m3u8`. The live routes no longer list vision node calls the hub does not
+  make; the video comes from the storage node.
 
 ## [0.8.0] - 2026-11-15
 
