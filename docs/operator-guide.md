@@ -215,6 +215,67 @@ picket-deploy status
 The command shows the installed version, the unit state, a summary of `status.json`, and certificates
 that expire within 30 days.
 
+## PTZ
+
+The routes, refusal codes and the emergency page's contract are in the
+[storage README](../services/storage/README.md#ptz-for-the-hub) and the
+[hub README](../apps/hub/README.md). This section covers what an operator sees at run time.
+
+### Limits
+
+- A preset recall makes two camera calls: the camera's preset list, then the recall. Recalls
+  from the hub and from the emergency page both do this.
+- A move lasts the requested duration, capped at the camera's vendor limit. A move sent right
+  after a Stop waits about 0.9 s before the camera starts it (`settle_ms` shows the wait).
+  `interval_ms` shows the spacing wait between two camera calls.
+- Volume: the hub passes at most 10 commands per second per user and camera to the node. An
+  accepted command writes one line on the hub and one on the node. A request the hub refuses,
+  including one held back by the rate limit, writes one hub line and no node line. A single
+  press usually writes a few lines.
+
+### Timing logs
+
+The hub writes one INFO line per PTZ call on the `picket_hub.ptz` logger. The line goes to the
+hub's standard error, so it appears in the journal:
+
+```
+ptz call action=move camera='cam01' request=0c4e9a7b21f85d36 outcome=accepted code=- elapsed_ms=12
+```
+
+- `action`: `control` (takes a lease), `move`, `stop`, `recall_preset`, `preset_create` or `preset_delete`.
+- `camera`: the configured camera ID, quoted and cut to 64 characters.
+- `request`: the hub's request ID, which is also the `X-Request-Id` response header.
+- `outcome`: `accepted`, `duplicate`, `saved` or `removed` when the node took the call; `refused`
+  for a 4xx answer; `unavailable` for a 5xx answer; `failed` for anything else.
+- `code`: the error code that the caller received, or `-`.
+- `elapsed_ms`: time spent in the hub handler, including the node call.
+
+The storage node writes one INFO line for each command it handles, whatever the outcome, on the
+`picket_storage.ptz_node` logger:
+
+```
+ptz command action=move camera='cam01' request=0c4e9a7b21f85d36 claim=accepted outcome=accepted settle_ms=0 interval_ms=0 soap_ms=41 stop=-
+```
+
+- `request`: the hub's request ID when the hub sent one, so the line matches the hub line. Otherwise
+  the node's own ID.
+- `claim`: `accepted`, `duplicate`, or the refusal that the node gave the lease or sequence
+  (`ptz_control_expired`, `ptz_control_superseded`, `stale_ptz_command`).
+- `outcome`: `accepted`, `duplicate`, `refused` or `failed`.
+- `settle_ms`: time waited for the stop-settle rule of the camera vendor.
+- `interval_ms`: time waited for the minimum spacing between camera calls.
+- `soap_ms`: time spent in camera SOAP calls. A preset recall counts its preset list as well as
+  the recall itself.
+- `stop`: `ok` or `failed` for an explicit stop, `skipped` when a lease started on an idle
+  camera, and `-` otherwise.
+
+The `picket_storage.emergency.ptz` logger writes one DEBUG line when the timer of a move sends
+its stop: `ptz timer stop camera='cam01' stop=ok soap_ms=18`. The line has no request ID. The
+service prints it only when the logger is set to DEBUG, which the default configuration does not do.
+
+The lines never contain a lease ID, a session token, a client or camera address, or a camera
+login. A camera appears only by its configured ID.
+
 ## Status of the roles
 
 The validation status of each component is in the [roadmap](roadmap.md#component-status). The deploy tool's

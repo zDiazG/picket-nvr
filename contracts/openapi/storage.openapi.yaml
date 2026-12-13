@@ -1245,7 +1245,8 @@ components:
             $ref: "#/components/schemas/Error"
     PtzRefused:
       description: >
-        The camera cannot do this or is busy: ptz_unsupported (the probe found no PTZ),
+        The camera cannot do this or is busy: ptz_unsupported (the probe or the controller
+        found no PTZ),
         zoom_unsupported (zoom is not 0 and the camera has no zoom), presets_unsupported
         (the camera has no presets), presets_full (a new preset would exceed 256 presets),
         ptz_busy (another command for the camera is still running, or a preset is being saved

@@ -349,8 +349,7 @@ the journal; a restore then removes that access, which fails closed.
   camera; it forwards the command to the storage node over mutual TLS, which probes the camera over
   ONVIF and bounds every move. A vision node would come first, but the hub knows none yet. The node's
   refusals keep their code: `409` `ptz_unsupported`, `zoom_unsupported`, `presets_unsupported`,
-  `ptz_busy`, `presets_full` (a save would exceed 256 presets); `404` `preset_not_found`; `503` `ptz_unavailable` (the node cannot reach the camera) or
-  `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
+  `ptz_busy`, `presets_full` (a save would exceed 256 presets); `404` `preset_not_found`; `503` `ptz_unavailable` (the control connection is down, with `Retry-After`) or `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
   camera list, cached for 10 seconds. After a failed refresh the last list is kept for 60 seconds, then
   the capabilities read false. Commands are limited to 10
   per second and 100 per minute per user and camera (`429`, `Retry-After`). `POST /cameras/{id}/ptz/control`
@@ -363,7 +362,8 @@ the journal; a restore then removes that access, which fails closed.
   and delayed lower sequences. `ptz.move` is audited once per movement start: a move that arrives before
   the previous one would have ended continues it and writes no row; `ptz.stop` and `ptz.preset` are audited each time,
   and a save or removal of a preset as `ptz.preset_create` or `ptz.preset_delete`. Saves and removals share the
-  move rate limit.
+  move rate limit. Each PTZ call writes one INFO line to the hub log; see the
+  [operator guide](../../docs/operator-guide.md#ptz).
 - **Manual capture** (contract 0.9.0, not yet released). `POST`, `GET` and `DELETE /cameras/{id}/capture`
   start, read and stop the camera's manual recording for a user with the live grant. The hub sets the
   deadline from `duration_seconds` (5 to 28800; the instance `default_duration_seconds` when the request

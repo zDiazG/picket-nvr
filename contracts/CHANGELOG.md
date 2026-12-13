@@ -133,6 +133,9 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Changed
 
+- Storage and hub OpenAPI: a camera the node's controller has no PTZ for answers 409 `ptz_unsupported`
+  without `Retry-After`, the same answer as a probe that found no PTZ. It answered 503 `ptz_unavailable`
+  with `Retry-After`. The 503 stays for a camera whose control connection is down.
 - Storage `replaceEmergencyIdentities` description: a snapshot stays in force only until it expires, so a
   verifier from before a hub restore works on the node until a newer snapshot arrives. Description only.
 - Storage OpenAPI: a route the node does not serve answers 404 `unknown_route`. It answered `not_found`,

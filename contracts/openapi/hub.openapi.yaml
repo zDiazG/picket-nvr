@@ -2599,7 +2599,8 @@ paths:
         the hub cannot use is 502 node_error. A camera that lacks the operation
         is 409 with the node's code: ptz_unsupported, zoom_unsupported or
         presets_unsupported; ptz_busy means another command for the camera is still
-        running; a camera whose control connection is down is 503 ptz_unavailable. An
+        running; a camera whose control connection is down is 503 ptz_unavailable
+        with Retry-After. An
         unknown preset is 404 preset_not_found. A move needs at least one of pan, tilt
         and zoom to be non-zero (400 no_movement).
 
