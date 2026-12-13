@@ -18,7 +18,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import media
+from . import fmp4, media
 from .ids import uuid7
 
 FAILPOINTS = ("before_publish", "after_media_rename", "after_sidecar_tmp", "after_sidecar_rename")
@@ -46,6 +46,16 @@ def quarantine(root: Path, path: Path, reason: str) -> Path:
     (target_dir / f"{stamp}-{path.name}.reason.txt").write_text(reason + "\n", encoding="utf-8")
     media.fsync_dir(target_dir)
     return target
+
+
+def _audio_complete_of(staged: Path) -> bool:
+    """Whether the audio of a segment with an audio track covers its picture. A file whose timing
+    cannot be read counts as incomplete: it is still published (the picture plays), and the hub
+    serves its segment without the audio track."""
+    try:
+        return fmp4.audio_complete(fmp4.scan(staged)) is True
+    except media.MediaError:
+        return False
 
 
 def relative_path_for(kind: str, camera_id: str, start_utc: datetime, media_id: str) -> str:
@@ -105,6 +115,7 @@ def publish_segment(
         info = media.probe(staged)
         digest, size = media.sha256_and_size(staged)
         init_bytes = media.init_length(staged)
+        audio_complete = _audio_complete_of(staged) if info.audio_codec else None
     except media.MediaError as exc:
         quarantine(root, staged, f"not published: {exc}")
         raise
@@ -173,6 +184,8 @@ def publish_segment(
     }
     if info.audio_codec:
         sidecar["audio_codec"] = info.audio_codec
+    # True or false when there is an audio track (see fmp4.audio_complete); null when there is none.
+    sidecar["audio_complete"] = audio_complete
     if origin:
         sidecar["source"]["origin"] = origin
     if kind == "clip":

@@ -181,7 +181,7 @@ class Decisions(unittest.TestCase):
         self.assertFalse(rec._sound_changed())
         rec.silent_segments = recorder.AUDIO_SILENT_SEGMENTS
         self.assertTrue(rec._sound_changed())
-        self.assertIn("sound stopped from the main stream; restarting", rec.stats.events)
+        self.assertTrue(any(e.startswith("sound stopped from the sound source; restart") for e in rec.stats.events))
 
     def test_a_run_without_sound_does_not_restart_for_silence(self) -> None:
         rec = make(Path(self.tmp.name), probe_audio=lambda url: False)
@@ -231,7 +231,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(rec.stats.published, recorder.AUDIO_SILENT_SEGMENTS, "restart right after the limit")
         self.assertLess(self.clock.now, recorder.AUDIO_RECHECK_S, "the restart came from silence, not the recheck")
         self.assertIn(MAIN, inputs_of(self.children.commands[0]), "the run began with sound")
-        self.assertIn("sound stopped from the main stream; restarting", rec.stats.events)
+        self.assertTrue(any(e.startswith("sound stopped from the sound source; restart") for e in rec.stats.events))
 
     def test_after_the_recheck_a_stream_that_gains_audio_is_recorded_with_aac(self) -> None:
         probe = ScriptedProbe(self.clock, lambda now: now >= recorder.AUDIO_RECHECK_S)

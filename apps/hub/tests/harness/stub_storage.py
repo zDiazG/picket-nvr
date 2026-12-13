@@ -159,6 +159,8 @@ class StubStorage:
                         body = {"start_utc": fmt(start), "end_utc": fmt(end), "state": item["state"]}
                         if "media_ids" in item:
                             body["media_ids"] = item["media_ids"]
+                        if "segments" in item:   # passed through as the node answers it
+                            body["segments"] = item["segments"]
                         items.append(body)
                 offset = int(query.get("cursor") or 0)
                 page = items[offset:offset + stub.page_size]

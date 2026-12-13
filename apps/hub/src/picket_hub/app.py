@@ -24,7 +24,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import VERSION
-from .archive import Archive, MAX_PLAYLIST_SPAN, format_utc, hls_playlist, json_playlist, parse_utc
+from .archive import (Archive, Layout, MAX_PLAYLIST_SPAN, MediaFormatError, format_utc, hls_playlist, json_playlist,
+                      parse_utc, video_fragments, video_init)
 from .accounts_api import account_routes
 from .access_journal import JournalError
 from .auth import Accounts, AccountError, Session, Throttle, User, utc
@@ -620,13 +621,61 @@ def create_app(config: Config) -> FastAPI:
         return Response(hls_playlist(entries, f"{API}/media"), media_type="application/vnd.apple.mpegurl",
                         headers={"Cache-Control": "private, no-store"})
 
-    @api.get("/media/{media_id}")
-    async def media(media_id: str, request: Request, session: SessionDep):
+    async def may_play(media_id: str, session: Session) -> None:
         if not UUID.match(media_id):
             raise ApiError(404, "not_found", "no such media")
         found = await run_in_threadpool(hub.accounts.media_access, media_id)
         if found is None or not await run_in_threadpool(hub.accounts.may_play_media, session.user, *found):
             raise ApiError(404, "not_found", "no such media")
+
+    async def stored_layout(media_id: str) -> Layout:
+        try:
+            return await hub.archive.layout(media_id)
+        except (StorageUnavailable, StorageStatus) as exc:
+            raise storage_error(exc) from None
+        except MediaFormatError:
+            raise ApiError(404, "not_found", "no such media") from None
+
+    @api.get("/media/{media_id}/video/init")
+    async def media_video_init(media_id: str, session: SessionDep):
+        """The initialization part of a segment played video only (see archive.is_video_only)."""
+        await may_play(media_id, session)
+        layout = await stored_layout(media_id)
+        return Response(video_init(layout), media_type="video/mp4",
+                        headers={"Cache-Control": "private, max-age=300"})
+
+    @api.get("/media/{media_id}/video")
+    async def media_video(media_id: str, session: SessionDep):
+        """The fragments of a segment played video only: the audio fragments are removed from each moof
+        and the rest streams as stored. The body is sent whole; Range is not offered on this route."""
+        await may_play(media_id, session)
+        layout = await stored_layout(media_id)
+        if layout.size <= layout.init:
+            return Response(b"", media_type="video/mp4", headers={"Cache-Control": "private, max-age=300"})
+        try:
+            upstream = await hub.storage.open_media(media_id, f"bytes={layout.init}-{layout.size - 1}")
+        except (StorageUnavailable, StorageStatus) as exc:
+            raise storage_error(exc) from None
+        if upstream.status_code != 206:
+            await upstream.aclose()
+            raise ApiError(502, "node_error", "the storage node did not answer with the requested range")
+
+        async def relay():
+            try:
+                async for chunk in video_fragments(upstream.aiter_raw(), set(layout.audio_tracks)):
+                    yield chunk
+            except MediaFormatError:
+                log.warning("video-only rewrite of %s stopped", media_id)
+                raise
+            finally:
+                await upstream.aclose()
+
+        return StreamingResponse(relay(), media_type="video/mp4",
+                                 headers={"Cache-Control": "private, max-age=300"})
+
+    @api.get("/media/{media_id}")
+    async def media(media_id: str, request: Request, session: SessionDep):
+        await may_play(media_id, session)
         wanted = request.headers.get("range")
         if wanted is not None and not RANGE.match(wanted):
             raise ApiError(400, "invalid_range", "only a single bytes=start-end range is supported")

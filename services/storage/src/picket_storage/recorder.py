@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import logging
 import os
 import signal
 import subprocess
@@ -51,6 +52,9 @@ AUDIO_PROBE_S = 20             # how long the audio probe may take; a main strea
 
 
 SUPERVISE_RESET_S = 60.0   # a recorder that ran this long before failing starts its backoff over
+AUDIO_STALL_RESTARTS = 3   # restarts in a row for sound that does not arrive; a segment with sound resets the count
+
+LOG = logging.getLogger("picket_storage.recorder")
 
 
 @dataclass
@@ -113,6 +117,12 @@ class CameraRecorder:
         self.clock = clock
         self.audio_on_run = False
         self.silent_segments = 0
+        # Sound that does not arrive (a track the published segments declare but do not fill, or sound
+        # that stops from the sound source): the child is restarted so the input reconnects. The count
+        # bounds those restarts. At the bound the sound source is held off for AUDIO_RECHECK_S.
+        self.audio_stalled = False
+        self.audio_restarts = 0
+        self.audio_hold_until = 0.0
         self.instance_id = instance_id
         self.node_id = node_id
         self.profile = profile
@@ -188,12 +198,51 @@ class CameraRecorder:
                 self.stats.last_published_utc = sidecar["end_utc"]
                 if self.audio_on_run:
                     self.silent_segments = 0 if sidecar.get("audio_codec") else self.silent_segments + 1
+                self._check_audio(sidecar)
                 if self.on_publish is not None:
                     self.on_publish(sidecar)
             except media.MediaError as exc:
                 self.stats.quarantined += 1
                 self.stats.last_error = str(exc)
         return offset + complete + 1
+
+    def _check_audio(self, sidecar: dict) -> None:
+        """A published segment whose audio does not cover its picture (`audio_complete` false): the audio
+        input stalled or dropped out while FFmpeg kept declaring the track. The child is restarted so the
+        input reconnects (run_child ends it, run() restarts it with its backoff). Restarts in a row are
+        bounded, so a dead input does not cost a picture gap every few minutes. A complete segment resets
+        the count. A segment without an audio track carries no verdict."""
+        complete = sidecar.get("audio_complete")
+        if complete is None:
+            return   # no audio track in this segment
+        if complete:
+            self.audio_restarts = 0
+            return
+        if not self._audio_restart(f"segment {sidecar['segment_id']} has audio that does not cover its picture"):
+            return
+        self.audio_stalled = True
+
+    def _audio_restart(self, reason: str) -> bool:
+        """Whether a child whose sound failed restarts. The first AUDIO_STALL_RESTARTS restarts in a row
+        are allowed. At the bound, a child that took its sound from the sound source restarts once more
+        into a video-only run and holds the source off for AUDIO_RECHECK_S, so the next probe waits that
+        long: at most one restart per interval while the source stays dead. A child that took its sound
+        from the main stream does not restart at the bound, since a restart brings the same stream back.
+        """
+        if self.audio_restarts < AUDIO_STALL_RESTARTS:
+            self.audio_restarts += 1
+            LOG.warning("camera %s: %s; restarting the recorder", self.camera_id, reason)
+            self.stats.events.append(f"{reason}; restart {self.audio_restarts}")
+            return True
+        if not self.audio_on_run:
+            LOG.warning("camera %s: %s after %d restarts; not restarting for it again",
+                        self.camera_id, reason, self.audio_restarts)
+            return False
+        self.audio_hold_until = self.clock() + AUDIO_RECHECK_S
+        LOG.warning("camera %s: %s after %d restarts; video only until the sound source is asked again in %d s",
+                    self.camera_id, reason, self.audio_restarts, AUDIO_RECHECK_S)
+        self.stats.events.append(f"{reason} after {self.audio_restarts} restarts; video only for a while")
+        return True
 
     def _progress(self, run_id: str) -> int:
         """A value that changes whenever this run's child writes: total bytes of its segment
@@ -244,6 +293,7 @@ class CameraRecorder:
         "stalled" or "stopped". Whatever happens, the child's group is gone on return."""
         self.audio_on_run = self._want_audio()
         self.silent_segments = 0
+        self.audio_stalled = False
         proc = subprocess.Popen(
             self._command(run_id, listing, audio=self.audio_on_run),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -271,12 +321,15 @@ class CameraRecorder:
                 if self._sound_changed():
                     why = "sound changed"
                     break
+                if self.audio_stalled:
+                    why = "audio stalled"
+                    break
                 if self.audio_source_url and not self.audio_on_run and self.clock() - checked >= AUDIO_RECHECK_S:
                     checked = self.clock()
                     if self._want_audio():   # the main stream has sound again: a run with it replaces this one
                         why = "sound changed"
                         break
-            if proc.poll() is None and why != "stalled":
+            if proc.poll() is None and why == "exited":   # the loop ended on the deadline or a stop
                 why = "stopped"
             self._terminate(proc)
             offset = self._publish_listed(listing, offset)
@@ -291,7 +344,7 @@ class CameraRecorder:
 
     def _want_audio(self) -> bool:
         """Read the sound from the audio source when it has any; the picture never waits for it."""
-        if not self.audio_source_url:
+        if not self.audio_source_url or self.clock() < self.audio_hold_until:
             return False
         try:
             return bool(self.probe_audio(self.audio_source_url))
@@ -302,8 +355,7 @@ class CameraRecorder:
         """True when a run with sound has gone silent for several segments: it ends and the next
         run asks for the sound again. (A run without sound asks on its own recheck interval.)"""
         if self.audio_source_url and self.audio_on_run and self.silent_segments >= AUDIO_SILENT_SEGMENTS:
-            self.stats.events.append("sound stopped from the main stream; restarting")
-            return True
+            return self._audio_restart("sound stopped from the sound source")
         return False
 
     def _salvage(self) -> None:

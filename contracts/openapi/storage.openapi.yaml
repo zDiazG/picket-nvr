@@ -2027,6 +2027,14 @@ components:
         duration_ms:
           type: integer
           minimum: 0
+        audio_complete:
+          description: >
+            Whether the sound of the segment covers its picture. Null when the segment has no audio
+            track. True when the audio samples cover the video span with no gap and no shortfall
+            longer than 0.5 s at the start or the end. False when the track is declared but falls
+            short of that, or when the node has not measured it yet. Absent from answers of older
+            nodes, which clients read as true.
+          type: [boolean, "null"]
     ChangePage:
       type: object
       required: [changes, next_cursor]

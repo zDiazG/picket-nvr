@@ -154,13 +154,22 @@ def _decode_cursor(text: str, query: str) -> tuple[str, str, int]:
     return position
 
 
+def _audio_complete(state: str | None) -> bool | None:
+    """The contract's audio_complete: null without an audio track; false when the track is short
+    or not measured yet."""
+    if state == "none":
+        return None
+    return state == "complete"
+
+
 def _interval(item: dict) -> dict:
     body = {"start_utc": format_utc(item["start"]), "end_utc": format_utc(item["end"]), "state": item["state"]}
     if "media_ids" in item:
         body["media_ids"] = item["media_ids"]
     if "segments" in item:
         body["segments"] = [{"media_id": s["media_id"], "start_utc": format_utc(s["start"]),
-                             "duration_ms": s["duration_ms"]} for s in item["segments"]]
+                             "duration_ms": s["duration_ms"], "audio_complete": _audio_complete(s["audio_state"])}
+                            for s in item["segments"]]
     if item.get("origin"):
         body["origin"] = item["origin"]
         body["source_node_id"] = item["source_node_id"]
@@ -181,6 +190,7 @@ def coverage(request: Request) -> Response:
         raise ApiError(400, "invalid_cursor", "the cursor is too long")
     after = _decode_cursor(query["cursor"], qhash) if query.get("cursor") else None
 
+    context.index.measure_missing(camera.id, start, end, context.root)
     items = context.index.coverage_detail(camera.id, start, end)
     if after is not None:
         items = [item for item in items
