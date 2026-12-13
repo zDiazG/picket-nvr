@@ -248,10 +248,12 @@ through the root helper (`picket-deploy --role hub backup|restore|upgrade|rollba
   The hub keeps a table from media ID to camera, filled when it serves coverage, a playlist or a clip
   listing, to check the grant; an ID it has never listed is `404`. A row that nobody has listed for
   seven days is removed when a session opens.
-- **Segment times.** Storage coverage lists the media IDs of a recorded interval but no time per
-  segment, so the hub divides the interval by the segment count. That is exact for equal segments and
-  off by up to a few seconds at the end of a run. The media carries its own timestamps, so playback
-  is unaffected. Per-segment times in the coverage answer would remove the estimate.
+- **Segment times.** The coverage answer from storage lists each segment of a recorded interval with
+  its start and length (`segments`). The playlist takes the duration and the program date time of
+  each segment from them. A storage node that does not send `segments` gets the older estimate: the
+  interval is divided evenly across its media IDs. That split is exact for equal segments and off by
+  up to a few seconds at the end of a run. Playback is unaffected either way, since the media carries
+  its own timestamps.
 - **Camera management.** `POST /cameras`, `PATCH /cameras/{id}`, `PUT /cameras/{id}/credentials`,
   `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role (all but
   `PATCH` also a recent sign-in) and call the storage node's camera routes over mTLS.

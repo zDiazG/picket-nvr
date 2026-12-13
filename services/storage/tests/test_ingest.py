@@ -208,8 +208,11 @@ class Segments(IngestCase):
         self.assertEqual(sidecar["source"], {"node_id": "vision-01", "profile": "main", "origin": "fallback"})
         coverage = self.node.call(
             "GET", "/v1/coverage?camera=cam01&from=2026-11-13T11:00:00Z&to=2026-11-13T13:00:00Z", "hub")[2]
+        indexed = self.node.service.index.db.execute(
+            "SELECT duration_ms FROM segments WHERE segment_id=?", (segment,)).fetchone()[0]
         self.assertEqual(coverage["intervals"], [{
             "start_utc": START, "end_utc": END, "state": "recorded", "media_ids": [segment],
+            "segments": [{"media_id": segment, "start_utc": START, "duration_ms": indexed}],
             "origin": "fallback", "source_node_id": "vision-01"}])
         change = self.node.call("GET", "/v1/changes", "hub")[2]["changes"][-1]
         self.assertEqual((change["kind"], change["media_id"]), ("continuous", segment))
