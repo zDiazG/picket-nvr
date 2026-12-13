@@ -1,5 +1,15 @@
 # Contracts
 
+## Contents
+
+- [What is here](#what-is-here)
+- [Validate locally](#validate-locally)
+- [Versioning](#versioning)
+- [What JSON Schema does not check](#what-json-schema-does-not-check)
+- [Certificate identity rule](#certificate-identity-rule)
+- [Known limits](#known-limits)
+- [License](#license)
+
 Versioned contracts between Picket NVR components: JSON Schemas for files and
 configuration, and OpenAPI 3.1 documents for node-to-node HTTP. Components
 validate their configuration and files against these schemas, and test their
@@ -20,7 +30,7 @@ components use these contracts.
 | `schemas/vision/configuration.schema.json` | Vision node TOML configuration, schema 1 |
 | `schemas/vision/clip-metadata.schema.json` | Metadata a vision node writes for each clip before upload, including its actual `main` or `sub` source profile |
 | `openapi/storage.openapi.yaml` | Storage node HTTP routes, OpenAPI 3.1: signed emergency identity sync, fallback segment ingest, activity windows, camera management and port discovery, live relay, PTZ, manual capture sessions and clip listing, for the hub and vision nodes |
-| `openapi/vision.openapi.yaml` | Planned vision node HTTP routes for the hub: still, live relay, PTZ, settings, logs, metrics (not served yet) |
+| `openapi/vision.openapi.yaml` | Planned vision node HTTP routes for the hub: still, PTZ, settings, logs, metrics (not served yet) |
 | `schemas/hub/configuration.schema.json` | Hub TOML configuration, schema 1: listeners, internal TLS, database, node registry bootstrap, sessions, TOTP issuer, exports, tunnel (off by default) |
 | `schemas/hub/appearance.schema.json` | Instance appearance: default theme, scale, accent, lock and custom palettes with contrast metadata |
 | `schemas/hub/emergency-identity-snapshot.schema.json` | Signed account and per-camera action snapshot used by storage emergency sign-in |

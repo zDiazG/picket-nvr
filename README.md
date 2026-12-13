@@ -6,13 +6,23 @@ A storage node records each camera around the clock to a local disk. A hub serve
 recorded video, accounts and camera administration to a browser. Storage keeps recording when the
 hub is down, and has an emergency viewer of its own.
 
-> **Status: pre-release.** One storage node and one hub run in daily use with a real camera. The
-> interfaces are not frozen, there is no signed release yet, and the hub is meant for a private
-> network or a tailnet, not the open internet.
+> **Status: pre-release.** Storage and hub have run together with a physical camera. Archive
+> playback and recording continuity still have open acceptance checks. The hub expects a TLS
+> proxy on a private network. There is no signed release yet.
+
+## Contents
+
+- [Features](#features)
+- [Components](#components)
+- [Get started](#get-started)
+- [Documentation](#documentation)
+- [Development](#development)
+- [License](#license)
 
 ## Features
 
-- 24/7 recording with a media index, retention, integrity checks, backup and restore.
+- 24/7 recording with a media index, retention and integrity checks. Storage backups include
+  state and explicitly selected media. See the [backup scope](docs/operations.md#backup-and-restore).
 - Live view (low-latency MP4, HLS fallback) with sound, archive playback on a timeline, and a
   Media page that lists clips and 24/7 recording by hour.
 - Manual recording in FHD or SD, clip listing and download.
@@ -41,6 +51,13 @@ What is planned and not built is in the [roadmap](docs/roadmap.md).
 
 Storage and hub run on one host or on two. The hub talks to exactly one storage node; several
 storage or vision nodes with camera assignment are not supported yet.
+
+## Get started
+
+For a local UI preview with sample data, run `npm ci` and `npm run dev:mock` in
+[`apps/web/`](apps/web/). To play the synthetic video, first run `npm run mock:media` with
+FFmpeg installed. For real cameras, follow the [storage setup](docs/operations.md#installing-a-storage-node),
+then the [hub setup](docs/operations.md#hub-role) and [first admin setup](docs/user-guide.md#first-admin-setup).
 
 ## Documentation
 

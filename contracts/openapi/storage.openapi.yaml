@@ -31,6 +31,9 @@ paths:
         and expiry before atomically replacing the cache. The snapshot may be valid
         for at most 86400 seconds. An initial snapshot is refused while local
         emergency accounts exist. The node rejects expired snapshots and sessions.
+        The node keeps the last snapshot it accepted and signs nobody in from one that has
+        expired, so verifiers from before a hub restore keep working here until the node
+        accepts a newer snapshot. The hub sends one at startup and then every 300 seconds.
       requestBody:
         required: true
         content:
@@ -168,12 +171,15 @@ paths:
       operationId: patchCamera
       summary: Change a camera the node manages (hub role only).
       description: >
-        Changes name, vendor, ONVIF address, 24/7 profile or stream paths. A camera
-        pinned by an operator drop-in that sorts after 90-ui.toml is refused with 409
-        defined_by_operator; a camera from the main file is copied into the node's
+        Changes name, vendor, ONVIF address, 24/7 profile or stream paths, or the login.
+        A camera pinned by an operator drop-in that sorts after 90-ui.toml is refused with
+        409 defined_by_operator; a camera from the main file is copied into the node's
         drop-in. Only this camera's recorder restarts; a name-only
         change restarts nothing. An address without a port (a bare host) is refused
-        with 400 port_required. The rollback rule of createCamera applies.
+        with 400 port_required. An address whose host differs from the stored one (compared
+        case-insensitively) is refused with 422 login_required unless the request carries a
+        login (username and password, or use_login_of); a port or path change keeps the
+        stored login. The rollback rule of createCamera applies to the address and the login.
       parameters:
         - $ref: "#/components/parameters/CameraPath"
       requestBody:
@@ -1225,6 +1231,7 @@ components:
       description: >
         The camera could not be applied or reached: stream_test_failed (the previous
         configuration was restored), unknown_login (use_login_of names no camera),
+        login_required (a new host in an address change came without a login),
         config_refused, camera_auth_failed, camera_unreachable or onvif_port_not_found
         (a bare address for which discovery found no ONVIF port).
       content:
@@ -1242,7 +1249,8 @@ components:
             $ref: "#/components/schemas/Error"
     PtzRefused:
       description: >
-        The camera cannot do this or is busy: ptz_unsupported (the probe found no PTZ),
+        The camera cannot do this or is busy: ptz_unsupported (the probe or the controller
+        found no PTZ),
         zoom_unsupported (zoom is not 0 and the camera has no zoom), presets_unsupported
         (the camera has no presets), presets_full (a new preset would exceed 256 presets),
         ptz_busy (another command for the camera is still running, or a preset is being saved
@@ -1440,7 +1448,7 @@ components:
         code:
           type: string
           pattern: "^[a-z][a-z0-9_]*$"
-          examples: [not_found, window_too_large, checksum_conflict]
+          examples: [not_found, unknown_route, window_too_large, checksum_conflict]
         message:
           type: string
           maxLength: 500
@@ -1650,6 +1658,36 @@ components:
             - type: "null"
         verify:
           type: boolean
+        username:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+          pattern: "^[^:\\r\\n]+$"
+          description: Login with password. Write-only. Replaces the stored login on the camera's host.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+          pattern: "^[^\\r\\n]+$"
+        use_login_of:
+          description: Reuse the login of another camera on this node, instead of username and password.
+          $ref: "#/components/schemas/Identifier"
+      oneOf:
+        - not:
+            anyOf:
+              - required: [username]
+              - required: [password]
+              - required: [use_login_of]
+        - required: [username, password]
+          not:
+            required: [use_login_of]
+        - required: [use_login_of]
+          not:
+            anyOf:
+              - required: [username]
+              - required: [password]
     CameraCredentialsWrite:
       allOf:
         - $ref: "#/components/schemas/LoginWrite"
@@ -1963,9 +2001,32 @@ components:
             Node that produced the media of a recorded interval, when it was not
             recorded by this node's own recorder. Absent for recorder media.
           $ref: "#/components/schemas/Identifier"
+        segments:
+          description: >
+            Timing of each media ID of a recorded interval, in time order: the segment's real
+            start and duration, as the node indexed them. Only the segments that overlap the
+            requested window are listed, so `segments` and `media_ids` name the same media. A
+            reader that finds no `segments` (an answer from an older node) must estimate each
+            segment's time by dividing the interval, which is exact only for equal segments.
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/IntervalSegment"
         origin:
           description: Origin of the media in a recorded interval. Absent means recorder.
           enum: [recorder, fallback]
+    IntervalSegment:
+      type: object
+      required: [media_id, start_utc, duration_ms]
+      additionalProperties: false
+      properties:
+        media_id:
+          $ref: "#/components/schemas/MediaId"
+        start_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+        duration_ms:
+          type: integer
+          minimum: 0
     ChangePage:
       type: object
       required: [changes, next_cursor]

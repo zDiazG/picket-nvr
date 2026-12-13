@@ -39,16 +39,19 @@ def _report(text: str) -> dict:
 
 
 def backup(desc: Descriptor, host: Host, runner: RootRunner, state_dir: Path, *, online: bool = False,
-           out=print, now=time.time) -> int:
+           out=print, now=time.time, media: tuple[str, str, str] | None = None) -> int:
     try:
         with deploy_lock(state_dir):
-            return _backup(desc, host, runner, state_dir, online, out, now)
+            return _backup(desc, host, runner, state_dir, online, out, now, media)
     except LockError as exc:
         out(f"backup: {exc}")
         return EXIT_LOCKED
 
 
-def _backup(desc, host, runner, state_dir, online, out, now) -> int:
+def _backup(desc, host, runner, state_dir, online, out, now, media=None) -> int:
+    if media and desc.role != "storage":
+        out("backup: a media range is only for the storage role")
+        return EXIT_REFUSED
     release = _release_dir(desc, host, out, "backup")
     if release is None:
         return EXIT_REFUSED
@@ -63,7 +66,7 @@ def _backup(desc, host, runner, state_dir, online, out, now) -> int:
     archive = f"{desc.backup_dir}/manual-{stamp}-{component.version_of(release)}.tar"
     done: list[Step] = []
     try:
-        for step in component.backup_dir_steps(desc, host) + [component.backup_step(desc, release, archive),
+        for step in component.backup_dir_steps(desc, host) + [component.backup_step(desc, release, archive, media),
                                                               component.verify_step(desc, release, archive)]:
             out(f"backup: {step.description}")
             result = runner.run(step)

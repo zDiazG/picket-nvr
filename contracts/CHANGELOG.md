@@ -1,5 +1,37 @@
 # Changelog
 
+## Contents
+
+- [Unreleased](#unreleased)
+  - [Added](#added)
+  - [Changed](#changed)
+  - [Removed](#removed)
+- [0.8.0 - 2026-11-15](#080---2026-11-15)
+  - [Added](#added-1)
+  - [Changed](#changed-1)
+- [0.7.0 - 2026-11-15](#070---2026-11-15)
+  - [Added](#added-2)
+  - [Changed](#changed-2)
+- [0.6.0 - 2026-11-15](#060---2026-11-15)
+  - [Added](#added-3)
+  - [Changed](#changed-3)
+  - [Notes for operators](#notes-for-operators)
+- [0.5.0 - 2026-11-15](#050---2026-11-15)
+  - [Added](#added-4)
+  - [Notes for operators](#notes-for-operators-1)
+- [0.4.0 - 2026-11-14](#040---2026-11-14)
+  - [Added](#added-5)
+  - [Notes for operators](#notes-for-operators-2)
+- [0.3.0 - 2026-11-14](#030---2026-11-14)
+  - [Added](#added-6)
+  - [Notes for operators](#notes-for-operators-3)
+- [0.2.0 - 2026-11-14](#020---2026-11-14)
+  - [Added](#added-7)
+  - [Notes for operators](#notes-for-operators-4)
+- [0.1.0 - 2026-11-13](#010---2026-11-13)
+  - [Added](#added-8)
+  - [Notes for operators](#notes-for-operators-5)
+
 All notable changes to these contracts. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) for the contract as a
@@ -9,6 +41,14 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Storage OpenAPI and hub role: `PATCH /v1/cameras/{camera}` accepts a login, flat as in
+  `PUT .../credentials`: `username` and `password` as a pair, or `use_login_of` naming another
+  camera of the node. The hub's `PATCH /cameras/{camera_id}` takes the same fields and forwards
+  them once. Write-only, never returned or logged.
+- Hub `NodeError` (502 `node_error`) and `NodeTimeout` (504 `node_timeout`) responses, next to the
+  existing `NodeUnreachable` (503 `node_unreachable`, `node_untrusted`), on every operation that calls a
+  storage node. A 404 `unknown_route` from the node is a 502 `node_error`, not a missing camera.
+  Additive: no response body or code of an existing answer changes.
 - Hub `UserSettings.language` (`Language`: `en` or `pt-BR`; null follows the instance) and
   `Appearance.default_language` (null follows the browser's language). Both are optional in
   writes; an omitted value keeps the stored one. A value outside the list is a 400
@@ -105,9 +145,47 @@ whole; each schema also carries its major version in its `$id`.
   the instance. An omitted `motion` in `PUT /settings/appearance` or `PUT /me/settings`
   keeps the stored value. Schema `hub/appearance` gains the optional `motion`, with valid
   and invalid fixtures.
+- Coverage `Interval` (hub and storage OpenAPI) gains the optional `segments` array of
+  `IntervalSegment` (`media_id`, `start_utc`, `duration_ms`) for each media ID of a recorded
+  interval. It lists the real start and length of the segments that overlap the requested
+  window. Answers without it stay valid, and readers keep the equal-division estimate for them.
+  The storage node no longer lists in `media_ids` the neighbours that lie outside the window.
+
+- Hub OpenAPI 0.9.0: `LiveSession` gains the optional `playlist_path`, the path of the session's HLS
+  playlist (`/api/v1/live-sessions/{session_id}/index.m3u8`). The hub sends it with every live session.
+- Hub OpenAPI 0.9.0 declares `GET /live-sessions/{session_id}/{name}`. The name `live.mp4` returns the
+  session's fragmented MP4 stream. Any other name returns a file of the HLS playlist. Only the session's
+  user or an administrator may read it.
+
+- The hub test suite compares the hub's route list with this document. A route the hub serves that this
+  document does not declare fails the test unless the route is listed as internal.
+- Hub OpenAPI: the routes that remove access (`PATCH` and `DELETE /users/{user_id}`, `approve`,
+  `reject`, `DELETE /users/{user_id}/sessions`, `PUT /users/{user_id}/grants`) can answer 503
+  `journal_unavailable`. The change is refused and the database is unchanged. `DELETE /cameras/{camera_id}`
+  answers 207 with status `partial` when the storage node removed the camera but the access journal
+  cannot record the grant revocations; repeating the request finishes the removal.
+- Hub OpenAPI: `POST /users/{user_id}/password-reset` and `PUT /me/password` can answer 503
+  `journal_unavailable`. The password is unchanged, and the change is recorded so a restored backup keeps it.
 
 ### Changed
 
+- Hub OpenAPI: `PATCH /cameras/{camera_id}` that changes the login (`username`, `password` or
+  `use_login_of`) needs a recent sign-in, as a change to `address`, `vendor` or `verify` already did.
+  Otherwise the answer is 403 `recent_sign_in_required`.
+- Hub OpenAPI: a camera login in create, probe, test, credentials and patch must have a username of
+  1 to 128 characters without ":" or a line break, and a password of 1 to 256 characters without a
+  line break. Other values are refused with 400 `invalid_request`, as the storage node refuses them.
+- Storage OpenAPI and hub role: `PATCH /v1/cameras/{camera}` refuses an address whose host
+  differs from the stored one (compared case-insensitively) with 422 `login_required` unless
+  the request carries a login. The stored login used to be reused on the new host. A port or
+  path change keeps the stored login.
+- Storage and hub OpenAPI: a camera the node's controller has no PTZ for answers 409 `ptz_unsupported`
+  without `Retry-After`, the same answer as a probe that found no PTZ. It answered 503 `ptz_unavailable`
+  with `Retry-After`. The 503 stays for a camera whose control connection is down.
+- Storage `replaceEmergencyIdentities` description: a snapshot stays in force only until it expires, so a
+  verifier from before a hub restore works on the node until a newer snapshot arrives. Description only.
+- Storage OpenAPI: a route the node does not serve answers 404 `unknown_route`. It answered `not_found`,
+  the code of a camera the node does not have. The `Error` example list names `unknown_route`.
 - Hub OpenAPI: the camera probe answer's `suggested` object names its second profile `sub`
   (it was `secondary`), matching `main`. Requests still accept `primary` and `secondary`
   as aliases of `main` and `sub`.
@@ -116,13 +194,24 @@ whole; each schema also carries its major version in its `$id`.
   used to be saved with a default port, so a camera on another port looked offline. An
   address with a port is unchanged, and existing cameras are not touched.
 - Vision OpenAPI `PtzCommand` requires `lease_id` and `sequence`, so a command without
-  them no longer validates. The vision document stays at version 0.3.0 in this
-  unreleased set.
+  them no longer validates.
 
 ### Removed
 
+- Vision OpenAPI: the live relay operations (`POST /v1/cameras/{camera}/live`, and `GET`, `PUT` and
+  `DELETE` on `/v1/live-sessions/{session}`) and their `LiveSession` and `LiveSessionRequest`
+  schemas. The vision node never implemented them and no code calls them; the video comes from the
+  storage node's live relay. The vision document stays at version 0.3.0 in this unreleased set.
 - Hub `UserNotifySettings.browser.system_notification`. Whether a browser shows notifications is
   chosen on each device, because the permission belongs to the browser.
+
+### Fixed
+
+- Hub OpenAPI: the live session routes describe the flow the hub runs. `GET /live-sessions/{session_id}`
+  returns the session as JSON (200) and is no longer a WebSocket upgrade. The video is read from
+  `GET /live-sessions/{session_id}/live.mp4` (fragmented MP4 for Media Source Extensions) and the HLS
+  playlist from `.../index.m3u8`. The live routes no longer list vision node calls the hub does not
+  make; the video comes from the storage node.
 
 ## [0.8.0] - 2026-11-15
 
