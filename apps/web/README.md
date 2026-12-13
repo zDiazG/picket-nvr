@@ -181,6 +181,18 @@ playlist length. When the stream is rebuilt after a failure, the player resumes 
 time it reported outside a seek. The position label shows the wall-clock time from the playlist. Stepping
 forward into the present returns to live.
 
+**Audio runs.** A playlist covers one audio run: complete audio, or video only. Within a run the
+sound control works as usual. A video-only run shows the note "No audio in this stretch" over the
+player and disables the sound control; the picture still plays. The note is read from the audio
+tracks the init segment declares (hls.js `BUFFER_CODECS`: `audio` or `audiovideo`). When a run ends
+and its playlist carries `#EXT-X-PICKET-NEXT:<ISO-8601 UTC>`, the player asks the camera page to
+start the next run at that wall-clock time, and the playback state (playing or paused) carries over.
+The tag is read from the playlist text in `LEVEL_LOADED` (`src/lib/archiveRun.ts`, `parseNextTag`);
+a playlist without it ends as before, and a NEXT that is not after the run's start is ignored so
+the player cannot loop. Live streams never continue this way. The timeline draws recorded time whose
+interval has `audio_complete: false` with a striped fill and a legend entry; a missing flag counts as
+complete audio, and `null` (no audio track, played video-only by the hub) counts as incomplete.
+
 **Playing a clip.** A marker or a click on a clip plays the clip file itself, the main stream
 in full HD (FHD), with its sound and the browser's controls. Stepping inside the clip stays on
 the file. Past its ends, the recording takes over.

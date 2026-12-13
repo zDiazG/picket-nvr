@@ -231,7 +231,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
           <div
             key={s.startMs}
             data-state={s.state}
-            className={`absolute inset-y-0 ${COLOR[s.state]}`}
+            className={`absolute inset-y-0 ${s.silent ? 'coverage-no-audio' : COLOR[s.state]}`}
             style={{ left: `${s.leftPct}%`, width: `${s.widthPct}%` }}
           />
         ))}
@@ -286,6 +286,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
         <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-rec" /> {tr('coverage.recorded')}</span>
+        <span className="inline-flex items-center gap-1"><i className="coverage-no-audio h-2 w-3 rounded-sm" /> {tr('coverage.noAudio')}</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-unc" /> {tr('coverage.uncertain')}</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-gap" /> {tr('coverage.gap')}</span>
       </div>

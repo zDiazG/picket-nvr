@@ -6,6 +6,8 @@ interface Props {
   blocked?: boolean;
   /** The pointer moved over the player a moment ago. */
   awake: boolean;
+  /** This stretch has no audio: the control is shown, but cannot switch sound on. */
+  silent?: boolean;
   volume: number;
   onToggle: () => void;
   onVolume: (volume: number) => void;
@@ -21,17 +23,20 @@ const CROSS = 'M16.5 9.5l5 5 M21.5 9.5l-5 5';
  * and comes back on hover. The button is a toggle (`aria-pressed` is the sound state). The
  * volume slider, with its percentage, exists only while sound is on.
  */
-export function AudioControl({ on, blocked = false, awake, volume, onToggle, onVolume }: Props) {
+export function AudioControl({ on, blocked = false, awake, silent = false, volume, onToggle, onVolume }: Props) {
   const tr = useT();
-  const title = blocked ? tr('audio.blocked') : on ? tr('audio.on') : tr('audio.off');
+  const title = silent ? tr('audio.none') : blocked ? tr('audio.blocked') : on ? tr('audio.on') : tr('audio.off');
   const shown = awake || blocked;
+  const active = on && !silent;
   const opacity = shown ? 'opacity-100' : on ? 'opacity-0' : 'opacity-60';
   return (
     <div className={`flex items-center gap-1.5 text-white transition-opacity duration-300 hover:opacity-100 focus-within:opacity-100 ${opacity}`}>
       <button
         type="button"
         aria-label={tr('audio.sound')}
-        aria-pressed={on}
+        aria-pressed={active}
+        aria-disabled={silent || undefined}
+        disabled={silent}
         title={title}
         onClick={onToggle}
         className="hit flex h-6 w-6 items-center justify-center rounded transition-transform duration-150 hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
@@ -48,10 +53,10 @@ export function AudioControl({ on, blocked = false, awake, volume, onToggle, onV
           className="drop-shadow-[0_0_2px_rgba(0,0,0,0.8)]"
         >
           <path d={SPEAKER} fill="rgba(0,0,0,0.4)" />
-          <path d={on ? WAVES : CROSS} fill="none" />
+          <path d={active ? WAVES : CROSS} fill="none" />
         </svg>
       </button>
-      {on && (
+      {active && (
         <span className="reveal flex items-center gap-1.5">
           <input
             type="range"

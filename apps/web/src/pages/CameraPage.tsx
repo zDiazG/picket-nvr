@@ -314,6 +314,8 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
             // Wall clock from the playlist when it has it; otherwise playlist time, which skips gaps.
             onTime={(sec, wall) => showPosition(wall ?? archive.fromMs + sec * 1000)}
             onFailure={(f) => setPlayError(failureText(f))}
+            // The run ended: the next audio run starts at its own playlist, from where this one stopped.
+            onRunEnd={play}
           />
         ) : (
           <LiveView key={id} cameraId={id} className="aspect-video w-full" mediaRef={setVideo} />

@@ -6,7 +6,7 @@ export const configs: unknown[] = [];
 /** Stand-in for hls.js: records what the player loads, never touches media. */
 export class FakeHls {
   static isSupported = () => true;
-  static Events = { ERROR: 'hlsError', MANIFEST_PARSED: 'hlsManifestParsed', LEVEL_LOADED: 'hlsLevelLoaded' };
+  static Events = { ERROR: 'hlsError', MANIFEST_PARSED: 'hlsManifestParsed', LEVEL_LOADED: 'hlsLevelLoaded', BUFFER_CODECS: 'hlsBufferCodecs' };
   static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
   playingDate: Date | null = null;
   handlers = new Map<string, (e: string, d: unknown) => void>();

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Interval } from '../api/types.ts';
+import { audioComplete } from './archiveRun.ts';
 import { API_BASE } from '../api/client.ts';
 import { locale } from '../i18n/index.ts';
 
@@ -207,6 +208,8 @@ export type BarState = Interval['state'];
 
 export interface BarSegment {
   state: BarState;
+  /** Recorded time whose audio is missing for the whole span. Only set on `recorded` segments. */
+  silent?: boolean;
   startMs: number;
   endMs: number;
   /** Position within the bar, 0 to 100. */
@@ -226,19 +229,27 @@ export function buildBar(intervals: readonly Interval[], fromMs: number, toMs: n
   if (!(toMs > fromMs)) return [];
   const span = toMs - fromMs;
 
-  const clipped: { s: number; e: number; state: BarState }[] = [];
+  // `segment` entries carry the audio flag of one coverage segment; the interval entry only sets the state.
+  const clipped: { s: number; e: number; state: BarState; segment: boolean; silent: boolean }[] = [];
   const cuts = new Set<number>([fromMs, toMs]);
-  for (const iv of intervals) {
-    const s = Math.max(parseUtc(iv.start_utc), fromMs);
-    const e = Math.min(parseUtc(iv.end_utc), toMs);
-    if (e <= s) continue;
-    clipped.push({ s, e, state: iv.state });
+  const add = (s0: number, e0: number, state: BarState, segment: boolean, silent: boolean) => {
+    const s = Math.max(s0, fromMs);
+    const e = Math.min(e0, toMs);
+    if (e <= s) return;
+    clipped.push({ s, e, state, segment, silent });
     cuts.add(s);
     cuts.add(e);
+  };
+  for (const iv of intervals) {
+    add(parseUtc(iv.start_utc), parseUtc(iv.end_utc), iv.state, false, false);
+    for (const seg of iv.segments ?? []) {
+      const s0 = parseUtc(seg.start_utc);
+      add(s0, s0 + seg.duration_ms, iv.state, true, !audioComplete(seg));
+    }
   }
   const points = [...cuts].sort((a, b) => a - b);
 
-  const raw: { state: BarState; startMs: number; endMs: number }[] = [];
+  const raw: { state: BarState; silent: boolean; startMs: number; endMs: number }[] = [];
   for (let i = 0; i + 1 < points.length; i++) {
     const a = points[i] as number;
     const b = points[i + 1] as number;
@@ -246,13 +257,18 @@ export function buildBar(intervals: readonly Interval[], fromMs: number, toMs: n
     for (const c of clipped) {
       if (c.s <= a && c.e >= b && PRIORITY[c.state] > PRIORITY[state]) state = c.state;
     }
+    // Recorded time is silent only when every recorded interval covering it lacks audio; any
+    // covering interval with audio makes the span audible.
+    const covering = clipped.filter((c) => c.segment && c.state === 'recorded' && c.s <= a && c.e >= b);
+    const silent = state === 'recorded' && covering.length > 0 && covering.every((c) => c.silent);
     const last = raw[raw.length - 1];
-    if (last && last.state === state) last.endMs = b;
-    else raw.push({ state, startMs: a, endMs: b });
+    if (last && last.state === state && last.silent === silent) last.endMs = b;
+    else raw.push({ state, silent, startMs: a, endMs: b });
   }
 
-  return raw.map((r) => ({
+  return raw.map(({ silent, ...r }) => ({
     ...r,
+    ...(silent ? { silent: true } : {}),
     leftPct: ((r.startMs - fromMs) / span) * 100,
     widthPct: ((r.endMs - r.startMs) / span) * 100,
   }));

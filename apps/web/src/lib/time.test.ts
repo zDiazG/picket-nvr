@@ -455,3 +455,53 @@ describe('the day a bar edge shows, at fixed instants', () => {
     }
   });
 });
+
+describe('buildBar silent recording', () => {
+  const from = Date.parse('2026-11-14T00:00:00Z');
+  const to = Date.parse('2026-11-14T06:00:00Z');
+  const H = 3_600_000;
+  /** A recorded interval split into one segment per flag, each an hour long, from `start`. */
+  const recSegs = (start: string, flags: (boolean | null | undefined)[]): Interval => {
+    const t0 = Date.parse(start);
+    const segments = flags.map((audio_complete, i) => ({
+      media_id: `m${i}`,
+      start_utc: new Date(t0 + i * H).toISOString(),
+      duration_ms: H,
+      ...(audio_complete === undefined ? {} : { audio_complete }),
+    }));
+    return { ...iv(start, new Date(t0 + flags.length * H).toISOString(), 'recorded'), segments } as Interval;
+  };
+
+  it('hatches only the segments whose audio is short', () => {
+    const bar = buildBar([recSegs('2026-11-14T00:00:00Z', [true, false])], from, to);
+    expect(bar.map((s) => [s.state, s.silent ?? false])).toEqual([
+      ['recorded', false],
+      ['recorded', true],
+      ['gap', false],
+    ]);
+  });
+
+  it('hatches a null segment (no audio track, played video-only) like short audio', () => {
+    const bar = buildBar([recSegs('2026-11-14T00:00:00Z', [null])], from, to);
+    expect(bar[0]).toMatchObject({ state: 'recorded', silent: true });
+  });
+
+  it('treats a missing flag as audible, so an older hub draws no hatch', () => {
+    const bar = buildBar([recSegs('2026-11-14T00:00:00Z', [undefined, undefined])], from, to);
+    expect(bar.every((s) => !s.silent)).toBe(true);
+  });
+
+  it('keeps time audible where an overlapping complete segment covers it', () => {
+    const silentPart = recSegs('2026-11-14T00:00:00Z', [false]);
+    const audiblePart = recSegs('2026-11-14T00:30:00Z', [true]);
+    const bar = buildBar([silentPart, audiblePart], from, to);
+    const silentAt = (ms: number) => bar.find((s) => s.startMs <= ms && ms < s.endMs)?.silent ?? false;
+    expect(silentAt(Date.parse('2026-11-14T00:10:00Z'))).toBe(true);
+    expect(silentAt(Date.parse('2026-11-14T00:45:00Z'))).toBe(false);
+  });
+
+  it('never hatches uncertain or gap time', () => {
+    const bar = buildBar([{ ...iv('2026-11-14T00:00:00Z', '2026-11-14T06:00:00Z', 'uncertain'), segments: [{ media_id: 'm', start_utc: '2026-11-14T00:00:00Z', duration_ms: 6 * H, audio_complete: false }] } as Interval], from, to);
+    expect(bar.every((s) => !s.silent)).toBe(true);
+  });
+});

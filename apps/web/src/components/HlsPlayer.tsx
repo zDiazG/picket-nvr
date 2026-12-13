@@ -1,9 +1,10 @@
 import type Hls from 'hls.js';
-import type { ErrorData, HlsConfig, LevelLoadedData } from 'hls.js';
+import type { BufferCodecsData, ErrorData, HlsConfig, LevelLoadedData } from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mseSupported, startMse } from '../lib/mse.ts';
 import { getAudioPreference, setAudioCamera, setAudioVolume, useAudioPreference } from '../lib/audio.ts';
 import { AudioControl } from './AudioControl.tsx';
+import { parseNextTag } from '../lib/archiveRun.ts';
 import { t, useT } from '../i18n/index.ts';
 
 export type PlayerStatus = 'loading' | 'playing' | 'reconnecting' | 'error';
@@ -79,6 +80,12 @@ interface Props {
    * inside that segment is reached by a seek, not by the playlist.
    */
   seekAt?: number;
+  /**
+   * An archive playlist ended and names the wall clock (ms) where the next audio run starts. The
+   * parent starts a new playlist there; it is not called for a live stream, nor for a NEXT that
+   * does not lie after the run's own start.
+   */
+  onRunEnd?: (wallMs: number) => void;
 }
 
 export const LIVE_CONFIG: Partial<HlsConfig> = {
@@ -120,7 +127,7 @@ export function backoffMs(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 15_000);
 }
 
-export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, mediaRef, onTime, onFailure, onStatus, seekAt }: Props) {
+export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, mediaRef, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
   const tr = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const setVideo = useCallback(
@@ -132,14 +139,17 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
   );
   const [status, setStatus] = useState<PlayerStatus>('loading');
   // Callbacks change on every render; keep the latest in refs so the stream is not rebuilt.
-  const cb = useRef({ onTime, onFailure, onStatus, seekAt });
+  const cb = useRef({ onTime, onFailure, onStatus, seekAt, onRunEnd });
   useEffect(() => {
-    cb.current = { onTime, onFailure, onStatus, seekAt };
+    cb.current = { onTime, onFailure, onStatus, seekAt, onRunEnd };
   });
+  // Audio presence of the stream, keyed by source so a new playlist starts with no answer yet.
+  const [codecs, setCodecs] = useState<{ src: string; silent: boolean } | null>(null);
+  const silentRun = !live && src !== null && codecs?.src === src && codecs.silent;
 
   // Sound. The preference is shared: this player is audible only when it is the camera named there.
   const pref = useAudioPreference();
-  const audible = audioId !== undefined && pref.camera === audioId;
+  const audible = audioId !== undefined && pref.camera === audioId && !silentRun;
   // The browser refuses sound before a user gesture (a reload resets that). Play muted then,
   // and the next gesture on the page enables it.
   const [blocked, setBlocked] = useState(false);
@@ -248,15 +258,29 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     const onWaiting = () => {
       if (!video.paused) set('loading');
     };
+    // The run ends at its last segment. Carry on where the next audio run starts, if the playlist says so.
+    const onEnded = () => {
+      if (live || disposed) return;
+      const next = nextRunAt;
+      if (next === null || next <= runStartAt) return;
+      disarmStall();
+      cb.current.onRunEnd?.(next);
+    };
+    // Where this playlist starts on the wall clock, and where the next run starts (from its NEXT tag).
+    let runStartAt = Number.NEGATIVE_INFINITY;
+    let nextRunAt: number | null = null;
     video.addEventListener('playing', onPlaying);
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('waiting', onWaiting);
     video.addEventListener('seeking', onSeeking);
     video.addEventListener('seeked', onSeeked);
+    video.addEventListener('ended', onEnded);
 
     // Moves the player to resumeAt. The playlist's first fragment carries the wall clock of the
     // playlist start, so the offset is the difference between the two.
     const seekToResume = (details: LevelLoadedData['details']) => {
+      runStartAt = details.fragments.find((f) => typeof f.programDateTime === 'number')?.programDateTime ?? Number.NEGATIVE_INFINITY;
+      nextRunAt = parseNextTag(details.m3u8);
       if (seeked || resumeAt === null) return;
       const offset = playlistOffset(details.fragments, resumeAt);
       if (offset === null) return;
@@ -358,6 +382,11 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
         play();
       });
       h.on(Hls.Events.LEVEL_LOADED, (_e, data: LevelLoadedData) => seekToResume(data.details));
+      h.on(Hls.Events.BUFFER_CODECS, (_e, data: BufferCodecsData) => {
+        // Audio is declared by the init segment: `audio` alone or `audiovideo`. Neither means video only.
+        const silent = data.audio === undefined && data.audiovideo === undefined;
+        setCodecs({ src, silent });
+      });
     };
 
     // Live video goes through the hub's low-latency stream when the browser can play it; HLS is
@@ -390,6 +419,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('seeking', onSeeking);
       video.removeEventListener('seeked', onSeeked);
+      video.removeEventListener('ended', onEnded);
       hls?.destroy();
       video.removeAttribute('src');
       video.load();
@@ -416,10 +446,16 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
           {status === 'error' && tr('player.unavailable')}
         </div>
       )}
+      {silentRun && (
+        <p className="pointer-events-none absolute bottom-2 left-2 z-10 rounded bg-black/60 px-2 py-1 text-xs text-white" role="note">
+          {tr('player.noAudio')}
+        </p>
+      )}
       {audioId !== undefined && (
         <div className="absolute bottom-2 right-2 z-10">
           <AudioControl
             awake={awake}
+            silent={silentRun}
             on={audible && !blocked}
             blocked={soundBlocked}
             volume={pref.volume}
