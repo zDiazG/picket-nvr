@@ -32,7 +32,16 @@ DOWN_HOLD_SECONDS = 30.0
 
 
 class StorageUnavailable(Exception):
-    """The node did not answer, or did not prove its identity."""
+    """The node did not answer, or did not prove its identity.
+
+    `reason` tells what the hub knows about the request: "refused" when the connection was never
+    made, so nothing reached the node; "timed_out" when the node may have received and applied it;
+    "unknown" for everything else, such as a dropped connection or an unreadable answer.
+    """
+
+    def __init__(self, message: str = "", reason: str = "unknown") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class StorageRefused(StorageUnavailable):
@@ -106,7 +115,7 @@ class StorageClient:
     async def _send(self, path: str, params: dict | None = None, headers: dict | None = None,
                     method: str = "GET", json_body: Any = None, probe: bool = False) -> httpx.Response:
         if not probe and self._clock() < self._down_until:
-            raise StorageUnavailable("storage node unreachable: it did not answer a moment ago")
+            raise StorageUnavailable("storage node unreachable: it did not answer a moment ago", reason="refused")
         request = self._client.build_request(method, path, params=params, headers=headers, json=json_body)
         try:
             response = await self._client.send(request, stream=True)
@@ -121,7 +130,15 @@ class StorageClient:
                     raise StorageRefused("the storage node certificate was not accepted") from exc
                 cause = cause.__cause__ or cause.__context__
             self._down_until = self._clock() + DOWN_HOLD_SECONDS
-            raise StorageUnavailable(f"storage node unreachable: {type(exc).__name__}") from exc
+            # A refused or timed-out connect never sent the request. A read or write timeout may have
+            # left it with the node, which can apply it even though the hub gave up waiting.
+            if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, ConnectionRefusedError)):
+                reason = "refused"
+            elif isinstance(exc, httpx.TimeoutException):
+                reason = "timed_out"
+            else:
+                reason = "unknown"
+            raise StorageUnavailable(f"storage node unreachable: {type(exc).__name__}", reason=reason) from exc
         self._down_until = 0.0
         try:
             stream = response.extensions.get("network_stream")
@@ -160,16 +177,18 @@ class StorageClient:
     async def get_json(self, path: str, params: dict | None = None) -> Any:
         return await self._json(await self._send(path, params))
 
-    async def write_json(self, method: str, path: str, body: dict | None, ok: tuple[int, ...] = (200, 201)) -> dict:
+    async def write_json(self, method: str, path: str, body: dict | None, ok: tuple[int, ...] = (200, 201),
+                         headers: dict | None = None) -> dict:
         """A camera write, probe or test. The body may hold a camera login: it is sent once over
         this mTLS connection and never logged or kept. Error statuses are raised with the node's
-        code and message, which never repeat a secret."""
-        return (await self.write_json_status(method, path, body, ok))[1]
+        code and message, which never repeat a secret. ``headers`` adds request headers, such as the
+        hub's request id for the node's log."""
+        return (await self.write_json_status(method, path, body, ok, headers))[1]
 
     async def write_json_status(self, method: str, path: str, body: dict | None,
-                                ok: tuple[int, ...] = (200, 201)) -> tuple[int, dict]:
+                                ok: tuple[int, ...] = (200, 201), headers: dict | None = None) -> tuple[int, dict]:
         """Like write_json, with the node's status, for routes whose 200 and 201 differ."""
-        response = await self._send(path, method=method, json_body=body)
+        response = await self._send(path, headers=headers, method=method, json_body=body)
         if response.status_code not in ok:
             raise await self._error(response)
         try:

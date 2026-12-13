@@ -113,12 +113,15 @@ def run_drill(archive: Path) -> Outcome:
             return Outcome(False, [f"restore refused: {exc}"], facts)
 
         counts = report["restored"]
-        facts["restored_media"] = counts["clips_restored"]
-        if report["media"]["state"] != "intact" or counts["clips_not_restored"] or counts["clips_skipped_existing"]:
+        restored = counts["clips_restored"] + counts["continuous_restored"]
+        facts["restored_media"] = restored
+        not_restored = counts["clips_not_restored"] + counts["continuous_not_restored"]
+        skipped = counts["clips_skipped_existing"] + counts["continuous_skipped_existing"]
+        if report["media"]["state"] != "intact" or not_restored or skipped:
             return Outcome(False, ["media was not restored intact: "
                                    + "; ".join(report["warnings"] or [report["media"]["detail"]])], facts)
-        if counts["clips_restored"] != len(snapshot):
-            return Outcome(False, [f"restored {counts['clips_restored']} media items, "
+        if restored != len(snapshot):
+            return Outcome(False, [f"restored {restored} media items, "
                                    f"the snapshot has {len(snapshot)}"], facts)
 
         index = Index(state / "index.sqlite3")

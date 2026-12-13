@@ -1,5 +1,12 @@
 # Documentation
 
+## Contents
+
+- [Guides and references](#guides-and-references)
+- [Component references](#component-references)
+
+## Guides and references
+
 | Page | Covers |
 | --- | --- |
 | [User guide](user-guide.md) | The web interface: sign-in, live view, recordings, the Media page, PTZ, cameras, users, settings. |
@@ -11,4 +18,8 @@
 | [Roadmap](roadmap.md) | Component status and planned work. |
 | [Reviews](reviews/) | Dated records, such as the [2026-11 security review](reviews/security-review-2026-11.md). They describe the code at their baseline commit, not now. |
 
-Configuration keys, commands and tests live in each component's README.
+## Component references
+
+- [Storage](../services/storage/README.md) and [Vision](../services/vision/README.md)
+- [Hub](../apps/hub/README.md) and [Web](../apps/web/README.md)
+- [Contracts](../contracts/README.md) and [integration checks](../tests/integration/README.md)

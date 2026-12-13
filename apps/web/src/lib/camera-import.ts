@@ -1,6 +1,6 @@
 import { TomlError, parse } from 'smol-toml';
 import { HubError, createCamera, deleteCamera, patchCamera } from '../api/client.ts';
-import type { CameraApplyResult, CameraConnection, CameraCreate, CameraPatch, StorageProfile } from '../api/types.ts';
+import type { CameraApplyResult, CameraConnection, CameraCredentials, CameraCreate, CameraPatch, StorageProfile } from '../api/types.ts';
 import { ADDRESS, IDENTIFIER, canonicalProfile, describeCameraError, type Profile } from './camera-admin.ts';
 import { t, tp, type MessageKey } from '../i18n/index.ts';
 
@@ -286,7 +286,8 @@ export interface ImportOutcome {
   id: string;
   name: string;
   action: 'create' | 'update' | 'remove';
-  status: 'done' | 'partial' | 'failed' | 'not-attempted';
+  /** login-required: the hub refused an address change without a login; nothing was written. */
+  status: 'done' | 'partial' | 'failed' | 'not-attempted' | 'login-required';
   message: string;
   result: CameraApplyResult | null;
 }
@@ -337,6 +338,8 @@ export async function applyPlan(
   o: PlanOptions,
   secrets: Secrets,
   onOutcome: (r: ImportOutcome) => void,
+  /** Logins for updates whose address changes host, by camera ID; sent with the address in the same PATCH. */
+  logins: ReadonlyMap<string, CameraCredentials> = new Map(),
 ): Promise<ImportOutcome[]> {
   const order = { create: 0, update: 1, remove: 2 } as const;
   const todo = actionable(plan).sort((a, b) => order[a.action as keyof typeof order] - order[b.action as keyof typeof order]);
@@ -371,7 +374,7 @@ export async function applyPlan(
             secrets.own.delete(c.id);
             result = await createCamera(body);
           } else if (action === 'update' && item.patch) {
-            await patchCamera(item.id, item.patch);
+            await patchCamera(item.id, { ...item.patch, ...(logins.get(item.id) ?? {}) });
           } else if (action === 'remove') {
             result = await deleteCamera(item.id);
           }
@@ -384,7 +387,11 @@ export async function applyPlan(
           };
         } catch (e) {
           if (e instanceof HubError && e.code === 'recent_sign_in_required') stopped = true;
-          outcome = { ...base, status: 'failed', message: describeCameraError(e), result: null };
+          if (e instanceof HubError && e.code === 'login_required') {
+            outcome = { ...base, status: 'login-required', message: t('import.outcome.loginRequired'), result: null };
+          } else {
+            outcome = { ...base, status: 'failed', message: describeCameraError(e), result: null };
+          }
         }
       }
       if (outcome.status !== 'done') incomplete = true;
