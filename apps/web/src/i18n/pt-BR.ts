@@ -223,6 +223,7 @@ export const ptBR: Record<MessageKey, string> = {
   'playback.notFound': 'Nenhuma gravação foi encontrada para este horário.',
   'playback.forbidden': 'Você não pode reproduzir esta gravação.',
   'playback.failed': 'Não foi possível reproduzir a gravação.',
+  'playback.stalled': 'A gravação deste período não pode ser reproduzida neste navegador. Escolha o horário novamente para tentar de novo.',
   'playback.clipFailed': 'Não foi possível reproduzir este clipe.',
   'playback.timeHint': 'Informe um horário como 14:05 ou 14:05:30.',
   'playback.futureTime': 'Esse horário ainda não chegou.',

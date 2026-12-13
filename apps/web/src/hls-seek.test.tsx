@@ -1,6 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HlsPlayer } from './components/HlsPlayer.tsx';
+import { HlsPlayer, playlistOffset } from './components/HlsPlayer.tsx';
 import { configs, instances, resetHls } from './test/hls-mock.ts';
 
 vi.mock('hls.js', async () => {
@@ -12,7 +12,7 @@ const PLAYLIST = '/api/v1/cameras/cam01/playlist?from=2026-11-14T10:09:30Z&to=20
 const LEVEL_LOADED = 'hlsLevelLoaded';
 const ERROR = 'hlsError';
 /** The playlist's first segment starts at 10:05:00 UTC and the playlist lasts 600 s. */
-const levelAt = (firstAt: number | null) => ({ details: { fragments: [{ programDateTime: firstAt }], totalduration: 600 } });
+const levelAt = (firstAt: number | null) => ({ details: { fragments: [{ start: 0, duration: 600, programDateTime: firstAt }], totalduration: 600 } });
 const at = (iso: string) => Date.parse(iso);
 
 function mount(seekAt?: number) {
@@ -101,3 +101,48 @@ describe('archive playback starts at the requested instant', () => {
     expect(video.currentTime).toBe(420);
   });
 });
+
+describe('playlist time from the wall clock', () => {
+  const ms = (iso: string) => Date.parse(iso);
+  // Three fragments with a 25 min hole in the wall clock: playlist time has no hole.
+  const gapped = [
+    { start: 0, duration: 300, programDateTime: ms('2026-11-14T10:00:00Z') },
+    { start: 300, duration: 300, programDateTime: ms('2026-11-14T10:05:00Z') },
+    { start: 600, duration: 300, programDateTime: ms('2026-11-14T10:30:00Z') },
+  ];
+
+  it('maps an instant after a wall clock gap to the fragment that holds it', () => {
+    // 10:31:00 is 60 s into the fragment that starts at 10:30:00, which starts at playlist 600 s.
+    expect(playlistOffset(gapped, ms('2026-11-14T10:31:00Z'))).toBe(660);
+  });
+
+  it('does not count the gap: the offset differs from the wall clock distance to the first fragment', () => {
+    // A first-fragment formula would give 1860 s, past the 900 s playlist.
+    const wallDistance = (ms('2026-11-14T10:31:00Z') - gapped[0]!.programDateTime) / 1000;
+    expect(wallDistance).toBe(1860);
+    expect(playlistOffset(gapped, ms('2026-11-14T10:31:00Z'))).toBe(660);
+  });
+
+  it('clamps an instant inside a gap to the end of the fragment before it', () => {
+    // 10:20:00 falls in the hole: the last fragment before it ends at 10:10:00 in wall time.
+    expect(playlistOffset(gapped, ms('2026-11-14T10:20:00Z'))).toBe(600);
+  });
+
+  it('starts at the first fragment when the instant is before the playlist', () => {
+    expect(playlistOffset(gapped, ms('2026-11-14T09:00:00Z'))).toBe(0);
+  });
+
+  it('returns null without program date times', () => {
+    expect(playlistOffset([{ start: 0, duration: 300, programDateTime: null }], ms('2026-11-14T10:00:00Z'))).toBeNull();
+  });
+
+  it('seeks a player through the gap to the playlist offset', async () => {
+    const video = mount(ms('2026-11-14T10:31:00Z'));
+    await hlsReady();
+    act(() =>
+      instances[0]!.emit(LEVEL_LOADED, { details: { fragments: gapped, totalduration: 900 } }),
+    );
+    expect(video.currentTime).toBe(660);
+  });
+});
+
