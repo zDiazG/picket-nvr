@@ -123,26 +123,6 @@ def tracks(init: bytes) -> dict[int, bytes]:
     return {track_id(trak): handler(trak) for trak in find(moov, b"trak")}
 
 
-def samples_per_track(moof: bytes) -> dict[int, int]:
-    """Sample count of every track that has a fragment (traf) in one `moof` box."""
-    counts: dict[int, int] = {}
-    moof_box = box_at(moof, 0)
-    if moof_box is None or moof_box.kind != b"moof" or moof_box.size != len(moof):
-        raise BoxError("the fragment is not one complete moof box")
-    for traf in find(moof_box, b"traf"):
-        tfhd = find(traf, b"tfhd")
-        if len(tfhd) != 1 or len(tfhd[0].payload) < 8:
-            raise BoxError("a fragment needs exactly one tfhd")
-        track = struct.unpack(">I", tfhd[0].payload[4:8])[0]
-        total = counts.get(track, 0)
-        for trun in find(traf, b"trun"):
-            if len(trun.payload) < 8:
-                raise BoxError("trun is too short")
-            total += struct.unpack(">I", trun.payload[4:8])[0]
-        counts[track] = total
-    return counts
-
-
 def _pack(kind: bytes, payload: bytes) -> bytes:
     size = 8 + len(payload)
     if size > 0xFFFFFFFF:
@@ -182,18 +162,60 @@ def without_tracks(init: bytes, drop: set[int]) -> bytes:
     return before + rebuilt + after
 
 
-def init_without_silent_audio(init: bytes, fragment: bytes) -> bytes | None:
-    """The initialization part without the audio tracks that have no sample in `fragment`, the first
-    `moof` of the segment, or None when every audio track has samples or nothing would remain.
-    A segment recorded while its audio input stalled declares an audio track that carries nothing;
-    players then wait for audio data that never comes. Removing the track from `moov` (and `trex`)
-    describes the media as it is. The fragments themselves are not changed."""
-    all_tracks = tracks(init)
-    audio = {track for track, kind in all_tracks.items() if kind == b"soun"}
-    if not audio:
-        return None
-    counts = samples_per_track(fragment)
-    silent = {track for track in audio if counts.get(track, 0) == 0}
-    if not silent or len(silent) == len(all_tracks):
-        return None
-    return without_tracks(init, silent)
+def drop_tracks_from_moof(moof: bytes, drop: set[int]) -> bytes:
+    """The `moof` box without the `traf` of the tracks in `drop`, its size corrected. The data of a
+    kept fragment stays in the `mdat` that follows, so the `trun` data offsets of the kept fragments
+    (relative to the start of the moof, the default base) move back by the bytes removed. A `tfhd`
+    with an explicit base data offset is refused: its offsets do not follow the moof."""
+    box = box_at(moof, 0)
+    if box is None or box.kind != b"moof" or box.size != len(moof):
+        raise BoxError("the fragment is not one complete moof box")
+    kept, dropping, moof_based = [], False, True
+    for child in children(moof, box.header, len(moof)):
+        if child.kind == b"traf":
+            track, base_is_moof = _traf_head(child)
+            moof_based = moof_based and base_is_moof
+            if track in drop:
+                dropping = True
+                continue
+        kept.append(child)
+    if dropping and not moof_based:
+        # Without default-base-is-moof a later fragment is based on the end of the one before it, and
+        # removing that fragment would move the base of the next one: such a moof is not rewritten.
+        raise BoxError("a fragment whose data offsets do not follow the moof is not rewritten")
+    body = b"".join(child.data for child in kept)
+    new_size = 8 + len(body)
+    removed = len(moof) - new_size
+    out = bytearray(struct.pack(">I4s", new_size, b"moof") + body)
+    if removed:
+        at = 8
+        for child in kept:
+            if child.kind == b"traf":
+                _shift_data_offsets(out, at, child, removed)
+            at += child.size
+    return bytes(out)
+
+
+def _traf_head(traf: Box) -> tuple[int, bool]:
+    """(track ID, whether the fragment's data offsets are based on the moof) of one traf. A tfhd with
+    an explicit base data offset is refused: its offsets do not follow the moof."""
+    tfhd = find(traf, b"tfhd")
+    if len(tfhd) != 1 or len(tfhd[0].payload) < 8:
+        raise BoxError("a fragment needs exactly one tfhd")
+    flags = int.from_bytes(tfhd[0].payload[1:4], "big")
+    if flags & 0x1:
+        raise BoxError("a tfhd with an explicit base data offset is not rewritten")
+    return struct.unpack(">I", tfhd[0].payload[4:8])[0], bool(flags & 0x20000)
+
+
+def _shift_data_offsets(out: bytearray, traf_at: int, traf: Box, removed: int) -> None:
+    """Subtract `removed` from the data offset of every trun of one kept fragment. `out` holds the
+    rewritten moof; `traf_at` is where this traf starts in it."""
+    for child in children(traf.data, traf.header):
+        if child.kind != b"trun":
+            continue
+        flags = int.from_bytes(child.data[9:12], "big")
+        if flags & 0x1:
+            at = traf_at + child.offset + 16   # box header, version and flags, sample count
+            value = struct.unpack(">i", bytes(out[at:at + 4]))[0]
+            out[at:at + 4] = struct.pack(">i", value - removed)

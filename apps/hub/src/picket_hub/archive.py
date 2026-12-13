@@ -5,15 +5,20 @@ Storage keeps one fragmented MP4 per segment, each with its own initialization p
 timestamps, so the segments are independent: the HLS playlist gives each one its own
 `EXT-X-MAP` byte range and an `EXT-X-DISCONTINUITY`. The hub reads the first bytes of a segment
 once to find where the initialization ends and caches the answer, because a segment never changes.
-A segment whose audio track has no sample in its first fragment (the recorder's audio input stalled)
-gets a rewritten initialization without that track, served at `/media/{id}/init`; see mp4.py.
 
 Storage coverage lists the media IDs of a recorded interval in time order. Current answers also
-carry `segments`, the real start and length of each of those media (see the contract's
-`IntervalSegment`), and the hub uses them as they are. An answer without `segments` comes from an
-older node: the hub then divides the interval by its segment count. That is exact for a run of
-equal segments and off by up to a segment's length otherwise, which hls.js tolerates because the
-media carries the real timestamps.
+carry `segments`, the real start and length of each of those media and whether its audio covers
+its picture (`audio_complete`, see the contract's `IntervalSegment`). The hub uses them as they
+are. An answer without `segments` or without `audio_complete` comes from an older node: its
+segments count as complete audio, which is how they play today.
+
+Audio runs. A browser source buffers only the time that every track of a playlist covers, and it
+cannot switch the set of tracks inside one playlist. A playlist therefore plays one run of
+consecutive segments of one audio class: complete audio (played as stored, with byte ranges), or
+video only (no audio track, or incomplete audio). A video-only segment's initialization drops its
+audio track, and its media is served by the hub with the audio fragments removed (`video_fragments`).
+The playlist ends with `#EXT-X-PICKET-NEXT`, the start of the first segment after the run, when the
+window has more segments; the client requests a new playlist from there.
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ import asyncio
 import math
 import struct
 from collections import OrderedDict
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -32,11 +38,11 @@ MAX_PLAYLIST_SPAN = timedelta(hours=24)
 COVERAGE_PADDING = timedelta(hours=1)
 PREFIX_BYTES = 64 * 1024
 MAX_INIT_BYTES = 1024 * 1024
-MAX_FRAGMENT_HEADER = 4 * 1024 * 1024
 MAX_COVERAGE_PAGES = 40
 MAX_SEGMENTS = 2000
 LAYOUT_CACHE = 20_000
 FETCH_CONCURRENCY = 8
+MAX_FRAGMENT_BYTES = 64 * 1024 * 1024   # one moof of a segment; a larger box is not read by this hub
 
 
 class MediaFormatError(ValueError):
@@ -83,9 +89,10 @@ def init_length(prefix: bytes) -> int | None:
 
 @dataclass(frozen=True)
 class Layout:
-    init: int                        # length of the stored initialization part
-    size: int                        # length of the stored file
-    init_bytes: bytes | None = None  # the initialization part to serve instead, when it differs from the file's
+    init: int                      # length of the stored initialization part
+    size: int                      # length of the stored file
+    init_bytes: bytes              # the stored initialization part
+    audio_tracks: frozenset[int]   # track IDs of the audio tracks it declares
 
 
 @dataclass(frozen=True)
@@ -94,10 +101,111 @@ class Entry:
     start: datetime
     end: datetime
     layout: Layout
+    audio: str                     # "none", "complete" or "incomplete" (see audio_state)
 
     @property
     def seconds(self) -> float:
         return (self.end - self.start).total_seconds()
+
+
+def audio_state(segment: dict) -> str:
+    """How the audio of a coverage segment stands: "complete", "incomplete", or "none" when the segment
+    has no audio track (`audio_complete` null). A segment without the field counts as complete, as
+    clients read a missing `audio_complete`."""
+    if "audio_complete" not in segment:
+        return "complete"
+    value = segment["audio_complete"]
+    if value is None:
+        return "none"
+    return "complete" if value else "incomplete"
+
+
+def is_video_only(entry: Entry) -> bool:
+    """A segment plays video only unless its audio covers its picture."""
+    return entry.audio != "complete"
+
+
+def runs(entries: list[Entry]) -> list[list[Entry]]:
+    """Consecutive entries of one audio class (see the module note). Boundaries fall on segment
+    boundaries only, and every run has at least one segment."""
+    found: list[list[Entry]] = []
+    for entry in entries:
+        if found and is_video_only(found[-1][-1]) == is_video_only(entry):
+            found[-1].append(entry)
+        else:
+            found.append([entry])
+    return found
+
+
+def video_init(layout: Layout) -> bytes:
+    """The initialization part without its audio tracks, as the video-only window declares it."""
+    if not layout.audio_tracks:
+        return layout.init_bytes
+    return mp4.without_tracks(layout.init_bytes, set(layout.audio_tracks))
+
+
+class _Reader:
+    """The bytes of an upstream stream, taken in order. It holds one chunk beyond what it is asked for."""
+
+    def __init__(self, chunks: AsyncIterator[bytes]) -> None:
+        self.chunks = chunks
+        self.buffer = bytearray()
+        self.done = False
+
+    async def fill(self, need: int) -> bool:
+        while len(self.buffer) < need and not self.done:
+            try:
+                self.buffer += await self.chunks.__anext__()
+            except StopAsyncIteration:
+                self.done = True
+        return len(self.buffer) >= need
+
+    def take(self, count: int) -> bytes:
+        taken = bytes(self.buffer[:count])
+        del self.buffer[:count]
+        return taken
+
+
+async def video_fragments(chunks: AsyncIterator[bytes], drop: set[int]) -> AsyncIterator[bytes]:
+    """The fragments of one segment (everything after its initialization part), with the fragments of
+    the tracks in `drop` removed. Each moof is rewritten (mp4.drop_tracks_from_moof); every other box
+    passes through as it arrives. Memory holds one moof and one chunk at a time."""
+    reader = _Reader(chunks)
+    while True:
+        if not await reader.fill(8):
+            if reader.buffer:
+                raise MediaFormatError("the segment ends inside a box")
+            return
+        size, kind = struct.unpack(">I4s", bytes(reader.buffer[:8]))
+        header = 8
+        if size == 1:
+            if not await reader.fill(16):
+                raise MediaFormatError("the segment ends inside a box")
+            size = struct.unpack(">Q", bytes(reader.buffer[8:16]))[0]
+            header = 16
+        if 0 < size < header:
+            raise MediaFormatError("a box has an impossible size")
+        if kind == b"moof":
+            if size == 0 or size > MAX_FRAGMENT_BYTES:
+                raise MediaFormatError("a fragment is not of a size this hub rewrites")
+            if not await reader.fill(size):
+                raise MediaFormatError("the segment ends inside a fragment")
+            try:
+                yield mp4.drop_tracks_from_moof(reader.take(size), drop)
+            except mp4.BoxError as exc:
+                raise MediaFormatError(str(exc)) from None
+            continue
+        yield reader.take(header)
+        remaining = None if size == 0 else size - header
+        while remaining is None or remaining > 0:
+            if not await reader.fill(1):
+                if remaining is None:
+                    return
+                raise MediaFormatError("the segment ends inside a box")
+            count = len(reader.buffer) if remaining is None else min(len(reader.buffer), remaining)
+            yield reader.take(count)
+            if remaining is not None:
+                remaining -= count
 
 
 class Archive:
@@ -120,50 +228,23 @@ class Archive:
             if want >= MAX_INIT_BYTES or want >= total:
                 raise MediaFormatError("the initialization part is not where it should be")
             want *= 4
-        rewritten = await self._silent_audio_init(media_id, prefix, length, total)
-        found = Layout(init=length, size=total, init_bytes=rewritten)
+        init = prefix[:length]
+        try:
+            tracks = mp4.tracks(init)
+        except mp4.BoxError as exc:
+            raise MediaFormatError(str(exc)) from None
+        found = Layout(init=length, size=total, init_bytes=init,
+                       audio_tracks=frozenset(track for track, kind in tracks.items() if kind == b"soun"))
         self._layouts[media_id] = found
         while len(self._layouts) > LAYOUT_CACHE:
             self._layouts.popitem(last=False)
         return found
 
-    async def _silent_audio_init(self, media_id: str, prefix: bytes, at: int, total: int) -> bytes | None:
-        """The initialization part without audio tracks that the first fragment leaves empty, or None
-        when the stored one is right. `at` is where the first fragment starts; the fragment is read
-        only as far as its own header says."""
-        try:
-            if b"soun" not in mp4.tracks(prefix[:at]).values():
-                return None   # no audio track: nothing to decide, so no further read
-            fragment = await self._first_fragment(media_id, prefix, at, total)
-            return None if fragment is None else mp4.init_without_silent_audio(prefix[:at], fragment)
-        except mp4.BoxError:
-            return None   # an unreadable fragment leaves the segment as stored, as before
-
-    async def _first_fragment(self, media_id: str, prefix: bytes, at: int, total: int) -> bytes | None:
-        """The first `moof` box, from offset `at` of the medium, or None when the medium ends first or
-        the box is larger than MAX_FRAGMENT_HEADER. The prefix is extended by ranged reads only."""
-        while True:
-            header = mp4.box_header(prefix, at)
-            if header is None:
-                want = at + 16
-            else:
-                kind, size, _ = header
-                if kind != b"moof" or size > MAX_FRAGMENT_HEADER:
-                    return None
-                if at + size <= len(prefix):
-                    return prefix[at:at + size]
-                want = at + size
-            if want > total:
-                return None
-            data, total = await self.storage.media_prefix(media_id, want)
-            if len(data) < want:   # the node did not return what it was asked for
-                return None
-            prefix = data
-
-    async def segments(self, camera: str, start: datetime, end: datetime) -> list[tuple[str, datetime, datetime]]:
-        """(media_id, start, end) of every verified segment that overlaps [start, end), in time order."""
+    async def segments(self, camera: str, start: datetime, end: datetime) -> list[tuple[str, datetime, datetime, str]]:
+        """(media_id, start, end, audio state) of every verified segment that overlaps [start, end), in
+        time order."""
         low, high = start - COVERAGE_PADDING, end + COVERAGE_PADDING
-        found: list[tuple[str, datetime, datetime]] = []
+        found: list[tuple[str, datetime, datetime, str]] = []
         cursor = None
         for _ in range(MAX_COVERAGE_PAGES):
             page = await self.storage.coverage(camera, format_utc(low), format_utc(high), cursor)
@@ -177,14 +258,14 @@ class Archive:
                         s = parse_utc(segment["start_utc"])
                         e = s + timedelta(milliseconds=segment["duration_ms"])
                         if e > start and s < end:
-                            found.append((segment["media_id"], s, e))
+                            found.append((segment["media_id"], s, e, audio_state(segment)))
                     continue
                 first, last = parse_utc(interval["start_utc"]), parse_utc(interval["end_utc"])
                 step = (last - first) / len(ids)
                 for index, media_id in enumerate(ids):
                     s, e = first + step * index, first + step * (index + 1)
                     if e > start and s < end:
-                        found.append((media_id, s, e))
+                        found.append((media_id, s, e, "complete"))
             cursor = page.get("next_cursor")
             if not cursor:
                 break
@@ -212,26 +293,43 @@ class Archive:
                     return None
 
         layouts = await asyncio.gather(*(one(item[0]) for item in wanted))
-        return [Entry(m, s, e, layout) for (m, s, e), layout in zip(wanted, layouts) if layout is not None]
+        return [Entry(m, s, e, layout, audio)
+                for (m, s, e, audio), layout in zip(wanted, layouts) if layout is not None]
+
+
+def iso_ms(moment: datetime) -> str:
+    """ISO 8601 UTC with milliseconds and a Z, as the playlist's program date times and NEXT tag carry it."""
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
 def hls_playlist(entries: list[Entry], media_base: str) -> str:
-    """An HLS VOD playlist (protocol version 7) with one EXT-X-MAP and one byte range per segment."""
-    target = max(1, math.ceil(max((e.seconds for e in entries), default=1)))
+    """An HLS VOD playlist (protocol version 7) of the first run of `entries` (see runs). A complete-audio
+    run gets one EXT-X-MAP byte range of the medium and one EXT-X-BYTERANGE per segment. A video-only run
+    names the video init and video routes of each segment instead; those carry no byte ranges and no
+    audio. When entries after the run remain in the window, EXT-X-PICKET-NEXT names the start of the
+    first of them, so a client can request the next playlist from there."""
+    groups = runs(entries)
+    run = groups[0] if groups else []
+    target = max(1, math.ceil(max((e.seconds for e in run), default=1)))
     lines = ["#EXTM3U", "#EXT-X-VERSION:7", f"#EXT-X-TARGETDURATION:{target}", "#EXT-X-MEDIA-SEQUENCE:0",
              "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS"]
-    for entry in entries:
-        uri = f"{media_base}/{entry.media_id}"
-        if entry.layout.init_bytes is None:
-            init_map = f'#EXT-X-MAP:URI="{uri}",BYTERANGE="{entry.layout.init}@0"'
+    only_video = bool(run) and is_video_only(run[0])
+    for entry in run:
+        if only_video:
+            uri = f"{media_base}/{entry.media_id}/video"
+            init_map = f'#EXT-X-MAP:URI="{media_base}/{entry.media_id}/video/init"'
         else:
-            init_map = f'#EXT-X-MAP:URI="{uri}/init"'   # the rewritten initialization, served whole
+            uri = f"{media_base}/{entry.media_id}"
+            init_map = f'#EXT-X-MAP:URI="{uri}",BYTERANGE="{entry.layout.init}@0"'
         lines += ["#EXT-X-DISCONTINUITY",
                   init_map,
-                  f"#EXT-X-PROGRAM-DATE-TIME:{entry.start.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3]}Z",
-                  f"#EXTINF:{entry.seconds:.3f},",
-                  f"#EXT-X-BYTERANGE:{entry.layout.size - entry.layout.init}@{entry.layout.init}",
-                  uri]
+                  f"#EXT-X-PROGRAM-DATE-TIME:{iso_ms(entry.start)}",
+                  f"#EXTINF:{entry.seconds:.3f},"]
+        if not only_video:
+            lines.append(f"#EXT-X-BYTERANGE:{entry.layout.size - entry.layout.init}@{entry.layout.init}")
+        lines.append(uri)
+    if len(groups) > 1:
+        lines.append(f"#EXT-X-PICKET-NEXT:{iso_ms(groups[1][0].start)}")
     lines.append("#EXT-X-ENDLIST")
     return "\n".join(lines) + "\n"
 

@@ -309,8 +309,8 @@ the journal; a restore then removes that access, which fails closed.
     `restream.live_relays`, default 4). At most two stills are made at once, and a frame is reused for 5 s.
 - **Archive.** `GET /cameras/{id}/coverage` relays storage coverage for a window of at most 31 days.
   `GET /cameras/{id}/playlist?from&to`
-  (at most 24 h) returns an HLS VOD playlist, or the contract's JSON object when the request says
-  `Accept: application/json`. Storage keeps independent fMP4 segments, each with its own initialization
+  (at most 24 h) returns an HLS VOD playlist of one audio run (see Audio runs), or the contract's JSON
+  object when the request says `Accept: application/json`. Storage keeps independent fMP4 segments, each with its own initialization
   part and timestamps starting at 0, so every entry has `EXT-X-DISCONTINUITY`, its own `EXT-X-MAP`
   (`BYTERANGE init@0`), an `EXT-X-BYTERANGE` for the fragments and an `EXT-X-PROGRAM-DATE-TIME`.
   Wall-clock time is per segment, so a gap in the footage never shortens the timeline. The JSON form adds
@@ -324,13 +324,16 @@ the journal; a restore then removes that access, which fails closed.
   interval is divided evenly across its media IDs. That split is exact for equal segments and off by
   up to a few seconds at the end of a run. Playback is unaffected either way, since the media carries
   its own timestamps.
-- **Segments without audio samples.** Some stored segments declare an audio track in their
-  initialization part but hold no audio sample, because the recorder's audio input stalled. A
-  player that waits for that track never starts. For a segment with an audio track, the hub
-  reads its first fragment once (cached with the segment's layout), and for such a segment serves the initialization part with the audio track
-  removed from `moov` and `mvex`. The playlist names that initialization at
-  `GET /media/{id}/init` (no byte range); the fragments are still read from `GET /media/{id}`.
-  Segments with audio samples, and video-only segments, are served as stored.
+- **Audio runs.** A browser source cannot switch track sets inside one playlist, and a segment whose
+  audio stops before its picture stalls playback. A playlist therefore covers one run of consecutive
+  segments of one audio class: complete audio (`audio_complete` true, or the field missing, as older
+  nodes answer), played as stored with byte ranges; or video only (`audio_complete` false, or null when
+  the segment has no audio track). A video-only segment is served through `GET /media/{id}/video/init`
+  (its initialization part with the audio track removed) and `GET /media/{id}/video` (its fragments,
+  with the audio fragment of each moof removed, streamed; `Range` is ignored). A video-only run declares
+  no `mp4a`. When segments of the window follow the run, the playlist ends with
+  `#EXT-X-PICKET-NEXT:<ISO 8601 UTC>` before `EXT-X-ENDLIST`, the start of the first of them; a client
+  requests the next playlist from that time. The playlist lists only the run.
 - **Storage node failures.** Each route that calls the storage node reports a failure with one code:
   - `503` `node_unreachable`: the connection was refused, so the node received nothing. Retry in 5 seconds.
   - `504` `node_timeout`: the node did not answer in time. It may still have applied the request, so check
