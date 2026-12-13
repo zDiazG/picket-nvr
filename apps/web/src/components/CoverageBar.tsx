@@ -158,7 +158,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
                 </span>
                 {g.items.length > 1 && (
                   <span
-                    className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-0.5 text-[9px] font-semibold leading-none text-white"
+                    className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-0.5 text-[9px] font-semibold leading-none text-accent-fg"
                     data-testid="marker-count"
                   >
                     {g.items.length}
