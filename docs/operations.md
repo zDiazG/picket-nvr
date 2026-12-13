@@ -1,5 +1,22 @@
 # Operations
 
+## Contents
+
+- [Installing a storage node](#installing-a-storage-node)
+- [Vision role](#vision-role)
+- [Hub role](#hub-role)
+- [Release virtual environments](#release-virtual-environments)
+- [The media root](#the-media-root)
+- [One recorder per camera](#one-recorder-per-camera)
+- [Sound in the continuous archive](#sound-in-the-continuous-archive)
+- [The state directory](#the-state-directory)
+- [The API after a reboot](#the-api-after-a-reboot)
+- [Upgrade and rollback between releases](#upgrade-and-rollback-between-releases)
+- [Backup and restore](#backup-and-restore)
+- [Coverage and restore drills](#coverage-and-restore-drills)
+- [Soak and drills](#soak-and-drills)
+- [Release bundles](#release-bundles)
+
 This page covers installing the storage, vision and hub roles with the deploy tool, and
 upgrades and rollback of the storage node. Configuration keys are described in each
 component's README.
@@ -202,7 +219,7 @@ backup is recorded, when the link points at neither release of the recorded upgr
 previous release directory is gone. State written since the upgrade is discarded.
 
 The storage restore runs against an empty scratch media root. A pre-upgrade archive holds no media,
-so the restore exits 0 without a warning. An archive that carries clips or a media range reports
+so the restore exits 0 without a warning when the credentials it names are still on the host. An archive that carries clips or a media range reports
 `media root missing: clips were not restored` and exits 3, and rollback accepts that as a completed
 restore with a warning.
 
@@ -224,11 +241,12 @@ as the service user. It refuses while the unit runs unless `--online` is given.
 `picket-deploy restore --archive PATH [--replace]` restores an archive that lies inside
 `/var/lib/picket`. Credentials are never in an archive, only their names, and have to be put
 back by hand; a restore lists the missing ones as a warning.
+Use the isolated restore drill below to validate an archive before restoring persistent state.
 
 | Role | The archive holds | Left out |
 | --- | --- | --- |
 | storage | state databases except the media index, configuration, clips named with `--clip` or `--segment-id`, and the media of one camera for a range when `--media-camera`, `--media-start` and `--media-end` are given | the rest of the media; see [services/storage/README.md](../services/storage/README.md#backup-and-restore) |
-| hub | online copy of `hub.sqlite3`, the one-time setup token while it exists, configuration | `live/` (open live sessions) |
+| hub | online copy of `hub.sqlite3`, the one-time setup token while it exists, the access journal (`access-journal.jsonl`), configuration | `live/` (open live sessions) |
 | vision | `alerts.json`, the layout marker, configuration | clip spool and cache, `status.json`, the restreamer configuration |
 
 A media range is for the storage role only. Its times are UTC with a zone, the end is

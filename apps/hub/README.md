@@ -1,5 +1,16 @@
 # Hub
 
+## Contents
+
+- [Status](#status)
+- [Run](#run)
+  - [First run and accounts](#first-run-and-accounts)
+  - [Configuration](#configuration)
+- [Backup](#backup)
+- [How it works](#how-it-works)
+- [Test](#test)
+- [License](#license)
+
 The Picket NVR hub. It serves the web interface and the browser API under
 `/api/v1`, owns accounts and sessions, turns the camera's live stream from the storage node into
 a low-latency MP4 stream and HLS, and plays the 24/7 recording kept by the storage node.
@@ -16,7 +27,7 @@ reauthentication, user and grant administration, the audit log, the registration
 cameras and camera management (add, edit, delete, 24/7 profile, login, probe, port discovery, stream test), live
 view (low-latency MP4 and HLS), PTZ and presets, manual capture and clip listing, coverage,
 archive playlist, media relay, still image, the node list and node health, the system overview,
-the instance appearance, per-user preferences, `/health`, `/about`.
+the instance appearance, per-user preferences, browser notification settings, `/health`, `/about`.
 Every other operation of the contract answers `501` with the standard error body.
 
 Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`POST`, `PATCH` and
@@ -24,7 +35,8 @@ Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`PO
 logs, metrics, camera motion, vision node, audio on the HLS fallback, WebSocket live transport,
 sending mail. The hub talks to one storage node.
 
-The deploy tool has no hub role yet, so the steps below are manual.
+For service installation and upgrades, use the [deploy tool Hub role](../../docs/operations.md#hub-role).
+The steps below run the hub manually.
 
 ## Run
 
@@ -109,8 +121,10 @@ the file is owned by the service user.
 
 `examples/hub.toml` shows the usual keys with their values. Keys it leaves out, with their
 defaults: `storage.timeout_seconds` (15), `live.start_timeout_seconds` (20), `live.ffmpeg` and
-`live.ffprobe` (`ffmpeg` and `ffprobe`), `session.recent_sign_in_seconds` (900) and
-`session.secure_cookie` (`true`; `false` is for plain-HTTP lab use only).
+`live.ffprobe` (`ffmpeg` and `ffprobe`), `session.recent_sign_in_seconds` (900), `session.idle_seconds` (43200, 12 hours),
+`session.absolute_seconds` (2592000, 30 days) and `session.secure_cookie` (`true`; `false` is for plain-HTTP lab use only).
+A session ends after `idle_seconds` without a request that renews it, and in any case at
+`absolute_seconds` after sign-in. Background checks, such as a stream asking again for its session, do not renew it.
 
 The storage node is reached over mutual TLS with the
 hub certificate issued by the deploy tool (role `hub`). The hub trusts only the configured CA and
@@ -350,7 +364,7 @@ the journal; a restore then removes that access, which fails closed.
   camera; it forwards the command to the storage node over mutual TLS, which probes the camera over
   ONVIF and bounds every move. A vision node would come first, but the hub knows none yet. The node's
   refusals keep their code: `409` `ptz_unsupported`, `zoom_unsupported`, `presets_unsupported`,
-  `ptz_busy`, `presets_full` (a save would exceed 256 presets); `404` `preset_not_found`; `503` `ptz_unavailable` (the control connection is down, with `Retry-After`) or `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
+  `ptz_busy`, `presets_full` (a save would exceed 256 presets), and the lease codes `ptz_control_expired`, `ptz_control_superseded` and `stale_ptz_command`; `404` `preset_not_found`; `503` `ptz_unavailable` (the control connection is down, with `Retry-After`) or `node_unreachable`. `capabilities` (`ptz`, `zoom`, `presets`) in camera bodies come from the node's
   camera list, cached for 10 seconds. After a failed refresh the last list is kept for 60 seconds, then
   the capabilities read false. Commands are limited to 10
   per second and 100 per minute per user and camera (`429`, `Retry-After`). `POST /cameras/{id}/ptz/control`

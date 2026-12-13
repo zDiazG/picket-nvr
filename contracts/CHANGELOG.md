@@ -1,5 +1,37 @@
 # Changelog
 
+## Contents
+
+- [Unreleased](#unreleased)
+  - [Added](#added)
+  - [Changed](#changed)
+  - [Removed](#removed)
+- [0.8.0 - 2026-11-15](#080---2026-11-15)
+  - [Added](#added-1)
+  - [Changed](#changed-1)
+- [0.7.0 - 2026-11-15](#070---2026-11-15)
+  - [Added](#added-2)
+  - [Changed](#changed-2)
+- [0.6.0 - 2026-11-15](#060---2026-11-15)
+  - [Added](#added-3)
+  - [Changed](#changed-3)
+  - [Notes for operators](#notes-for-operators)
+- [0.5.0 - 2026-11-15](#050---2026-11-15)
+  - [Added](#added-4)
+  - [Notes for operators](#notes-for-operators-1)
+- [0.4.0 - 2026-11-14](#040---2026-11-14)
+  - [Added](#added-5)
+  - [Notes for operators](#notes-for-operators-2)
+- [0.3.0 - 2026-11-14](#030---2026-11-14)
+  - [Added](#added-6)
+  - [Notes for operators](#notes-for-operators-3)
+- [0.2.0 - 2026-11-14](#020---2026-11-14)
+  - [Added](#added-7)
+  - [Notes for operators](#notes-for-operators-4)
+- [0.1.0 - 2026-11-13](#010---2026-11-13)
+  - [Added](#added-8)
+  - [Notes for operators](#notes-for-operators-5)
+
 All notable changes to these contracts. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) for the contract as a

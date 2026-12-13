@@ -1,5 +1,13 @@
 # Vision node
 
+## Contents
+
+- [Status](#status)
+- [Code layout](#code-layout)
+- [Run](#run)
+- [Test](#test)
+- [License](#license)
+
 The Picket NVR vision node, in Python. Today it records: it reads each camera's main
 stream once and hands the footage to the storage node. Motion detection, object detection,
 snapshots and PTZ are not built yet.

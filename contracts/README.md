@@ -1,5 +1,15 @@
 # Contracts
 
+## Contents
+
+- [What is here](#what-is-here)
+- [Validate locally](#validate-locally)
+- [Versioning](#versioning)
+- [What JSON Schema does not check](#what-json-schema-does-not-check)
+- [Certificate identity rule](#certificate-identity-rule)
+- [Known limits](#known-limits)
+- [License](#license)
+
 Versioned contracts between Picket NVR components: JSON Schemas for files and
 configuration, and OpenAPI 3.1 documents for node-to-node HTTP. Components
 validate their configuration and files against these schemas, and test their

@@ -1,5 +1,34 @@
 # Web interface
 
+## Contents
+
+- [Features](#features)
+  - [Accounts and sign-in](#accounts-and-sign-in)
+  - [Users (admin)](#users-admin)
+  - [Cameras (admin)](#cameras-admin)
+  - [Live grid (/)](#live-grid-)
+  - [Sound](#sound)
+  - [Camera page (/camera/{id})](#camera-page-cameraid)
+  - [Clip titles](#clip-titles)
+  - [Media page (/media)](#media-page-media)
+  - [Events and exports](#events-and-exports)
+  - [Notifications](#notifications)
+  - [Side menu, themes and shell](#side-menu-themes-and-shell)
+  - [Animations](#animations)
+- [Pages](#pages)
+- [Languages](#languages)
+- [Develop](#develop)
+  - [Mock mode](#mock-mode)
+  - [API types](#api-types)
+- [Build and serve](#build-and-serve)
+- [Import configuration](#import-configuration)
+- [Hub dependencies](#hub-dependencies)
+- [Planned, not built](#planned-not-built)
+- [Contract gaps (hub.openapi.yaml 0.9.0)](#contract-gaps-hubopenapiyaml-090)
+- [Status](#status)
+- [Continuous integration](#continuous-integration)
+- [License](#license)
+
 The Picket NVR web interface, built with TypeScript, React, Vite and Tailwind. The hub
 serves the production build.
 
@@ -146,7 +175,10 @@ do too. Markers of expired footage are dimmed.
   and reload. Remove the key to go back.
 
 **Playing a recording.** The archive plays through `/cameras/{id}/playlist?from&to` (HLS, from
-the 24/7 sub stream). The position label shows the wall-clock time from the playlist. Stepping
+the 24/7 sub stream). The player starts at the requested instant: it seeks to that time's offset in
+the playlist, measured from the wall-clock time of the first fragment, and the offset is capped at the
+playlist length. When the stream is rebuilt after a failure, the player resumes at the last wall-clock
+time it reported outside a seek. The position label shows the wall-clock time from the playlist. Stepping
 forward into the present returns to live.
 
 **Playing a clip.** A marker or a click on a clip plays the clip file itself, the main stream

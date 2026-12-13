@@ -1,5 +1,11 @@
 # Roadmap
 
+## Contents
+
+- [Component status](#component-status)
+- [Before the first release](#before-the-first-release)
+- [Planned](#planned)
+
 What is built, how far each component is validated, and what is planned. Planned items are not
 behavior; the guides describe only what is built.
 
@@ -11,17 +17,18 @@ behavior; the guides describe only what is built.
 | Storage | Implemented and tested. Runs on a real host with one physical camera. |
 | Hub | First usable build. Part of the contract answers `501`. Talks to one storage node. |
 | Web | Built and served by the hub. Some pages are checked only against a mock hub. |
-| Deploy tool | Storage, vision and hub roles, each with backup, restore, upgrade and rollback. Vision and hub are tested on a fake host only. |
+| Deploy tool | Storage, vision and hub roles, each with backup, restore, upgrade and rollback. Storage and hub have been installed on real hosts. The vision role still needs a real deployment check. |
 | Vision | Capture, upload, spool and local fallback are implemented and tested. Detection is not built. Not part of the hub and storage integration test. |
 
 ## Before the first release
 
-- A 72-hour coverage run and a restore drill on real footage.
-- The hub installed through the deploy tool on the running host, with a backup taken by it.
+- Meet the coverage target in a new 72-hour window after investigating recording interruptions.
+- Restore real footage from an archive made by the running storage node. A drill using copied segments has passed.
+- Verify timeline playback through the proxy, including seeks and playback across segment boundaries.
 - A release bundle to install from, and a quick start that uses it.
 
 The findings of the [2026-11 security review](reviews/security-review-2026-11.md) are resolved;
-the review lists how each one was closed.
+the review lists the resolutions and the code areas that still need a review.
 
 ## Planned
 

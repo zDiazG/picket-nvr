@@ -1,5 +1,30 @@
 # Storage node
 
+## Contents
+
+- [Status](#status)
+- [Requirements](#requirements)
+- [Configuration](#configuration)
+- [Running the service](#running-the-service)
+- [Setting up a node](#setting-up-a-node)
+- [Recording](#recording)
+- [Media layout and index](#media-layout-and-index)
+- [Retention and recovery](#retention-and-recovery)
+- [Alerts](#alerts)
+- [Restreamer](#restreamer)
+- [Live relay](#live-relay)
+- [Manual capture](#manual-capture)
+- [Camera commands](#camera-commands)
+- [Camera management API](#camera-management-api)
+- [PTZ for the hub](#ptz-for-the-hub)
+- [Node API](#node-api)
+- [Media route](#media-route)
+- [HLS playback check](#hls-playback-check)
+- [Emergency access](#emergency-access)
+- [Backup and restore](#backup-and-restore)
+- [Tests](#tests)
+- [License](#license)
+
 The Picket NVR storage node, in Python. It records each camera around the clock
 from the profile its configuration names (normally the sub stream), applies
 retention, accepts clips and fallback segments from the vision node and verifies them.
@@ -134,7 +159,8 @@ every tick (60 seconds by default). Recording continues in the meantime.
 - Stopping sends SIGINT, so FFmpeg closes the open segment. SIGKILL follows after 30
   seconds. Each child runs in its own process group, and the group is reaped on every
   exit path.
-- A recorder that raises is restarted with a backoff from 1 to 30 seconds. After a
+- A recorder that raises is restarted with a backoff from 1 to 30 seconds. A recorder that ran
+  60 seconds or more before it raised starts the backoff over at 1 second. After a
   failed run, the staging leftovers that play are published.
 - Each camera's counts, restarts and last error appear in `status.json`.
 
@@ -547,7 +573,8 @@ checksum. The manifest detects damage and partial copies. It is not a signature.
 
 `python3 -m picket_storage.backup restore ARCHIVE --state-dir DIR --config-dir DIR --media-root DIR`
 restores into a scratch media root. `--media-root` is required. A restore into the live
-root named in the archive is refused with exit 2, and nothing is written. The command
+root named in the archive is refused with exit 2, and nothing is written. So is a target inside
+that root, or a target that contains it, compared by path and by device and inode. The command
 also refuses a damaged archive, an archive from another instance's media root, and a busy
 target. `--replace` moves the existing state and configuration aside with a timestamp.
 Nothing is deleted.
@@ -559,8 +586,9 @@ python3 -m picket_storage.backup restore /var/lib/picket/backup/cam01-range.tar 
 
 Exit status is 0 for success, 3 for a restore with warnings and 2 for a refusal. A root
 with no media marker, or a root that does not exist, is not refused. The state and the
-configuration are restored, the media is skipped, and the exit status is 3. That is also
-the status of a clips-only archive restored into a root with no media. Skipped media is
+configuration are restored and the media is skipped. The exit status is 3 when the archive holds
+media, which includes a clips-only archive restored into a root with no media. An archive with no
+media exits 0 in that case, unless credentials are missing. Skipped media is
 counted in `clips_not_restored` and `continuous_not_restored`. The deploy tool accepts
 exit 3 from a restore.
 
