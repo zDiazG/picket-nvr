@@ -24,7 +24,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import VERSION
-from .archive import Archive, MAX_PLAYLIST_SPAN, format_utc, hls_playlist, json_playlist, parse_utc
+from .archive import Archive, MAX_PLAYLIST_SPAN, MediaFormatError, format_utc, hls_playlist, json_playlist, parse_utc
 from .accounts_api import account_routes
 from .access_journal import JournalError
 from .auth import Accounts, AccountError, Session, Throttle, User, utc
@@ -620,13 +620,32 @@ def create_app(config: Config) -> FastAPI:
         return Response(hls_playlist(entries, f"{API}/media"), media_type="application/vnd.apple.mpegurl",
                         headers={"Cache-Control": "private, no-store"})
 
-    @api.get("/media/{media_id}")
-    async def media(media_id: str, request: Request, session: SessionDep):
+    async def may_play(media_id: str, session: Session) -> None:
         if not UUID.match(media_id):
             raise ApiError(404, "not_found", "no such media")
         found = await run_in_threadpool(hub.accounts.media_access, media_id)
         if found is None or not await run_in_threadpool(hub.accounts.may_play_media, session.user, *found):
             raise ApiError(404, "not_found", "no such media")
+
+    @api.get("/media/{media_id}/init")
+    async def media_init(media_id: str, session: SessionDep):
+        """The initialization part of a segment whose stored one declares an audio track that carries
+        no samples. Served only for those segments; the playlist names this URI for them alone."""
+        await may_play(media_id, session)
+        try:
+            layout = await hub.archive.layout(media_id)
+        except (StorageUnavailable, StorageStatus) as exc:
+            raise storage_error(exc) from None
+        except MediaFormatError:
+            raise ApiError(404, "not_found", "no such media") from None
+        if layout.init_bytes is None:
+            raise ApiError(404, "not_found", "this medium has no rewritten initialization")
+        return Response(layout.init_bytes, media_type="video/mp4",
+                        headers={"Cache-Control": "private, max-age=300"})
+
+    @api.get("/media/{media_id}")
+    async def media(media_id: str, request: Request, session: SessionDep):
+        await may_play(media_id, session)
         wanted = request.headers.get("range")
         if wanted is not None and not RANGE.match(wanted):
             raise ApiError(400, "invalid_range", "only a single bytes=start-end range is supported")

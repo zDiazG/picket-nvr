@@ -1206,6 +1206,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media/{media_id}/init": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rewritten initialization part of one segment, served whole.
+         * @description Served only for a segment whose stored initialization part declares an audio track that carries no sample in the segment's first fragment (the recorder's audio input stalled). The hub then serves the initialization part with that audio track removed, and the playlist names this URI in EXT-X-MAP without a byte range. The fragments are still read from /api/v1/media/{media_id}. Other segments answer 404; their initialization part is a byte range of the medium. The access check is the one of the media route. The answer is private and cached for at most five minutes.
+         */
+        get: operations["readMediaInit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events": {
         parameters: {
             query?: never;
@@ -5319,6 +5339,34 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            502: components["responses"]["NodeError"];
+            503: components["responses"]["NodeUnreachable"];
+            504: components["responses"]["NodeTimeout"];
+        };
+    };
+    readMediaInit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                media_id: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The initialization part of the segment, without the audio track. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            410: components["responses"]["Gone"];
             502: components["responses"]["NodeError"];
             503: components["responses"]["NodeUnreachable"];
             504: components["responses"]["NodeTimeout"];

@@ -324,6 +324,13 @@ the journal; a restore then removes that access, which fails closed.
   interval is divided evenly across its media IDs. That split is exact for equal segments and off by
   up to a few seconds at the end of a run. Playback is unaffected either way, since the media carries
   its own timestamps.
+- **Segments without audio samples.** Some stored segments declare an audio track in their
+  initialization part but hold no audio sample, because the recorder's audio input stalled. A
+  player that waits for that track never starts. For a segment with an audio track, the hub
+  reads its first fragment once (cached with the segment's layout), and for such a segment serves the initialization part with the audio track
+  removed from `moov` and `mvex`. The playlist names that initialization at
+  `GET /media/{id}/init` (no byte range); the fragments are still read from `GET /media/{id}`.
+  Segments with audio samples, and video-only segments, are served as stored.
 - **Storage node failures.** Each route that calls the storage node reports a failure with one code:
   - `503` `node_unreachable`: the connection was refused, so the node received nothing. Retry in 5 seconds.
   - `504` `node_timeout`: the node did not answer in time. It may still have applied the request, so check

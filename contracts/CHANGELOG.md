@@ -171,6 +171,9 @@ whole; each schema also carries its major version in its `$id`.
   cannot record the grant revocations; repeating the request finishes the removal.
 - Hub OpenAPI: `POST /users/{user_id}/password-reset` and `PUT /me/password` can answer 503
   `journal_unavailable`. The password is unchanged, and the change is recorded so a restored backup keeps it.
+- Hub OpenAPI: `GET /media/{media_id}/init` serves the initialization part of a segment whose stored one
+  declares an audio track that carries no sample. The playlist names this URI in `EXT-X-MAP` for those
+  segments only, without a byte range. Other segments answer 404. Additive: no existing route changes.
 
 ### Changed
 
