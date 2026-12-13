@@ -221,6 +221,7 @@ export const en = {
   'playback.notFound': 'No recording was found for this time.',
   'playback.forbidden': 'You may not play this recording.',
   'playback.failed': 'The recording could not be played.',
+  'playback.stalled': 'The recording for this period cannot be played in this browser. Pick the time again to retry.',
   'playback.clipFailed': 'This clip could not be played.',
   'playback.timeHint': 'Enter a time like 14:05 or 14:05:30.',
   'playback.futureTime': 'That time has not happened yet.',

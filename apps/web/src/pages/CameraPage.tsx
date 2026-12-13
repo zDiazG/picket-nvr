@@ -24,6 +24,7 @@ const QUICK_SECONDS = 10;
 const DEFAULT_STEP_SECONDS = 60;
 
 export function failureText(f: PlayerFailure): string {
+  if (f.stalled) return t('playback.stalled');
   if (f.httpStatus === 410) return t('playback.expired');
   if (f.httpStatus === 404) return t('playback.notFound');
   if (f.httpStatus === 403 || f.httpStatus === 401) return t('playback.forbidden');

@@ -12,6 +12,37 @@ export interface PlayerFailure {
   /** HTTP status of the failing manifest or fragment request, when there was one. */
   httpStatus: number | null;
   message: string;
+  /** The archive played no frame in STALL_MS: the recording cannot be decoded in this browser. */
+  stalled?: boolean;
+}
+
+/**
+ * How long an archive may stay without a frame before the player gives up. Measured on a working
+ * 24/7 playlist that starts playing about 14 s after load, with about 70 non-fatal append errors
+ * before it does, so a short timeout or an error count would reject it.
+ */
+export const STALL_MS = 30_000;
+
+/** A fragment of the playlist as hls.js reports it: its place in playlist time and its wall clock. */
+export interface PlaylistFragment {
+  start: number;
+  duration: number;
+  programDateTime?: number | null;
+}
+
+/**
+ * Playlist time (seconds) of a wall-clock instant. Playlist time leaves out gaps, so the offset
+ * comes from the last fragment that starts at or before the instant, not from the first fragment:
+ * the offset inside that fragment is clamped to the fragment. Null when no fragment carries a
+ * program date time, since then there is no wall clock to map from.
+ */
+export function playlistOffset(fragments: PlaylistFragment[], targetMs: number): number | null {
+  const dated = fragments.filter((f): f is PlaylistFragment & { programDateTime: number } => typeof f.programDateTime === 'number');
+  if (dated.length === 0) return null;
+  let frag = dated[0]!;
+  for (const f of dated) if (f.programDateTime <= targetMs) frag = f;
+  const within = Math.min(Math.max((targetMs - frag.programDateTime) / 1000, 0), frag.duration);
+  return frag.start + within;
 }
 
 interface Props {
@@ -198,9 +229,18 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     const onPlaying = () => {
       attempt = 0;
       mediaRecovered = false;
+      disarmStall();
       set('playing');
     };
+    // A seek by the viewer starts the stall clock again; data already there at the new position stops it.
+    const onSeeking = () => {
+      if (!live) armStall();
+    };
+    const onSeeked = () => {
+      if (coveredNow()) disarmStall();
+    };
     const onTimeUpdate = () => {
+      if (coveredNow()) disarmStall();
       const wall = hls?.playingDate?.getTime() ?? null;
       if (seeked && wall !== null && !video.seeking) resumeAt = wall;
       cb.current.onTime?.(video.currentTime, wall);
@@ -211,16 +251,40 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     video.addEventListener('playing', onPlaying);
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('waiting', onWaiting);
+    video.addEventListener('seeking', onSeeking);
+    video.addEventListener('seeked', onSeeked);
 
     // Moves the player to resumeAt. The playlist's first fragment carries the wall clock of the
     // playlist start, so the offset is the difference between the two.
     const seekToResume = (details: LevelLoadedData['details']) => {
       if (seeked || resumeAt === null) return;
-      const firstAt = details.fragments[0]?.programDateTime;
-      if (firstAt === null || firstAt === undefined) return;
+      const offset = playlistOffset(details.fragments, resumeAt);
+      if (offset === null) return;
       seeked = true;
-      const offset = Math.max(0, (resumeAt - firstAt) / 1000);
       video.currentTime = Number.isFinite(details.totalduration) ? Math.min(offset, details.totalduration) : offset;
+      armStall();
+    };
+
+    // Archive stall: no frame for STALL_MS after the playlist loads or after a seek means the
+    // recording cannot be decoded here. Live streams are not watched this way.
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    const disarmStall = () => clearTimeout(stallTimer);
+    const armStall = () => {
+      disarmStall();
+      if (live) return;
+      stallTimer = setTimeout(() => {
+        if (disposed) return;
+        hls?.destroy();
+        hls = null;
+        fail({ httpStatus: null, message: '', stalled: true });
+      }, STALL_MS);
+    };
+    // A frame is ready at the current position: the stream is moving, so there is no stall.
+    const coveredNow = () => {
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.buffered.start(i) <= video.currentTime && video.currentTime < video.buffered.end(i)) return true;
+      }
+      return false;
     };
 
     // The browser's own HLS: the last choice, for a browser without Media Source Extensions.
@@ -238,6 +302,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       hls?.destroy();
       hls = null;
       seeked = false;
+      disarmStall();
       set(attempt === 0 ? 'loading' : 'reconnecting');
 
       // Order: hls.js, then the browser's HLS. hls.js is only fetched where Media Source Extensions
@@ -289,6 +354,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       h.loadSource(src);
       h.attachMedia(video);
       h.on(Hls.Events.MANIFEST_PARSED, () => {
+        armStall();
         play();
       });
       h.on(Hls.Events.LEVEL_LOADED, (_e, data: LevelLoadedData) => seekToResume(data.details));
@@ -318,9 +384,12 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       disposed = true;
       stopMse?.();
       clearTimeout(retryTimer);
+      disarmStall();
       video.removeEventListener('playing', onPlaying);
       video.removeEventListener('timeupdate', onTimeUpdate);
       video.removeEventListener('waiting', onWaiting);
+      video.removeEventListener('seeking', onSeeking);
+      video.removeEventListener('seeked', onSeeked);
       hls?.destroy();
       video.removeAttribute('src');
       video.load();
