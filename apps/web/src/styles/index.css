@@ -15,10 +15,10 @@
   --tok-accent-text: #ffffff;
   --tok-danger: #c0302d;
   --tok-ok: #1f9d55;
-  --rec: #1f9d55;
+  --rec: #15803d;
   --unc: #c98a00;
   --gap: #e2a3a3;
-  --cont: #0d9488;
+  --cont: #0f766e;
   color-scheme: light;
 }
 :root[data-theme-base='graphite'],
@@ -37,6 +37,7 @@
   --unc: #e0a526;
   --gap: #7d333b;
   --cont: #14b8a6;
+  --on-status: #0b0d10;
   color-scheme: dark;
 }
 :root[data-theme-base='amoled'] {
@@ -54,10 +55,10 @@
   --tok-accent-text: #ffffff;
   --tok-danger: #c0302d;
   --tok-ok: #1f9d55;
-  --rec: #1f9d55;
+  --rec: #15803d;
   --unc: #c98a00;
   --gap: #e2a3a3;
-  --cont: #0d9488;
+  --cont: #0f766e;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -76,6 +77,7 @@
     --unc: #e0a526;
     --gap: #7d333b;
     --cont: #14b8a6;
+    --on-status: #0b0d10;
     color-scheme: dark;
   }
 }
