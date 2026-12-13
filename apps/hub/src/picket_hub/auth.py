@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import base64
 import re
@@ -16,7 +17,7 @@ from datetime import datetime, timezone
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
-from .access_journal import FILE_NAME as JOURNAL_FILE, AccessJournal
+from .access_journal import FILE_NAME as JOURNAL_FILE, AccessJournal, JournalError
 from .config import SessionConfig
 from .common_passwords import COMMON_PASSWORDS
 from .db import Database
@@ -304,6 +305,35 @@ class Accounts:
             self.journal.record("user", user_id=user_id, deleted=True)
             db.execute("DELETE FROM users WHERE id=?", (user_id,))
 
+    @contextlib.contextmanager
+    def _password_transaction(self, user_id: str, password_hash: str, emergency_hash: str,
+                              must_change: bool | None):
+        """One immediate transaction that journals a password change before the database changes, then yields the
+        connection for the update. The previous hash, verifier and must-change flag are read in the same transaction.
+        If the change fails after the entry is written, a compensating entry with the previous values is written
+        (best effort): the database keeps the old password, so the journal must say so too. When that entry cannot
+        be written either, the journal keeps the new password; the README says so. A None must_change keeps the
+        stored flag."""
+        journaled, previous = False, None
+        try:
+            with self.db.connect() as db:
+                previous = db.execute("SELECT password_hash, emergency_verifier, must_change_password FROM users "
+                                      "WHERE id=?", (user_id,)).fetchone()
+                if previous is None:
+                    raise NotFound()
+                flag = bool(previous["must_change_password"]) if must_change is None else must_change
+                self.journal.record("password", user_id=user_id, password_hash=password_hash,
+                                    emergency_verifier=emergency_hash, must_change_password=flag)
+                journaled = True
+                yield db
+        except BaseException:
+            if journaled:
+                with contextlib.suppress(JournalError):
+                    self.journal.record("password", user_id=user_id, password_hash=previous["password_hash"],
+                                        emergency_verifier=previous["emergency_verifier"],
+                                        must_change_password=bool(previous["must_change_password"]))
+            raise
+
     def reset_password(self, user_id: str, password: str) -> None:
         """An admin sets a temporary password; the user must change it at next sign-in."""
         with self.db.connect() as db:
@@ -313,9 +343,7 @@ class Accounts:
         check_password(password, row["user_name"])
         password_hash = hash_password(password)
         emergency_hash = emergency_verifier(password)
-        with self.db.connect() as db:
-            self.journal.record("password", user_id=user_id, password_hash=password_hash,
-                                emergency_verifier=emergency_hash, must_change_password=True)
+        with self._password_transaction(user_id, password_hash, emergency_hash, True) as db:
             db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, must_change_password=1, "
                        "updated_utc=? WHERE id=?", (password_hash, emergency_hash, utc(self.now()), user_id))
             db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
@@ -331,9 +359,7 @@ class Accounts:
         check_password(new, row["user_name"])
         password_hash = hash_password(new)
         emergency_hash = emergency_verifier(new)
-        with self.db.connect() as db:
-            self.journal.record("password", user_id=session.user.id, password_hash=password_hash,
-                                emergency_verifier=emergency_hash, must_change_password=False)
+        with self._password_transaction(session.user.id, password_hash, emergency_hash, False) as db:
             db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, must_change_password=0, "
                        "updated_utc=? WHERE id=?", (password_hash, emergency_hash, utc(self.now()), session.user.id))
             db.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (session.user.id, session.token_hash))
@@ -355,13 +381,11 @@ class Accounts:
         password_hash = hash_password(password)
         emergency_hash = emergency_verifier(password)
         with self.db.connect() as db:
-            row = db.execute("SELECT id, must_change_password FROM users WHERE user_name=?", (user_name,)).fetchone()
-            if row is None:
-                raise AccountError("no such user")
-            # The command sets the password only, so the must-change flag is journaled as it is stored.
-            self.journal.record("password", user_id=row["id"], password_hash=password_hash,
-                                emergency_verifier=emergency_hash,
-                                must_change_password=bool(row["must_change_password"]))
+            row = db.execute("SELECT id FROM users WHERE user_name=?", (user_name,)).fetchone()
+        if row is None:
+            raise AccountError("no such user")
+        # The command sets the password only, so the stored must-change flag is journaled and kept.
+        with self._password_transaction(row["id"], password_hash, emergency_hash, None) as db:
             db.execute("UPDATE users SET password_hash=?, emergency_verifier=?, updated_utc=? WHERE id=?",
                        (password_hash, emergency_hash, utc(self.now()), row["id"]))
             db.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
