@@ -355,9 +355,11 @@ To add several cameras from a file, select **Import configuration**. This is for
 
 Admins can change a camera on its page under **Cameras**:
 
-- **Settings**: change the name or the 24/7 recording profile, then select **Save changes**. A new
-  profile applies to new recordings only. The storage node tests the stream and keeps the old
+- **Settings**: change the name, the address or the 24/7 recording profile, then select **Save changes**.
+  A new profile applies to new recordings only. The storage node tests the stream and keeps the old
   profile if the test fails.
+- **Address**: a change of port or path keeps the stored login. A change of host needs the camera
+  login, and the page asks for it when the save is refused. The stored login is never sent to a new host.
 - **Camera login**: type a new user name and password, then select **Change login**. The stored
   login is never shown.
 - **Remove camera...**: opens a confirmation. Select **Remove camera** to confirm. Recordings

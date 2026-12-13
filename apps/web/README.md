@@ -175,7 +175,10 @@ do too. Markers of expired footage are dimmed.
   and reload. Remove the key to go back.
 
 **Playing a recording.** The archive plays through `/cameras/{id}/playlist?from&to` (HLS, from
-the 24/7 sub stream). The position label shows the wall-clock time from the playlist. Stepping
+the 24/7 sub stream). The player starts at the requested instant: it seeks to that time's offset in
+the playlist, measured from the wall-clock time of the first fragment, and the offset is capped at the
+playlist length. When the stream is rebuilt after a failure, the player resumes at the last wall-clock
+time it reported outside a seek. The position label shows the wall-clock time from the playlist. Stepping
 forward into the present returns to live.
 
 **Playing a clip.** A marker or a click on a clip plays the clip file itself, the main stream
