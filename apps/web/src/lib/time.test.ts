@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Interval } from '../api/types.ts';
+import { FUTURE_MS, edgeForDay, presentEnd } from './window.ts';
 import {
   DAY,
   HOUR,
@@ -8,6 +9,7 @@ import {
   archiveWindow,
   buildBar,
   dayBounds,
+  dayOfEdge,
   fractionAt,
   formatUtc,
   formatDuration,
@@ -420,5 +422,36 @@ describe('fitTickLabels', () => {
     const out = fitTickLabels(ticks, 360);
     expect(out[1]?.label).toBeNull();
     expect(JSON.stringify(ticks)).toBe(before);
+  });
+});
+
+describe('the day a bar edge shows, at fixed instants', () => {
+  // Sao Paulo keeps UTC-3 all year; New York has DST, so its spring and autumn days are 23 and 25 hours.
+  const SP = 'America/Sao_Paulo';
+  const NY = 'America/New_York';
+  // 21:30 on 14 November in Sao Paulo: the bar's right edge is four hours later, past local midnight.
+  const NOW = Date.parse('2026-11-15T00:30:00Z');
+
+  it('shows today while following the present, also after local midnight of the edge', () => {
+    expect(dayOfEdge(presentEnd(NOW), FUTURE_MS, SP)).toBe('2026-11-14');
+  });
+
+  it('types a clock time on the day the picker shows', () => {
+    const day = dayOfEdge(presentEnd(NOW), FUTURE_MS, SP);
+    // 20:30 on that day is before now, so it is a playable time, not a future one.
+    expect(parseClock('20:30', day, SP)).toBe(Date.parse('2026-11-14T23:30:00Z'));
+    expect(parseClock('20:30', day, SP)!).toBeLessThan(NOW);
+  });
+
+  it('shows the picked day when a past day is pinned', () => {
+    const pinned = edgeForDay('2026-11-13', NOW, SP);
+    expect(dayOfEdge(pinned, FUTURE_MS, SP)).toBe('2026-11-13');
+    expect(parseClock('10:00', dayOfEdge(pinned, FUTURE_MS, SP), SP)).toBe(Date.parse('2026-11-13T13:00:00Z'));
+  });
+
+  it('keeps the picked day across DST changes, where the day is 23 or 25 hours long', () => {
+    for (const day of ['2026-03-08', '2026-11-01', '2026-07-04']) {
+      expect(dayOfEdge(edgeForDay(day, NOW, NY), FUTURE_MS, NY)).toBe(day);
+    }
   });
 });

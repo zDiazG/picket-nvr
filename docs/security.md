@@ -1,5 +1,13 @@
 # Security
 
+## Contents
+
+- [Browser to hub: sessions and CSRF](#browser-to-hub-sessions-and-csrf)
+- [Node mTLS](#node-mtls)
+- [Emergency access on the storage node](#emergency-access-on-the-storage-node)
+- [Loopback RTSP without authentication](#loopback-rtsp-without-authentication)
+- [The root helper](#the-root-helper)
+
 This page lists the trust boundaries in the code as it is, and what each one does and does
 not protect. Details and limits are in the component READMEs. The code-level check of these claims, with its findings, is in [2026-11 security review](reviews/security-review-2026-11.md).
 
@@ -10,7 +18,10 @@ not protect. Details and limits are in the component READMEs. The code-level che
   `session.secure_cookie = false` drops `Secure` and renames it `picket_session`; that is
   for lab use without TLS.
 - The database stores only a hash of each session token. Sign-out deletes the session on the
-  server.
+  server. A session ends after `session.idle_seconds` (12 hours) without a request that renews it,
+  and at `session.absolute_seconds` (30 days) after sign-in. Background checks do not renew it.
+  Disabling or demoting an account, resetting its password and an administrator ending its sessions
+  end them at once.
 - Each session has its own CSRF token. A request that changes state needs that token in
   `X-CSRF-Token` and an `Origin` equal to `public_origin` or one of `extra_origins`.
 - Failed sign-ins are limited in 15-minute windows: 5 per user name and address, 5 per
@@ -27,6 +38,9 @@ not protect. Details and limits are in the component READMEs. The code-level che
   password instead. Account and admin changes are in the audit log, and so are the admin's camera
   probe, discover and stream test calls. A user's own display preferences and notification choices
   are not audited.
+- The access journal (`access-journal.jsonl`, private to the service user) records revocations and
+  password changes so that a restored backup keeps them. It holds the stored password hashes and
+  emergency verifiers, not plaintext passwords.
 - An open live stream asks again every 30 seconds whether its viewer may still watch. A revoked
   grant, a disabled account or a signed-out session ends the stream within that time.
 - Every response carries a content security policy with `script-src 'self'`.

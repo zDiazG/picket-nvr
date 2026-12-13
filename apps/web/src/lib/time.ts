@@ -165,6 +165,14 @@ export function addDays(ymd: string, n: number): string {
   return `${String(d.getUTCFullYear()).padStart(4, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
+/**
+ * The day a bar edge shows. An edge sits `paddingMs` past the end of its day (the bar shows a few
+ * hours of the future), so the day is the one that holds the moment just before that padding.
+ */
+export function dayOfEdge(endMs: number, paddingMs: number, timeZone: string): string {
+  return ymdOf(endMs - paddingMs - 1, timeZone);
+}
+
 export interface DayBounds {
   startMs: number;
   /** Start of the next local day; the range is half-open. 23 to 25 hours after start across DST. */

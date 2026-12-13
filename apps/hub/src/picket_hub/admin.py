@@ -14,6 +14,7 @@ import os
 import sys
 from pathlib import Path
 
+from .access_journal import JournalError
 from .auth import AccountError, Accounts, DEFAULT_GRANT
 from .config import ConfigError, load
 from .db import Database
@@ -61,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise AccountError("that camera is not in the configuration")
             accounts.grant(args.name, args.camera, DEFAULT_GRANT)
             print(f"granted {', '.join(DEFAULT_GRANT)} on {args.camera} to {args.name}")
-    except (ConfigError, AccountError) as exc:
+    except (ConfigError, AccountError, JournalError) as exc:
         print(f"picket_hub.admin: {exc}", file=sys.stderr)
         return 1
     return 0

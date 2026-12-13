@@ -1,5 +1,30 @@
 # Storage node
 
+## Contents
+
+- [Status](#status)
+- [Requirements](#requirements)
+- [Configuration](#configuration)
+- [Running the service](#running-the-service)
+- [Setting up a node](#setting-up-a-node)
+- [Recording](#recording)
+- [Media layout and index](#media-layout-and-index)
+- [Retention and recovery](#retention-and-recovery)
+- [Alerts](#alerts)
+- [Restreamer](#restreamer)
+- [Live relay](#live-relay)
+- [Manual capture](#manual-capture)
+- [Camera commands](#camera-commands)
+- [Camera management API](#camera-management-api)
+- [PTZ for the hub](#ptz-for-the-hub)
+- [Node API](#node-api)
+- [Media route](#media-route)
+- [HLS playback check](#hls-playback-check)
+- [Emergency access](#emergency-access)
+- [Backup and restore](#backup-and-restore)
+- [Tests](#tests)
+- [License](#license)
+
 The Picket NVR storage node, in Python. It records each camera around the clock
 from the profile its configuration names (normally the sub stream), applies
 retention, accepts clips and fallback segments from the vision node and verifies them.
@@ -84,6 +109,10 @@ camera, then the scrub and the HTTPS API. A maintenance tick runs every 60 secon
 The service stops on SIGTERM or SIGINT, after it has published the open segments.
 A refused start exits with status 78.
 
+The service writes its log to standard error at INFO level. The level has no setting. PTZ
+command lines are INFO. The emergency timer-stop line is DEBUG and does not appear by default.
+The PTZ lines are described in the [operator guide](../../docs/operator-guide.md#ptz).
+
 The HTTPS API starts only when the certificate, the client CA and the key credential
 exist. Otherwise recording continues and the reason is printed. If the listener cannot
 bind `listen.address` and `listen.port` at start, for example because a tailnet address is
@@ -124,11 +153,14 @@ every tick (60 seconds by default). Recording continues in the meantime.
   without sound. A run without sound asks again every 300 seconds. A failed probe means
   no sound for that run. The picture is never held back for sound.
 - A child is restarted when no new bytes arrive for two segment lengths plus 30
-  seconds. The RTSP socket timeout is 15 seconds.
+  seconds. The RTSP socket timeout is 15 seconds. A child that exits is restarted after
+  a wait that starts at 1 second and doubles up to 30 seconds. A child that ran for 60
+  seconds or more resets the wait to 1 second.
 - Stopping sends SIGINT, so FFmpeg closes the open segment. SIGKILL follows after 30
   seconds. Each child runs in its own process group, and the group is reaped on every
   exit path.
-- A recorder that raises is restarted with a backoff from 1 to 30 seconds. After a
+- A recorder that raises is restarted with a backoff from 1 to 30 seconds. A recorder that ran
+  60 seconds or more before it raised starts the backoff over at 1 second. After a
   failed run, the staging leftovers that play are published.
 - Each camera's counts, restarts and last error appear in `status.json`.
 
@@ -303,6 +335,12 @@ through the API (409 `defined_by_operator`). A camera from the main file is copi
 the managed drop-in when it changes. `use_login_of` points a camera at another camera's
 credential on this node.
 
+A `PATCH` that changes the host of the address (compared case-insensitively) needs a login
+in the same request: `username` and `password`, or `use_login_of`. Without one it answers 422
+`login_required` and writes nothing, because the stored login is never sent to a new host. A
+port or path change keeps the stored login. A login in a `PATCH` is applied with the address,
+so a failed read rolls back both.
+
 A change restarts only that camera's recorder, and the open segment is published
 first. The node then updates the camera's streams and reads the loopback stream. If the
 read fails, the node restores the previous files and answers 422 `stream_test_failed`
@@ -311,8 +349,10 @@ runs at a time.
 
 `DELETE` removes the camera from the managed drop-in and stops its recorder. It removes
 the camera's streams, its stored PTZ login, and its credential file unless another
-camera uses that file. Media and sidecars stay and follow retention. A camera from the
-main file is 409 `defined_by_main_file`. An unknown camera is 404.
+camera, the ntfy token or the TLS key uses that file. Only files named `camera-*` in the
+credentials directory are deleted. After each successful change the node also deletes the
+`camera-*` files that nothing names any more. Media and sidecars stay and follow retention.
+A camera from the main file is 409 `defined_by_main_file`. An unknown camera is 404.
 
 ## PTZ for the hub
 
@@ -320,8 +360,8 @@ Until a vision node is enrolled, the hub sends PTZ commands to this node. The ro
 are `POST /v1/ptz/{camera}` (`move`, `stop` or `recall_preset`),
 `GET /v1/ptz/{camera}/capabilities`, `GET /v1/ptz/{camera}/presets`, `POST /v1/ptz/{camera}/presets`
 (save the current position; the name is 1 to 100 characters) and `DELETE /v1/ptz/{camera}/presets/{preset}`.
-All of them are for the hub role only. A save is refused with 409 `presets_full` at 256 presets and with
-409 `ptz_busy` while the camera moves.
+All of them are for the hub role only. A recall makes two camera calls: the camera's preset list, then the
+recall. A save is refused with 409 `presets_full` at 256 presets and with 409 `ptz_busy` while the camera moves.
 
 The node probes each camera over ONVIF at start, after a camera change, and then every
 60 seconds while the camera does not answer. A camera without PTZ is probed every ten
@@ -349,7 +389,8 @@ per camera at a time, and a second one gets 409 `ptz_busy`.
 Refusals:
 
 - 409 `ptz_unsupported`, `zoom_unsupported` or `presets_unsupported`. The camera is not
-  sent anything.
+  sent anything. `ptz_unsupported` also answers when the controller has no PTZ for the camera; that
+  does not clear by waiting, so there is no `Retry-After`.
 - 404 `preset_not_found`.
 - 503 `ptz_unavailable`, with `Retry-After: 5`, when the camera has not answered the
   probe or its control connection fails.
@@ -458,6 +499,12 @@ API is enabled, and the generated configuration does not enable it.
 PTZ targets come from the background ONVIF probe. A camera without a probe answer shows
 no PTZ.
 
+The page recalls a preset with `POST /emergency/api/ptz/{camera}/preset`, body
+`{"preset": TOKEN}`. A token that the camera does not list gets 404 with the code
+`preset-not-found`. The camera receives no recall, and a move in progress keeps running.
+The page lists the camera's presets before it recalls one, so a recall makes two camera
+calls, as a hub recall does.
+
 Local accounts are kept in `<state-dir>/accounts.sqlite3`. Until the first Hub snapshot
 arrives, they are the only accounts. Create one with:
 
@@ -494,21 +541,58 @@ writes one tar archive. It holds:
 - the configuration file and its drop-ins, including the managed `config.d/`.
 - the clips named with `--clip` and the segments named with `--segment-id`. They are
   copied under pins (`--pin-max-bytes`, `--pin-max-age`).
+- the continuous media of one camera for a time range, given with `--camera`, `--start`
+  and `--end` (UTC with a zone, end exclusive). Every segment that overlaps the range is
+  copied with its sidecar. No pins are written, because pins live in the media root. A
+  selected segment that is removed during the backup, or whose copy does not match its
+  sidecar, refuses the archive and leaves no archive file behind. A range is not combined
+  with `--clip` or `--segment-id` (exit 2). The sidecars outside the range are not checked,
+  so a damaged one elsewhere does not refuse the archive.
 - `manifest.json` with the SHA-256 and size of every file, the instance ID, the creation
   time, the format version, and the names of the credential files.
 
 Credential contents are never read. Recording and retention keep running during a
 backup.
 
+A range archive, for example one hour of one camera:
+
+```sh
+python3 -m picket_storage.backup create --config /etc/picket/storage.toml \
+  --state-dir /var/lib/picket/storage --credentials-dir /etc/picket/credentials \
+  --camera cam01 --start 2026-12-05T10:00:00Z --end 2026-12-05T11:00:00Z \
+  --output /var/lib/picket/backup/cam01-range.tar
+```
+
+`--camera`, `--start` and `--end` go together. The output must not exist. `create` copies
+the selected media into a staging directory beside `--output` and writes the archive
+there too, so that filesystem needs room for about twice the archive size during the
+backup.
+
 `python3 -m picket_storage.backup verify ARCHIVE` checks the manifest and every
 checksum. The manifest detects damage and partial copies. It is not a signature.
 
-`python3 -m picket_storage.backup restore ARCHIVE --state-dir DIR --config-dir DIR`
-refuses a damaged archive, an archive from another instance's media root, and a busy
+`python3 -m picket_storage.backup restore ARCHIVE --state-dir DIR --config-dir DIR --media-root DIR`
+restores into a scratch media root. `--media-root` is required. A restore into the live
+root named in the archive is refused with exit 2, and nothing is written. So is a target inside
+that root, or a target that contains it, compared by path and by device and inode. The command
+also refuses a damaged archive, an archive from another instance's media root, and a busy
 target. `--replace` moves the existing state and configuration aside with a timestamp.
-Nothing is deleted. Exit status is 0 for success, 3 for a restore with warnings and 2
-for a refusal. Credentials
-are reported missing after a restore, and they have to be entered again.
+Nothing is deleted.
+
+```sh
+python3 -m picket_storage.backup restore /var/lib/picket/backup/cam01-range.tar \
+  --state-dir DIR/state --config-dir DIR/etc --media-root DIR/media
+```
+
+Exit status is 0 for success, 3 for a restore with warnings and 2 for a refusal. A root
+with no media marker, or a root that does not exist, is not refused. The state and the
+configuration are restored and the media is skipped. The exit status is 3 when the archive holds
+media, which includes a clips-only archive restored into a root with no media. An archive with no
+media exits 0 in that case, unless credentials are missing. Skipped media is
+counted in `clips_not_restored` and `continuous_not_restored`. The deploy tool accepts
+exit 3 from a restore.
+
+Credentials are reported missing after a restore, and they have to be entered again.
 
 The media index is rebuilt from the sidecars when the service starts, so start the
 service after a restore. This version has no separate reindex command.

@@ -1,5 +1,12 @@
 # Integration test: storage node and hub
 
+## Contents
+
+- [Run](#run)
+- [What it covers](#what-it-covers)
+- [What it does not cover](#what-it-does-not-cover)
+- [Notes](#notes)
+
 Runs the storage node and the hub together, with one synthetic camera, and plays the
 camera's live stream and its archive through the hub.
 
