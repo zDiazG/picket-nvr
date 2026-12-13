@@ -280,7 +280,12 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
   only and Hidden.
   Below 1024 px the menu already is a rail, so the button hides it. The choice is kept per user in
   this browser (`src/lib/sidebar.ts`).
-- Dark and light themes use CSS variables. The theme follows the OS until the user picks one.
+- Themes: graphite (dark, default), amoled, light, and the palettes the instance defines. The user's
+  theme is saved with `PUT /me/settings`; the instance default and the lock come from
+  `GET /settings/appearance`. A locked instance disables the user's choice. The OS setting decides
+  only until the hub answers. `src/appearance/resolve.ts` picks the values; `src/styles/index.css`
+  maps the `--tok-*` variables that the provider writes onto the names the components use.
+  Scale applies as a font-size percentage on `<html>`.
 - The shell wraps every page. Phones get a bottom bar of icons (the labels stay for screen readers),
   widths from 768 px get an icon rail, and widths from 1024 px get a labelled sidebar. The nav lists
   only the areas the signed-in role may use.
@@ -327,7 +332,7 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
 | `/settings/general` | Account and version | admin, operator | `GET /about`, `GET /me` |
 | `/settings/storage` | Free space against the reserve | admin, operator | `GET /health/overview` |
 | `/settings/notifications` | This browser's notification switch, categories, cameras, quiet hours, in-page messages | all | `GET`, `PUT /me/notifications`, `GET /cameras` |
-| `/settings/appearance` | Light and dark toggle, side menu choice, instance default, animations; admins also set the instance animations and test them | all | `GET`, `PUT /settings/appearance`, `GET`, `PUT /me/settings` |
+| `/settings/appearance` | Theme (account, instance default), side menu choice, instance default, animations; admins also set the instance animations and test them | all | `GET`, `PUT /settings/appearance`, `GET`, `PUT /me/settings` |
 | `/settings/account` | Change your password | all | `PUT /me/password` |
 | `/settings/sign-up` | Sign-up on (with approval) or off | admin | `GET`, `PUT /settings/registration` |
 | `/settings/nodes` | Node registry | admin | `GET /nodes` |

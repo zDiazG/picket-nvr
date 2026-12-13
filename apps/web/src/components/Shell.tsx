@@ -4,7 +4,7 @@ import { listUsers } from '../api/client.ts';
 import { useAuth } from '../auth.tsx';
 import { NAV, allowed, isNavActive, useRoles } from '../lib/access.ts';
 import { effectiveMode, useSidebar, useWide } from '../lib/sidebar.ts';
-import { currentTheme, setTheme, type Theme } from '../lib/theme.ts';
+import { useAppearance } from '../appearance/provider.tsx';
 import { useMotion } from '../motion.tsx';
 import { Brand } from './Brand.tsx';
 import { Icon } from './Icon.tsx';
@@ -21,16 +21,16 @@ export function Shell({ children }: { children: ReactNode }) {
   const { state, signOut } = useAuth();
   const roles = useRoles();
   const { pathname } = useLocation();
-  const [theme, setLocal] = useState<Theme>(currentTheme());
+  const { resolved, saveUserTheme } = useAppearance();
+  const light = resolved.base === 'light';
   const me = state.status === 'ready' || state.status === 'pending' ? state.me : null;
   const wide = useWide();
   const sidebar = useSidebar(me?.id ?? null);
   const mode = effectiveMode(sidebar.pref.mode, wide);
 
+  // Switches between light and graphite and saves the choice to the account.
   function toggle() {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    setLocal(next);
+    void saveUserTheme(light ? 'graphite' : 'light');
   }
 
   const items = NAV.filter((n) => allowed(roles, n.access));
@@ -56,8 +56,8 @@ export function Shell({ children }: { children: ReactNode }) {
         </Link>
         <div className="ml-auto flex items-center gap-2">
           <NotifyMenu />
-          <button type="button" className="btn" onClick={toggle} aria-label={t('shell.switchTheme')} title={t('shell.switchTheme')}>
-            {theme === 'dark' ? t('shell.themeLight') : t('shell.themeDark')}
+          <button type="button" className="btn" onClick={toggle} disabled={resolved.locked} aria-label={t('shell.switchTheme')} title={t('shell.switchTheme')}>
+            {light ? t('shell.themeDark') : t('shell.themeLight')}
           </button>
           {me && (
             <span className="hidden text-muted sm:inline" title={me.roles.map((r) => labelFor(t, ROLE, r)).join(', ')}>

@@ -1012,4 +1012,10 @@ export const en = {
   'ptz.deletedPreset': 'Deleted preset {name}.',
   'resource.unreachable': 'The hub cannot be reached.',
   'clip.recorder.vision': 'Vision',
+  // Appearance: account theme, instance theme and instance load state.
+  'settings.theme.userTitle': 'Theme',
+  'settings.theme.followInstance': 'Instance default',
+  'settings.theme.accountHelp': 'Saved to your account. It applies on every device where you sign in.',
+  'settings.theme.instanceLabel': 'Instance theme',
+  'settings.instanceUnavailable': 'The instance appearance could not be loaded.',
 } as const;

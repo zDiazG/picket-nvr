@@ -1013,5 +1013,10 @@ export const ptBR: Record<MessageKey, string> = {
   'ptz.savedPreset': 'Predefinição {name} salva.',
   'ptz.deletedPreset': 'Predefinição {name} excluída.',
   'resource.unreachable': 'Não é possível alcançar o hub.',
-  'clip.recorder.vision': 'Visão',
+  'clip.recorder.vision': 'Visão',  // Aparência: tema da conta, tema da instância e estado do carregamento.
+  'settings.theme.userTitle': 'Tema',
+  'settings.theme.followInstance': 'Padrão da instância',
+  'settings.theme.accountHelp': 'Salvo na sua conta. Vale em todos os dispositivos em que você entrar.',
+  'settings.theme.instanceLabel': 'Tema da instância',
+  'settings.instanceUnavailable': 'Não foi possível carregar a aparência da instância.',
 };

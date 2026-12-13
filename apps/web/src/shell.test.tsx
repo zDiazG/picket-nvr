@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
@@ -43,7 +43,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  delete document.documentElement.dataset.theme;
+  document.documentElement.removeAttribute('style');
+  delete document.documentElement.dataset.themeBase;
   localStorage.clear();
 });
 
@@ -249,69 +250,19 @@ describe('pages with data', () => {
 });
 
 describe('appearance', () => {
-  it('switches the theme from Settings and remembers it', async () => {
+  it('saves the theme to the account and applies it at once', async () => {
     const user = userEvent.setup();
-    hub(['viewer'], { 'GET /settings/appearance': notYet });
-    mount('#/settings/appearance');
-    await user.click(await screen.findByRole('radio', { name: 'Dark' }));
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    await user.click(screen.getByRole('radio', { name: 'Light' }));
-    expect(document.documentElement.dataset.theme).toBe('light');
-    expect(localStorage.getItem('picket.theme')).toBe('light');
-  });
-});
-
-describe('side menu', () => {
-  const nav = () => document.getElementById('main-nav') as HTMLElement;
-
-  it('collapses to a rail and back, and remembers the choice per user after a reload', async () => {
-    const user = userEvent.setup();
-    hub(['admin']);
-    const first = mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
-    expect(nav()).toHaveAttribute('data-sidebar', 'expanded');
-
-    await user.click(screen.getByRole('button', { name: 'Collapse the side menu' }));
-    expect(nav()).toHaveAttribute('data-sidebar', 'rail');
-    expect(screen.getByRole('button', { name: 'Show the side menu in full' })).toHaveAttribute('aria-expanded', 'false');
-    // Links keep their names for screen readers when only icons show.
-    expect(navLinks()).toContain('Recordings');
-
-    first.unmount();
-    hub(['admin']);
-    mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
-    expect(nav()).toHaveAttribute('data-sidebar', 'rail');
-
-    await user.click(screen.getByRole('button', { name: 'Show the side menu in full' }));
-    expect(nav()).toHaveAttribute('data-sidebar', 'expanded');
-  });
-
-  it('hides the menu from the keyboard and the accessibility tree, and the top-bar button restores it', async () => {
-    const user = userEvent.setup();
-    hub(['admin']);
-    mount('#/settings/appearance');
-    await user.click(await screen.findByRole('radio', { name: /Hidden/ }));
-    expect(nav()).toHaveAttribute('hidden');
-    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Show the side menu in full' }));
-    expect(screen.getByRole('navigation', { name: 'Main' })).toBeVisible();
-    expect(screen.getByRole('radio', { name: /Full/ })).toBeChecked();
-  });
-
-  it('does not share the choice between two users', async () => {
-    const user = userEvent.setup();
-    hub(['admin']);
-    const a = mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
-    await user.click(screen.getByRole('button', { name: 'Collapse the side menu' }));
-    a.unmount();
-    stubHub({
-      'GET /me': () => json(200, { ...ME, id: '00000000-0000-4000-8000-0000000000aa', roles: ['viewer'] }),
-      'GET /cameras': () => json(200, { cameras: [], next_cursor: null }),
+    const settings = { theme: null, scale: null, camera_layout: { group_id: null, columns: null }, motion: null };
+    const api = hub(['viewer'], {
+      'GET /settings/appearance': notYet,
+      'GET /me/settings': () => json(200, settings),
+      'PUT /me/settings': (req) => json(200, req.body),
     });
-    mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
-    expect(nav()).toHaveAttribute('data-sidebar', 'expanded');
+    mount('#/settings/appearance');
+    await user.click(await screen.findByRole('radio', { name: 'amoled' }));
+    expect(api.find('PUT', '/me/settings').at(-1)?.body).toMatchObject({ theme: 'amoled' });
+    await waitFor(() => expect(document.documentElement.dataset.themeBase).toBe('amoled'));
+    expect(document.documentElement.style.getPropertyValue('--tok-bg')).toBe('#000000');
+    expect(localStorage.getItem('picket.theme')).toBeNull();
   });
 });

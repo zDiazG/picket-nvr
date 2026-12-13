@@ -1,55 +1,93 @@
 @import "tailwindcss";
 
-/* Theme tokens. data-theme on <html> picks one; without it the OS preference decides. */
+/* Theme tokens. appearance/apply.ts writes --tok-* on <html> from the resolved appearance
+   (built-in, palette and accent) and data-theme-base. The blocks below carry the built-in
+   tables for the first paint and for a browser without script. Keep them in step with
+   src/appearance/builtins.ts (a test checks this). Components use the short names below. */
 :root {
-  --bg: #f3f5f8;
-  --panel: #ffffff;
-  --panel-2: #e9edf3;
-  --line: #cfd6e0;
-  --fg: #151a22;
-  --muted: #566274;
-  --accent: #0b63d1;
-  --accent-fg: #ffffff;
+  --tok-bg: #f3f5f8;
+  --tok-surface: #ffffff;
+  --tok-raised: #e9edf3;
+  --tok-border: #cfd6e0;
+  --tok-text: #151a22;
+  --tok-muted: #566274;
+  --tok-accent: #0b63d1;
+  --tok-accent-text: #ffffff;
+  --tok-danger: #c0302d;
+  --tok-ok: #1f9d55;
   --rec: #1f9d55;
   --unc: #c98a00;
   --gap: #e2a3a3;
-  --danger: #c0302d;
-  --ok: #1f9d55;
   color-scheme: light;
 }
-:root[data-theme="dark"] {
-  --bg: #0f1218;
-  --panel: #171b23;
-  --panel-2: #1f2430;
-  --line: #2b3240;
-  --fg: #e6e9ef;
-  --muted: #98a2b3;
-  --accent: #4da3ff;
-  --accent-fg: #06101f;
+:root[data-theme-base='graphite'],
+:root[data-theme-base='amoled'] {
+  --tok-bg: #0d1117;
+  --tok-surface: #161b22;
+  --tok-raised: #1f2430;
+  --tok-border: #2b3240;
+  --tok-text: #e6e9ef;
+  --tok-muted: #98a2b3;
+  --tok-accent: #4da3ff;
+  --tok-accent-text: #06101f;
+  --tok-danger: #ff6b66;
+  --tok-ok: #34c06e;
   --rec: #34c06e;
   --unc: #e0a526;
   --gap: #7d333b;
-  --danger: #ff6b66;
-  --ok: #34c06e;
   color-scheme: dark;
 }
+:root[data-theme-base='amoled'] {
+  --tok-bg: #000000;
+  --tok-surface: #0b0d10;
+}
+:root[data-theme-base='light'] {
+  --tok-bg: #f3f5f8;
+  --tok-surface: #ffffff;
+  --tok-raised: #e9edf3;
+  --tok-border: #cfd6e0;
+  --tok-text: #151a22;
+  --tok-muted: #566274;
+  --tok-accent: #0b63d1;
+  --tok-accent-text: #ffffff;
+  --tok-danger: #c0302d;
+  --tok-ok: #1f9d55;
+  --rec: #1f9d55;
+  --unc: #c98a00;
+  --gap: #e2a3a3;
+  color-scheme: light;
+}
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --bg: #0f1218;
-    --panel: #171b23;
-    --panel-2: #1f2430;
-    --line: #2b3240;
-    --fg: #e6e9ef;
-    --muted: #98a2b3;
-    --accent: #4da3ff;
-    --accent-fg: #06101f;
+  :root:not([data-theme-base]) {
+    --tok-bg: #0d1117;
+    --tok-surface: #161b22;
+    --tok-raised: #1f2430;
+    --tok-border: #2b3240;
+    --tok-text: #e6e9ef;
+    --tok-muted: #98a2b3;
+    --tok-accent: #4da3ff;
+    --tok-accent-text: #06101f;
+    --tok-danger: #ff6b66;
+    --tok-ok: #34c06e;
     --rec: #34c06e;
     --unc: #e0a526;
     --gap: #7d333b;
-    --danger: #ff6b66;
-    --ok: #34c06e;
     color-scheme: dark;
   }
+}
+
+/* Alias layer: the names the components and Tailwind use, mapped onto the tokens above. */
+:root {
+  --bg: var(--tok-bg);
+  --panel: var(--tok-surface);
+  --panel-2: var(--tok-raised);
+  --line: var(--tok-border);
+  --fg: var(--tok-text);
+  --muted: var(--tok-muted);
+  --accent: var(--tok-accent);
+  --accent-fg: var(--tok-accent-text);
+  --danger: var(--tok-danger);
+  --ok: var(--tok-ok);
 }
 
 @theme inline {
@@ -78,7 +116,7 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 0.875rem;
   -webkit-text-size-adjust: 100%;
 }
 

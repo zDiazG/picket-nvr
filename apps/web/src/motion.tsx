@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { getAppearance, getMySettings, putAppearance, putMySettings } from './api/client.ts';
-import type { Appearance, AppearanceWrite, CaptureDefaults, Motion, MotionOverride, UserSettings } from './api/types.ts';
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import type { CaptureDefaults, Motion, MotionOverride } from './api/types.ts';
+import { useAppearance } from './appearance/provider.tsx';
 import { useAuth } from './auth.tsx';
 import { setAccountLanguage, type Locale } from './i18n/index.ts';
 import { DEFAULT_PART_SECONDS, DEFAULT_SECONDS, setCaptureDefault } from './lib/capture.ts';
@@ -81,50 +81,18 @@ const FALLBACK: MotionApi = {
 const Ctx = createContext<MotionApi>(FALLBACK);
 
 /**
- * The stored document as a write: the hub computes the contrast metadata again. Fields left out
- * of `change` (motion, time zone, capture defaults) keep their stored values on the hub.
- */
-function toWrite(a: Appearance, change: Pick<AppearanceWrite, 'motion' | 'time_zone' | 'capture' | 'default_language'>): AppearanceWrite {
-  return {
-    default_theme: a.default_theme,
-    default_scale: a.default_scale,
-    accent: a.accent ? { color: a.accent.color } : null,
-    locked: a.locked,
-    palettes: a.palettes.map((p) => ({ id: p.id, name: p.name, base: p.base, tokens: p.tokens })),
-    ...change,
-  };
-}
-
-/**
- * Loads the instance and user animation switches once signed in, resolves them with the OS
- * setting and the test mode, and keeps the root data attributes and the tab icon in step.
+ * Reads the instance and user animation switches from the appearance provider, resolves them
+ * with the OS setting and the test mode, and keeps the root data attributes and the tab icon in step.
  */
 export function MotionProvider({ children }: { children: ReactNode }) {
   const { state } = useAuth();
   const me = state.status === 'ready' ? state.me : null;
-  const userId = me?.id ?? null;
   const isAdmin = me?.roles.includes('admin') ?? false;
-  const [appearance, setAppearance] = useState<{ id: string; doc: Appearance | null } | null>(null);
-  const [settings, setSettings] = useState<{ id: string; doc: UserSettings | null } | null>(null);
+  const { appearance: appearanceDoc, settings: settingsDoc, saveInstance: putInstance, saveUserSettings } = useAppearance();
   const reduced = usePrefersReduced();
   const stored = useSyncExternalStore(subscribeMotionTest, readMotionTest, () => DEFAULT_TEST);
   const test = isAdmin ? stored : DEFAULT_TEST;
 
-  useEffect(() => {
-    if (!userId) return;
-    const ctl = new AbortController();
-    // Either may fail (an older hub, a network error); the defaults then apply.
-    getAppearance(ctl.signal)
-      .then((doc) => !ctl.signal.aborted && setAppearance({ id: userId, doc }))
-      .catch(() => !ctl.signal.aborted && setAppearance({ id: userId, doc: null }));
-    getMySettings(ctl.signal)
-      .then((doc) => !ctl.signal.aborted && setSettings({ id: userId, doc }))
-      .catch(() => !ctl.signal.aborted && setSettings({ id: userId, doc: null }));
-    return () => ctl.abort();
-  }, [userId]);
-
-  const appearanceDoc = appearance && appearance.id === userId ? appearance.doc : null;
-  const settingsDoc = settings && settings.id === userId ? settings.doc : null;
   const instance = appearanceDoc?.motion ?? DEFAULT_MOTION;
   const instanceTimeZone = appearanceDoc?.time_zone ?? null;
   const captureDefaults = useMemo(
@@ -153,50 +121,14 @@ export function MotionProvider({ children }: { children: ReactNode }) {
     applyFavicon(effective.categories.brand);
   }, [effective]);
 
-  const saveInstance = useCallback(
-    async (motion: Motion) => {
-      if (!userId) return;
-      const current = appearanceDoc ?? (await getAppearance());
-      setAppearance({ id: userId, doc: await putAppearance(toWrite(current, { motion })) });
-    },
-    [userId, appearanceDoc],
-  );
-
+  const saveInstance = useCallback((motion: Motion) => putInstance({ motion }), [putInstance]);
   const saveInstanceTime = useCallback(
-    async (timeZone: string, capture: CaptureDefaults) => {
-      if (!userId) return;
-      const current = appearanceDoc ?? (await getAppearance());
-      setAppearance({ id: userId, doc: await putAppearance(toWrite(current, { time_zone: timeZone, capture })) });
-    },
-    [userId, appearanceDoc],
+    (timeZone: string, capture: CaptureDefaults) => putInstance({ time_zone: timeZone, capture }),
+    [putInstance],
   );
-
-  const saveUser = useCallback(
-    async (motion: MotionOverride | null) => {
-      if (!userId) return;
-      const current = settingsDoc ?? (await getMySettings());
-      setSettings({ id: userId, doc: await putMySettings({ ...current, motion }) });
-    },
-    [userId, settingsDoc],
-  );
-
-  const saveInstanceLanguage = useCallback(
-    async (language: Locale | null) => {
-      if (!userId) return;
-      const current = appearanceDoc ?? (await getAppearance());
-      setAppearance({ id: userId, doc: await putAppearance(toWrite(current, { default_language: language })) });
-    },
-    [userId, appearanceDoc],
-  );
-
-  const saveUserLanguage = useCallback(
-    async (language: Locale | null) => {
-      if (!userId) return;
-      const current = settingsDoc ?? (await getMySettings());
-      setSettings({ id: userId, doc: await putMySettings({ ...current, language }) });
-    },
-    [userId, settingsDoc],
-  );
+  const saveUser = useCallback((motion: MotionOverride | null) => saveUserSettings({ motion }), [saveUserSettings]);
+  const saveInstanceLanguage = useCallback((language: Locale | null) => putInstance({ default_language: language }), [putInstance]);
+  const saveUserLanguage = useCallback((language: Locale | null) => saveUserSettings({ language }), [saveUserSettings]);
 
   const api = useMemo<MotionApi>(
     () => ({

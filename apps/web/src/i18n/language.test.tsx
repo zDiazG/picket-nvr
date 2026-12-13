@@ -53,19 +53,19 @@ describe('language switch on the Settings page', () => {
     const user = userEvent.setup();
 
     const english = await screen.findByRole('combobox', { name: 'Language' });
-    expect(screen.getByText('Theme on this device')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Theme' })).toBeInTheDocument();
 
     await user.selectOptions(english, 'pt-BR');
 
-    expect(await screen.findByText('Tema neste dispositivo')).toBeInTheDocument();
-    expect(screen.queryByText('Theme on this device')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tema' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Theme' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ao vivo' })).toBeInTheDocument();
     expect(localStorage.getItem('picket.locale')).toBe('pt-BR');
     expect(api.find('PUT', '/me/settings').at(-1)?.body).toMatchObject({ language: 'pt-BR', theme: 'amoled', scale: 110 });
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Idioma' }), 'en');
 
-    expect(await screen.findByText('Theme on this device')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Theme' })).toBeInTheDocument();
     expect(localStorage.getItem('picket.locale')).toBe('en');
     expect(api.find('PUT', '/me/settings').at(-1)?.body).toMatchObject({ language: 'en' });
   });
