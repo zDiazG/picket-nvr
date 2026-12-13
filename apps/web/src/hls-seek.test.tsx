@@ -35,22 +35,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Waits until the player has loaded hls.js and created instance n (the import is asynchronous). */
+async function hlsReady(n = 0) {
+  await vi.waitFor(() => expect(instances[n]).toBeDefined());
+}
+
 describe('archive playback starts at the requested instant', () => {
-  it('seeks to the requested wall clock once the playlist has loaded', () => {
+  it('seeks to the requested wall clock once the playlist has loaded', async () => {
     const video = mount(at('2026-11-14T10:09:30Z'));
+    await hlsReady();
     act(() => instances[0]!.emit(LEVEL_LOADED, levelAt(at('2026-11-14T10:05:00Z'))));
     // 10:09:30 is 270 s into a playlist that starts at 10:05:00.
     expect(video.currentTime).toBe(270);
   });
 
-  it('keeps the playlist start when the playlist carries no program date time', () => {
+  it('keeps the playlist start when the playlist carries no program date time', async () => {
     const video = mount(at('2026-11-14T10:09:30Z'));
+    await hlsReady();
     act(() => instances[0]!.emit(LEVEL_LOADED, levelAt(null)));
     expect(video.currentTime).toBe(0);
   });
 
-  it('seeks on a later level when the first one has no program date time', () => {
+  it('seeks on a later level when the first one has no program date time', async () => {
     const video = mount(at('2026-11-14T10:09:30Z'));
+    await hlsReady();
     act(() => instances[0]!.emit(LEVEL_LOADED, levelAt(null)));
     expect(video.currentTime).toBe(0);
     // The first level gave no time to seek by, so the seek has not happened yet and a later level still does it.
@@ -58,16 +66,18 @@ describe('archive playback starts at the requested instant', () => {
     expect(video.currentTime).toBe(270);
   });
 
-  it('leaves the start alone on a live or unrequested player and sends no fixed start position', () => {
+  it('leaves the start alone on a live or unrequested player and sends no fixed start position', async () => {
     const video = mount();
+    await hlsReady();
     act(() => instances[0]!.emit(LEVEL_LOADED, levelAt(at('2026-11-14T10:05:00Z'))));
     expect(video.currentTime).toBe(0);
     expect(configs[0]).not.toHaveProperty('startPosition');
   });
 
-  it('after a rebuild resumes at the last wall time it reported, not at the first request', () => {
+  it('after a rebuild resumes at the last wall time it reported, not at the first request', async () => {
     vi.useFakeTimers();
     const video = mount(at('2026-11-14T10:09:30Z'));
+    await hlsReady();
     act(() => instances[0]!.emit(LEVEL_LOADED, levelAt(at('2026-11-14T10:05:00Z'))));
     expect(video.currentTime).toBe(270);
 
@@ -82,6 +92,7 @@ describe('archive playback starts at the requested instant', () => {
     act(() => {
       vi.advanceTimersByTime(1000);
     });
+    await hlsReady(1);
     expect(instances).toHaveLength(2);
     video.currentTime = 0;
     act(() => instances[1]!.emit(LEVEL_LOADED, levelAt(at('2026-11-14T10:05:00Z'))));
