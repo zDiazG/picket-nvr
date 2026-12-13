@@ -1917,7 +1917,9 @@ paths:
         restarts only this camera's recorder and rolls back when the stream test
         fails (422 with the node's code). Detection settings stay on the node settings
         routes. A bare host (no port) is refused with 400 port_required by the storage
-        node, and the hub passes that on. Audited.
+        node, and the hub passes that on. A change to address, vendor, verify or the login
+        (username, password, use_login_of) needs a recent sign-in, otherwise the answer is 403
+        recent_sign_in_required. Audited.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -5242,10 +5244,13 @@ components:
           writeOnly: true
           minLength: 1
           maxLength: 128
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^:\\r\\n]+$"
         password:
           type: string
           writeOnly: true
+          minLength: 1
           maxLength: 256
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^\\r\\n]+$"
         use_login_of:
           $ref: "#/components/schemas/Identifier"
     CameraCredentials:
@@ -5270,10 +5275,13 @@ components:
           writeOnly: true
           minLength: 1
           maxLength: 128
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^:\\r\\n]+$"
         password:
           type: string
           writeOnly: true
+          minLength: 1
           maxLength: 256
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^\\r\\n]+$"
         use_login_of:
           $ref: "#/components/schemas/Identifier"
         verify:
@@ -5595,6 +5603,36 @@ components:
         verify:
           description: Read the stream after applying and roll back on failure. Absent means true.
           type: boolean
+        username:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^:\\r\\n]+$"
+          description: Login with password, forwarded to the node once. Write-only; never returned, logged or audited.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+          pattern: "^(?![^\\r\\n]*[\\r\\n])[^\\r\\n]+$"
+        use_login_of:
+          description: Reuse the login of another camera on the same storage node.
+          $ref: "#/components/schemas/Identifier"
+      oneOf:
+        - not:
+            anyOf:
+              - required: [username]
+              - required: [password]
+              - required: [use_login_of]
+        - required: [username, password]
+          not:
+            required: [use_login_of]
+        - required: [use_login_of]
+          not:
+            anyOf:
+              - required: [username]
+              - required: [password]
     Group:
       type: object
       required: [id, name, camera_ids]

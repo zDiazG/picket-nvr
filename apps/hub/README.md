@@ -325,8 +325,9 @@ the journal; a restore then removes that access, which fails closed.
 - **Camera management.** `POST /cameras`, `PATCH /cameras/{id}`, `PUT /cameras/{id}/credentials`,
   `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role and call
   the storage node's camera routes over mTLS. All of them except `PATCH` also need a recent sign-in.
-  `PATCH` needs one only when it changes `address`, `vendor` or `verify`; a change to the name, group or
-  profile does not. Without it the answer is `403` `recent_sign_in_required`.
+  `PATCH` needs one only when it changes `address`, `vendor`, `verify` or the login (`username`, `password`
+  or `use_login_of`); a change to the name, group or profile does not. Without it the answer is `403`
+  `recent_sign_in_required`.
   `POST /cameras/discover` takes `{"address"}`, a host or `host:port`, and returns the node's open ports
   for that one host (the fixed list the node tries, no range scan; no login is sent). Probe, discover
   and test each write an audit row (`camera.probe`, `camera.discover`, `camera.test`) with the camera,

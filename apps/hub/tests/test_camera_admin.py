@@ -10,6 +10,17 @@ from tests.conftest import ORIGIN, PASSWORD, Browser
 
 API = "/api/v1"
 SECRET = "pw:with/odd@chars"
+# Logins the storage node refuses: each case has a username and a password, so only the limit fails.
+REFUSED_LOGINS = [
+    {"username": "u:x", "password": SECRET},
+    {"username": "u" * 129, "password": SECRET},
+    {"username": "u\n", "password": SECRET},
+    {"username": "", "password": SECRET},
+    {"username": "u", "password": "pw\nsecond"},
+    {"username": "u", "password": "pw\n"},
+    {"username": "u", "password": ""},
+    {"username": "u", "password": "p" * 257},
+]
 APPLIED = {"changed": True, "recorder_restarted": True, "restreamer_restarted": True, "verified": True,
            "effective": "new_segments"}
 
@@ -116,8 +127,78 @@ def test_patch_passes_on_node_conflicts(hub, storage):
     assert hub.request("PATCH", f"{API}/cameras/nope", json={"name": "x"}).status_code == 404
 
 
-@pytest.mark.parametrize("change", [{"address": "192.0.2.99:8000"}, {"vendor": "other"}, {"name": "Porch", "verify": False}])
-def test_patch_of_the_connection_needs_a_recent_sign_in(hub, storage, change):
+def test_patch_forwards_a_login_flat_and_never_keeps_it(hub, storage):
+    storage.answers[("PATCH", "/v1/cameras/cam01")] = (200, {"camera": node_camera("cam01"), "applied": APPLIED})
+    response = hub.request("PATCH", f"{API}/cameras/cam01",
+                           json={"address": "192.0.2.99:8000", "username": "u", "password": SECRET})
+    assert response.status_code == 200, response.text
+    assert storage.writes[-1] == {"method": "PATCH", "path": "/v1/cameras/cam01",
+                                  "body": {"address": "192.0.2.99:8000", "username": "u", "password": SECRET}}
+    assert SECRET not in response.text and SECRET not in hub_db_text(hub)
+    assert SECRET not in hub.get(f"{API}/audit").text
+    # a login alone is a credential change on the same host: the node is called
+    assert hub.request("PATCH", f"{API}/cameras/cam01", json={"use_login_of": "cam02"}).status_code == 200
+    assert storage.writes[-1]["body"] == {"use_login_of": "cam02"}
+
+
+@pytest.mark.parametrize("login", REFUSED_LOGINS)
+def test_patch_login_limits_are_the_storage_nodes(hub, storage, login):
+    writes = len(storage.writes)
+    refused = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.99:8000", **login})
+    assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
+    assert SECRET not in refused.text and "pw\nsecond" not in refused.text
+    assert len(storage.writes) == writes
+
+
+@pytest.mark.parametrize("login", REFUSED_LOGINS)
+def test_create_login_limits_are_the_storage_nodes(hub, storage, login):
+    writes = len(storage.writes)
+    refused = hub.request("POST", f"{API}/cameras", json=create_body(connection={"address": "192.0.2.23", **login}))
+    assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
+    assert SECRET not in refused.text and "pw\nsecond" not in refused.text
+    assert len(storage.writes) == writes
+
+
+@pytest.mark.parametrize("login", REFUSED_LOGINS)
+def test_credentials_login_limits_are_the_storage_nodes(hub, storage, login):
+    writes = len(storage.writes)
+    refused = hub.request("PUT", f"{API}/cameras/cam01/credentials", json=login)
+    assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
+    assert SECRET not in refused.text and "pw\nsecond" not in refused.text
+    assert len(storage.writes) == writes
+
+
+def test_patch_login_at_the_limits_is_forwarded(hub, storage):
+    storage.answers[("PATCH", "/v1/cameras/cam01")] = (200, {"camera": node_camera("cam01"), "applied": APPLIED})
+    limits = {"username": "u" * 128, "password": "p" * 256}
+    response = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.99:8000", **limits})
+    assert response.status_code == 200, response.text
+    assert storage.writes[-1]["body"] == {"address": "192.0.2.99:8000", **limits}
+
+
+def test_patch_passes_on_the_nodes_login_required(hub, storage):
+    storage.answers[("PATCH", "/v1/cameras/cam01")] = (422, {"code": "login_required", "message": "a new host needs "
+                                                             "a login", "request_id": "x"})
+    response = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.99:8000"})
+    assert response.status_code == 422 and response.json()["code"] == "login_required"
+
+
+@pytest.mark.parametrize("login", [
+    {"username": "u"},
+    {"password": SECRET},
+    {"username": "u", "password": SECRET, "use_login_of": "cam02"},
+])
+def test_patch_login_must_be_a_pair_or_a_reference(hub, storage, login):
+    writes = len(storage.writes)
+    refused = hub.request("PATCH", f"{API}/cameras/cam01", json={"address": "192.0.2.99:8000", **login})
+    assert refused.status_code == 400 and refused.json()["code"] == "invalid_request"
+    assert SECRET not in refused.text
+    assert len(storage.writes) == writes
+@pytest.mark.parametrize("change", [
+    {"address": "192.0.2.99:8000"}, {"vendor": "other"}, {"name": "Porch", "verify": False},
+    {"username": "u", "password": SECRET}, {"use_login_of": "cam02"},
+])
+def test_patch_of_the_connection_or_login_needs_a_recent_sign_in(hub, storage, change):
     with closing(sqlite3.connect(hub.config.data_dir / "hub.sqlite3")) as db:
         db.execute("UPDATE sessions SET recent_until = 0")
         db.commit()

@@ -309,6 +309,12 @@ through the API (409 `defined_by_operator`). A camera from the main file is copi
 the managed drop-in when it changes. `use_login_of` points a camera at another camera's
 credential on this node.
 
+A `PATCH` that changes the host of the address (compared case-insensitively) needs a login
+in the same request: `username` and `password`, or `use_login_of`. Without one it answers 422
+`login_required` and writes nothing, because the stored login is never sent to a new host. A
+port or path change keeps the stored login. A login in a `PATCH` is applied with the address,
+so a failed read rolls back both.
+
 A change restarts only that camera's recorder, and the open segment is published
 first. The node then updates the camera's streams and reads the loopback stream. If the
 read fails, the node restores the previous files and answers 422 `stream_test_failed`
@@ -317,8 +323,10 @@ runs at a time.
 
 `DELETE` removes the camera from the managed drop-in and stops its recorder. It removes
 the camera's streams, its stored PTZ login, and its credential file unless another
-camera uses that file. Media and sidecars stay and follow retention. A camera from the
-main file is 409 `defined_by_main_file`. An unknown camera is 404.
+camera, the ntfy token or the TLS key uses that file. Only files named `camera-*` in the
+credentials directory are deleted. After each successful change the node also deletes the
+`camera-*` files that nothing names any more. Media and sidecars stay and follow retention.
+A camera from the main file is 409 `defined_by_main_file`. An unknown camera is 404.
 
 ## PTZ for the hub
 

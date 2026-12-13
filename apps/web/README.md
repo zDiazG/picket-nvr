@@ -40,7 +40,9 @@ the ones the hub accepts today. An admin sees every camera without grants.
   when an ONVIF port answers. A save without a port is refused with a plain sentence, and the
   wizard stays open so the address can be fixed. The stream test is kept per profile: a failed
   main test does not block saving with the sub profile.
-- On the camera page: edit the name and profile, replace the login, and remove the camera.
+- On the camera page: edit the name, profile and address, replace the login, and remove the camera. The
+  page does not know the stored address, so a host change shows the login fields only after the hub
+  refuses the save with `login_required`; a port or path change needs no login.
   Removal keeps the footage under retention, and the confirmation says so.
 - Import from TOML (see "Import configuration").
 - The login is write-only. It goes with the probe, the test and the save, is shown nowhere,
@@ -453,6 +455,9 @@ file. Fields of a `[[camera]]` table:
 `credential`, `main_path`, `sub_path`, `restreamer_source`, `recording`, `motion`, `detection`
 and `zone` belong to the node files. They are ignored with a warning. A new camera needs a
 login: its own, `use_login_of`, or one entered on the page for all of them.
+
+With `address` updates on, a camera whose host changes is refused without a login. The page then
+asks for one for that camera only, and applies its address with the login in one more request.
 
 ```toml
 [[camera]]

@@ -1,7 +1,7 @@
 """Camera management for admins (contract 0.7.0, ADR-0028).
 
   POST  /cameras                         add a camera on the storage node
-  PATCH /cameras/{camera_id}             name and group here; profile, address, vendor on the node
+  PATCH /cameras/{camera_id}             name and group here; profile, address, vendor and login on the node
   PUT   /cameras/{camera_id}/credentials replace the login, or reuse another camera's
   DELETE /cameras/{camera_id}            remove the camera on the storage node; footage stays under retention
   POST  /cameras/probe                   ONVIF profiles and capabilities through the node
@@ -42,8 +42,13 @@ Token = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")]
 Profile = Literal["main", "sub", "primary", "secondary"]
 CANONICAL = {"main": "main", "sub": "sub", "primary": "main", "secondary": "sub"}
 CODE = re.compile(r"^[a-z][a-z0-9_]*$")
-# PATCH fields that change where the node connects or how it verifies the connection.
-RECENT_FIELDS = frozenset({"address", "vendor", "verify"})
+# The storage node's limits on a camera login, the same in the contract. The end anchor is \z: pydantic
+# compiles these with the Rust regex engine, which has no \Z. The contract uses a lookahead instead, because
+# "$" matches before a final line break in Python, see hub.openapi.yaml.
+USERNAME_PATTERN = r"^[^:\r\n]{1,128}\z"
+PASSWORD_PATTERN = r"^[^\r\n]{1,256}\z"
+# PATCH fields that change where the node connects, how it verifies the connection or the login it uses.
+RECENT_FIELDS = frozenset({"address", "vendor", "verify", "username", "password", "use_login_of"})
 
 
 class Strict(BaseModel):
@@ -51,8 +56,8 @@ class Strict(BaseModel):
 
 
 class Login(Strict):
-    username: Annotated[str, StringConstraints(min_length=1, max_length=128)] | None = None
-    password: Annotated[str, StringConstraints(max_length=256)] | None = None
+    username: Annotated[str, StringConstraints(pattern=USERNAME_PATTERN)] | None = None
+    password: Annotated[str, StringConstraints(pattern=PASSWORD_PATTERN)] | None = None
     use_login_of: Identifier | None = None
 
     @model_validator(mode="after")
@@ -105,6 +110,21 @@ class CameraPatch(Strict):
     address: Address | None = None
     vendor: Annotated[str, StringConstraints(min_length=1, max_length=40)] | None = None
     verify: bool | None = None
+    # Flat, as the node takes them. A new host needs a login: the node refuses the change otherwise.
+    username: Annotated[str, StringConstraints(pattern=USERNAME_PATTERN)] | None = None
+    password: Annotated[str, StringConstraints(pattern=PASSWORD_PATTERN)] | None = None
+    use_login_of: Identifier | None = None
+
+    @model_validator(mode="after")
+    def login_form(self):
+        pair = self.username is not None or self.password is not None
+        if not pair and self.use_login_of is None:
+            return self
+        if pair and self.use_login_of is not None:
+            raise ValueError("give username and password, or use_login_of, not both")
+        if self.use_login_of is None and (self.username is None or self.password is None):
+            raise ValueError("give username and password, or use_login_of")
+        return self
 
 
 class Credentials(Login):
@@ -291,6 +311,9 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
                 node_body[key] = getattr(body, key)
         if body.storage_profile is not None:
             node_body["profile"] = CANONICAL[body.storage_profile]
+        for key in ("username", "password", "use_login_of"):
+            if getattr(body, key) is not None:
+                node_body[key] = getattr(body, key)
         profile = None
         if node_body:
             if body.verify is not None:

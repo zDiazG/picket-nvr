@@ -844,7 +844,7 @@ export interface paths {
         head?: never;
         /**
          * Change a camera's name, group, 24/7 profile, address or vendor.
-         * @description group_id changes on the hub only. storage_profile, address, vendor and name are forwarded to the storage node, which applies them to new segments only, restarts only this camera's recorder and rolls back when the stream test fails (422 with the node's code). Detection settings stay on the node settings routes. A bare host (no port) is refused with 400 port_required by the storage node, and the hub passes that on. Audited.
+         * @description group_id changes on the hub only. storage_profile, address, vendor and name are forwarded to the storage node, which applies them to new segments only, restarts only this camera's recorder and rolls back when the stream test fails (422 with the node's code). Detection settings stay on the node settings routes. A bare host (no port) is refused with 400 port_required by the storage node, and the hub passes that on. A change to address, vendor, verify or the login (username, password, use_login_of) needs a recent sign-in, otherwise the answer is 403 recent_sign_in_required. Audited.
          */
         patch: operations["patchCamera"];
         trace?: never;
@@ -2230,7 +2230,12 @@ export interface components {
             vendor?: string;
             /** @description Read the stream after applying and roll back on failure. Absent means true. */
             verify?: boolean;
-        };
+            /** @description Login with password, forwarded to the node once. Write-only; never returned, logged or audited. */
+            username?: string;
+            password?: string;
+            /** @description Reuse the login of another camera on the same storage node. */
+            use_login_of?: components["schemas"]["Identifier"];
+        } & (unknown | unknown | unknown);
         Group: {
             id: components["schemas"]["Identifier"];
             name: string;

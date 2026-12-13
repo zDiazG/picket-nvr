@@ -9,6 +9,10 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Storage OpenAPI and hub role: `PATCH /v1/cameras/{camera}` accepts a login, flat as in
+  `PUT .../credentials`: `username` and `password` as a pair, or `use_login_of` naming another
+  camera of the node. The hub's `PATCH /cameras/{camera_id}` takes the same fields and forwards
+  them once. Write-only, never returned or logged.
 - Hub `NodeError` (502 `node_error`) and `NodeTimeout` (504 `node_timeout`) responses, next to the
   existing `NodeUnreachable` (503 `node_unreachable`, `node_untrusted`), on every operation that calls a
   storage node. A 404 `unknown_route` from the node is a 502 `node_error`, not a missing camera.
@@ -133,6 +137,16 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Changed
 
+- Hub OpenAPI: `PATCH /cameras/{camera_id}` that changes the login (`username`, `password` or
+  `use_login_of`) needs a recent sign-in, as a change to `address`, `vendor` or `verify` already did.
+  Otherwise the answer is 403 `recent_sign_in_required`.
+- Hub OpenAPI: a camera login in create, probe, test, credentials and patch must have a username of
+  1 to 128 characters without ":" or a line break, and a password of 1 to 256 characters without a
+  line break. Other values are refused with 400 `invalid_request`, as the storage node refuses them.
+- Storage OpenAPI and hub role: `PATCH /v1/cameras/{camera}` refuses an address whose host
+  differs from the stored one (compared case-insensitively) with 422 `login_required` unless
+  the request carries a login. The stored login used to be reused on the new host. A port or
+  path change keeps the stored login.
 - Storage and hub OpenAPI: a camera the node's controller has no PTZ for answers 409 `ptz_unsupported`
   without `Retry-After`, the same answer as a probe that found no PTZ. It answered 503 `ptz_unavailable`
   with `Retry-After`. The 503 stays for a camera whose control connection is down.
