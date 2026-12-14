@@ -64,9 +64,9 @@ describe('coverage lane for stretches without audio', () => {
 
   it('keeps the legend entry with the same lane swatch', () => {
     bar(intervals);
-    const legend = screen.getByText('No audio').closest('span');
+    const legend = screen.getByText('no audio').closest('span');
     expect(legend).not.toBeNull();
-    expect(within(legend!).getByText('No audio')).toBeInTheDocument();
+    expect(within(legend!).getByText('no audio')).toBeInTheDocument();
     expect(legend!.querySelector('i')).toHaveClass('bg-muted');
   });
 });
