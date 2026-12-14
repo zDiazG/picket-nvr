@@ -46,7 +46,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
               </span>
             </button>
             {continuous && (
-              <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded bg-cont px-1.5 py-0.5 text-[11px] font-semibold text-on-status" data-testid="badge-247">
+              <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded bg-cont px-1.5 py-0.5 text-1 font-semibold text-on-status" data-testid="badge-247">
                 <Icon name="dot" size={16} fill />
                 {t('clip.continuousSd')}
               </span>

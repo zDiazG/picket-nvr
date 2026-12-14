@@ -64,7 +64,7 @@ export function MediaBrowserView(m: MediaBrowserModel) {
                   <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-panel2">
                     <input type="checkbox" checked={!chosen || chosen.has(c.id)} onChange={() => toggle(c.id)} aria-label={c.name} />
                     <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                    {!fullAccess(c) && <span className="text-[10px] text-muted" title={t('media.limitedTitle')}>{t('media.h24')}</span>}
+                    {!fullAccess(c) && <span className="text-1 text-muted" title={t('media.limitedTitle')}>{t('media.h24')}</span>}
                   </label>
                 </li>
               ))}

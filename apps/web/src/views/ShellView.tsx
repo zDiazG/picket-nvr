@@ -94,7 +94,7 @@ export function ShellView({ children, ...s }: ShellModel & { children: ReactNode
                 title={label}
                 onClick={closeDrawer}
                 className={`flex min-h-11 min-w-0 items-center gap-(--space-3) rounded-md px-(--space-3) py-(--space-2) text-sm lg:min-h-0 ${
-                  rail ? 'lg:flex-col lg:justify-center lg:gap-0.5 lg:px-1 lg:py-2 lg:text-[11px]' : ''
+                  rail ? 'lg:flex-col lg:justify-center lg:gap-0.5 lg:px-1 lg:py-2 lg:text-1' : ''
                 } ${
                   active ? 'bg-panel2 text-accent' : 'text-muted hover:bg-panel2 hover:text-fg'
                 } ${n.id === 'settings' ? 'lg:mt-auto' : ''}`}

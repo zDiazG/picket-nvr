@@ -193,14 +193,14 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
                 </span>
                 {g.items.length > 1 && (
                   <span
-                    className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-0.5 text-[9px] font-semibold leading-none text-accent-fg"
+                    className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-0.5 text-1 font-semibold leading-none text-accent-fg"
                     data-testid="marker-count"
                   >
                     {g.items.length}
                   </span>
                 )}
                 {roomPx >= 44 && (
-                  <span className="mt-0.5 text-[10px] leading-none tabular-nums text-muted" aria-hidden="true">
+                  <span className="mt-0.5 text-1 leading-none tabular-nums text-muted" aria-hidden="true">
                     {formatClock(g.ms, timeZone, false)}
                   </span>
                 )}
@@ -298,7 +298,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
           <i key={`${t.kind}-${t.ms}`} data-kind={t.kind} className={`absolute top-0 block ${TICK_CLASS[t.kind]}`} style={{ left: `${t.leftPct}%` }} />
         ))}
       </div>
-      <div className="relative h-4 text-[11px] text-muted" aria-hidden="true">
+      <div className="relative h-4 text-1 text-muted" aria-hidden="true">
         {labelled.map((t) =>
           t.label ? (
             <span

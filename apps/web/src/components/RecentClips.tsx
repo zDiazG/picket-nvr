@@ -20,13 +20,13 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
         {clip.playUrl ? (
           <Thumb url={clip.playUrl} className="h-[4.5rem] w-32 shrink-0 rounded">
             {clip.endMs !== null && (
-              <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/60 px-1 text-[10px] tabular-nums text-white">
+              <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/60 px-1 text-1 tabular-nums text-white">
                 {Math.max(1, Math.round((clip.endMs - clip.startMs) / 1000))}s
               </span>
             )}
           </Thumb>
         ) : (
-          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded bg-panel2 text-[11px] text-muted">{t('recentClips.expired')}</div>
+          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded bg-panel2 text-1 text-muted">{t('recentClips.expired')}</div>
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium" title={heading}>{heading}</p>
