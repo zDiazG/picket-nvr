@@ -476,6 +476,7 @@ function AppearanceSettings() {
         <label className="flex flex-wrap items-center gap-2">
           {t('settings.scale.label')}
           <select
+            aria-label={t('settings.scale.label')}
             className="field"
             disabled={locked}
             value={settings?.scale == null ? 'default' : String(settings.scale)}

@@ -80,8 +80,8 @@ describe('animation settings', () => {
     hub(['viewer'], { users_may_change: false });
     mount();
     expect(await screen.findByText('An admin sets the animations for everyone on this hub.')).toBeInTheDocument();
-    // The only select left on the page is the language switch; no animation control may remain.
-    expect(screen.getAllByRole('combobox').map((el) => el.getAttribute('aria-label'))).toEqual(['Language']);
+    // No animation control may remain. The language and text size selects are not animation controls.
+    expect(screen.getAllByRole('combobox').map((el) => el.getAttribute('aria-label'))).toEqual(['Language', 'Size']);
   });
 
   it('offers a user only what the instance leaves on', async () => {

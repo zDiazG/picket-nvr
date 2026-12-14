@@ -238,7 +238,7 @@ describe('users admin', () => {
     await u.click(await screen.findByRole('button', { name: /Waiting for approval/ }));
     await u.click(await screen.findByRole('button', { name: 'Review stranger' }));
     await u.click(screen.getByRole('checkbox', { name: 'Live for Garage' }));
-    await u.click(screen.getByRole('checkbox', { name: 'Recordings for Garage' }));
+    await u.click(screen.getByRole('checkbox', { name: 'View recordings for Garage' }));
     await u.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(hub.find('POST', '/users/id-stranger/approve')).toHaveLength(1));
     expect(hub.find('POST', '/users/id-stranger/approve')[0]?.body).toEqual({
@@ -322,7 +322,7 @@ describe('users admin', () => {
     mount('#/users');
     await u.click(await screen.findByRole('button', { name: 'Manage viewer1' }));
     expect(await screen.findByRole('checkbox', { name: 'Live for Front door' })).toBeChecked();
-    await u.click(screen.getByRole('checkbox', { name: 'Recordings for Front door' }));
+    await u.click(screen.getByRole('checkbox', { name: 'View recordings for Front door' }));
     await u.click(screen.getByRole('button', { name: 'Save camera access' }));
     await waitFor(() => expect(hub.find('PUT', '/users/id-viewer1/grants')).toHaveLength(1));
     expect(hub.find('PUT', '/users/id-viewer1/grants')[0]?.body).toEqual({
