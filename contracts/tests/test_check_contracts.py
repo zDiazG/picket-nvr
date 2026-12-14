@@ -658,7 +658,7 @@ class PtzTests(unittest.TestCase):
         self.assertFalse(caps.is_valid({**body, "address": "192.0.2.5"}))
         self.assertFalse(caps.is_valid({k: v for k, v in body.items() if k != "zoom"}))
         _, camera = self.check("storage", "Camera")
-        base = {"id": "cam01", "name": "Gate", "profile": "main", "vendor": "yoosee", "managed": True,
+        base = {"id": "cam01", "name": "Gate", "profile": "main", "vendor": "acme", "managed": True,
                 "credential_set": True}
         self.assertTrue(camera.is_valid({**base, "capabilities": {"ptz": True, "zoom": False, "presets": True}}))
         # nodes older than 0.9.0 do not send zoom

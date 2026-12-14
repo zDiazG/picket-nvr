@@ -68,7 +68,8 @@ class Cameras(Fixture):
     def test_cameras_list_names_and_never_addresses_or_credentials(self) -> None:
         status, response, body = self.node.call("GET", "/v1/cameras", "hub")
         self.assertEqual(status, 200)
-        self.assertEqual(body, {"cameras": [{"id": "cam01", "name": "Front door", "profile": "sub", "vendor": "yoosee",
+        self.assertEqual(body, {"cameras": [{"id": "cam01", "name": "Front door", "profile": "sub", "vendor": "acme",
+                                             "ptz_profile": "standard",
                                              "managed": False, "credential_set": False,
                                              "capabilities": {"ptz": False, "zoom": False, "presets": False}}]})
         raw = str(body)

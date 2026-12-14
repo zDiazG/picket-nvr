@@ -25,7 +25,7 @@ USER = "admin"
 
 
 def camera(cid: str, profile: str = "secondary", onvif: str = "192.0.2.21:5000") -> Camera:
-    return Camera(id=cid, name=cid, vendor="yoosee", onvif=onvif, profile=profile, credential=f"camera-{cid}")
+    return Camera(id=cid, name=cid, vendor="acme", onvif=onvif, profile=profile, credential=f"camera-{cid}")
 
 
 def wait_for(predicate, timeout: float = 15.0) -> bool:

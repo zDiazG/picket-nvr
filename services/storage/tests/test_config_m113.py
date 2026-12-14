@@ -91,13 +91,25 @@ class DropIns(unittest.TestCase):
 
     def test_cameras_merge_by_id(self) -> None:
         self.drop("90-ui.toml",
-                  '[[camera]]\nid = "cam01"\nname = "Renamed"\nvendor = "yoosee"\nonvif = "192.0.2.21:5000"\n'
+                  '[[camera]]\nid = "cam01"\nname = "Renamed"\nvendor = "acme"\nonvif = "192.0.2.21:5000"\n'
                   'profile = "primary"\ncredential = "camera-cam01"\n\n'
                   '[[camera]]\nid = "cam02"\nname = "Garage"\nvendor = "acme"\nonvif = "192.0.2.22:80"\n'
                   'profile = "secondary"\ncredential = "camera-cam02"\n')
         loaded = config.load(self.main)
         self.assertEqual([(c.id, c.name, c.profile) for c in loaded.cameras],
                          [("cam01", "Renamed", "main"), ("cam02", "Garage", "sub")])
+
+    def test_a_camera_takes_a_known_ptz_profile_only(self) -> None:
+        entry = ('[[camera]]\nid = "cam01"\nname = "Gate"\nvendor = "acme"\nonvif = "192.0.2.21:5000"\n'
+                 'profile = "main"\ncredential = "camera-cam01"\n')
+        self.drop("90-ui.toml", entry + 'ptz_profile = "timed-step-ptz"\n')
+        self.assertEqual(config.load(self.main).cameras[0].ptz_profile, "timed-step-ptz")
+        self.drop("90-ui.toml", entry)
+        self.assertIsNone(config.load(self.main).cameras[0].ptz_profile)
+        self.drop("90-ui.toml", entry + 'ptz_profile = "acme"\n')
+        with self.assertRaises(config.ConfigError) as caught:
+            config.load(self.main)
+        self.assertIn("ptz_profile must be one of", str(caught.exception))
 
     def test_a_broken_drop_in_stops_the_node(self) -> None:
         self.drop("50-bad.toml", "[media\n")

@@ -85,5 +85,4 @@ deploy/ci/check   # deploy tool and root helper
 
 ## License
 
-GNU Affero General Public License, version 3 or later. See [LICENSE](LICENSE). Code adapted from
-other projects is recorded under [provenance/](provenance/).
+GNU Affero General Public License, version 3 or later. See [LICENSE](LICENSE).

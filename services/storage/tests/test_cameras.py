@@ -82,7 +82,7 @@ class Env(unittest.TestCase):
 class Probe(Env):
     def test_probe_lists_profiles_and_ptz_with_stripped_addresses(self) -> None:
         cam = self.fake()
-        _, out, _ = self.run_cli("probe", "--onvif", cam.onvif_address, "--vendor", "generic",
+        _, out, _ = self.run_cli("probe", "--onvif", cam.onvif_address, "--ptz-profile", "standard",
                                  "--credential-stdin", "--json", stdin=CRED, common=False)
         result = json.loads(out)
         main, sub = result["profiles"]
