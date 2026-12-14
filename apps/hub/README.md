@@ -126,6 +126,10 @@ defaults: `storage.timeout_seconds` (15), `live.start_timeout_seconds` (20), `li
 A session ends after `idle_seconds` without a request that renews it, and in any case at
 `absolute_seconds` after sign-in. Background checks, such as a stream asking again for its session, do not renew it.
 
+On stop, the hub waits up to 10 seconds for open requests, such as a live stream a browser still
+reads, then cancels them and stops its FFmpeg children. A stop therefore ends well inside the unit's
+stop timeout even while someone is watching.
+
 The storage node is reached over mutual TLS with the
 hub certificate issued by the deploy tool (role `hub`). The hub trusts only the configured CA and
 requires the server certificate to carry exactly one node URI,
