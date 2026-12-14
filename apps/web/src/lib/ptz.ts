@@ -10,11 +10,11 @@ export interface PtzVector {
 
 /**
  * One press moves the camera this long, and the camera stops itself when the time is up. The
- * yoosee firmware accepts 0.2 to 1 s and ignores longer moves, so a press is one short move
+ * Some camera firmware accepts 0.2 to 1 s and ignores longer moves, so a press is one short move
  * and there is no hold, renewal or stop on release.
  */
 export const MOVE_MS = 800;
-/** Speed of one press: the value the yoosee utility uses. */
+/** Speed of one press: the value a vendor's own utility uses. */
 export const PRESS_SPEED = 0.25;
 /** One more try for a stop that failed, after this pause. */
 const STOP_RETRY_MS = 300;

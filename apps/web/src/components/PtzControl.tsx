@@ -9,7 +9,7 @@ import { FloatingBox } from './FloatingBox.tsx';
 import { Unavailable } from './ResourceView.tsx';
 
 /**
- * The speed slider is off: the yoosee cameras move at one fixed speed per press. Turn it on
+ * The speed slider is off: some cameras move at one fixed speed per press. Turn it on
  * for a camera model that needs a chosen speed; the speed state below already exists for it.
  */
 const SPEED_CONTROL = false;
