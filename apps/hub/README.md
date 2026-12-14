@@ -234,7 +234,8 @@ the journal; a restore then removes that access, which fails closed.
   camera's state comes from the node health snapshot, cached for 5 s. Its PTZ capabilities come from
   the node's camera list, cached for 10 s.
 - **Appearance and preferences.** `GET /settings/appearance` (any signed-in user) returns the instance
-  default theme, scale and density (`default_density`, `comfortable` or `compact`), the accent, the lock
+  default theme, scale, density (`default_density`, `comfortable` or `compact`), page layout (`default_layout`,
+  `classic`, `workspace` or `wall`), the accent, the lock
   and the custom palettes; before an admin saves anything it is Graphite at 100 %, comfortable, no accent,
   unlocked, no palettes. `PUT /settings/appearance` (admin, audited)
   replaces it. The hub computes the WCAG 2.x contrast of every palette (text, muted, accent, danger and ok
@@ -242,9 +243,10 @@ the journal; a restore then removes that access, which fails closed.
   with `422` `contrast_too_low` and one violation per failing pair when any is below 4.5:1. A default theme
   naming a missing palette is `422` `unknown_palette`. The accepted document is stored with the contrast
   report and the check time. `GET` and `PUT /me/settings` keep a user's theme, scale, density (`comfortable`
-  or `compact`) and camera layout; null means the instance default. While the instance is locked, a request
-  that sets a theme, scale or density is `403` `appearance_locked`, and the layout can still change. An
-  omitted density keeps the stored one, and a document stored before density existed reads as comfortable. A user theme that names a palette an admin has since
+  or `compact`), page layout (`layout`) and camera layout; null means the instance default. While the instance
+  is locked, a request that sets a theme, scale, density or page layout is `403` `appearance_locked`, and the
+  camera layout can still change. An omitted density or layout keeps the stored one. A document stored before
+  density existed reads as comfortable, and one stored before layouts existed reads as classic. A user theme that names a palette an admin has since
   removed reads as null. Groups do not exist yet, so a layout `group_id` is `422` `unknown_group`.
   `default_language` (the appearance, null for the browser's language) and `language` (`/me/settings`, null
   follows the instance) take `en` or `pt-BR`. Any other value is `400` `invalid_request`. A write that omits
