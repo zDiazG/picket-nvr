@@ -169,7 +169,6 @@ export const ptBR: Record<MessageKey, string> = {
 
   // Navigation
   'nav.live': 'Ao vivo',
-  'nav.recordings': 'Gravações',
   'nav.media': 'Mídia',
   'nav.events': 'Eventos',
   'nav.exports': 'Exportações',
@@ -191,6 +190,8 @@ export const ptBR: Record<MessageKey, string> = {
   'live.loadError': 'Não foi possível carregar as câmeras.',
   'live.loading': 'Carregando câmeras',
   'live.empty': 'Nenhuma câmera foi compartilhada com você ainda.',
+  'live.recordingsOnly': 'Somente gravações',
+  'cameras.open': 'Abrir',
   'live.listLabel': 'Câmeras',
   'live.move': 'Mover',
   'live.moveAria': 'Mover a câmera {name}',
@@ -198,11 +199,6 @@ export const ptBR: Record<MessageKey, string> = {
   'live.codecUnsupported': 'Este navegador não consegue reproduzir o codec da câmera.',
   'live.hubUnreachable': 'O hub está inacessível.',
   'live.retryIn': '{message} Nova tentativa em {seconds} s.',
-  'recordings.title': 'Gravações',
-  'recordings.intro': 'Escolha uma câmera para ver a cobertura das gravações e reproduzir a qualquer momento.',
-  'recordings.unavailableWhat': 'listar as câmeras que você pode revisar.',
-  'recordings.empty': 'Nenhuma câmera com gravações foi compartilhada com você ainda.',
-  'recordings.listLabel': 'Câmeras com gravações',
   'resource.unavailableTitle': 'Ainda não disponível',
   'resource.unavailableBody': 'Este hub ainda não oferece {feature}. Quando oferecer, esta página vai {what}',
   'resource.unavailableAria': '{feature}: ainda não disponível',

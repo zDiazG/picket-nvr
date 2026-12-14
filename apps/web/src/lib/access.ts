@@ -21,15 +21,15 @@ export interface NavItem {
   /** Catalog key of the label shown in the menu. */
   labelKey: MessageKey;
   access: Access;
-  /** Extra path prefixes that keep this item highlighted (the camera page belongs to Recordings). */
+  /** Extra path prefixes that keep this item highlighted (the camera page belongs to Live). */
   also?: readonly string[];
 }
 
 // Role rules follow x-access in the hub contract. Pages the contract leaves to every
 // session (events, exports) stay visible to all and rely on the hub's grant filter.
 export const NAV: readonly NavItem[] = [
-  { id: 'live', to: '/', labelKey: 'nav.live', access: 'any' },
-  { id: 'recordings', to: '/recordings', labelKey: 'nav.recordings', access: 'any', also: ['/camera/'] },
+  // The camera page (recordings and live) sits under Live.
+  { id: 'live', to: '/', labelKey: 'nav.live', access: 'any', also: ['/camera/'] },
   { id: 'media', to: '/media', labelKey: 'nav.media', access: 'any' },
   { id: 'events', to: '/events', labelKey: 'nav.events', access: 'any' },
   { id: 'exports', to: '/exports', labelKey: 'nav.exports', access: 'any' },
@@ -56,7 +56,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 ];
 
 export function isNavActive(item: NavItem, pathname: string): boolean {
-  if (item.to === '/') return pathname === '/';
-  if (pathname === item.to || pathname.startsWith(`${item.to}/`)) return true;
+  const own = item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`);
+  if (own) return true;
   return (item.also ?? []).some((p) => pathname.startsWith(p));
 }

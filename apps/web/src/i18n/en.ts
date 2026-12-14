@@ -167,7 +167,6 @@ export const en = {
 
   // Navigation
   'nav.live': 'Live',
-  'nav.recordings': 'Recordings',
   'nav.media': 'Media',
   'nav.events': 'Events',
   'nav.exports': 'Exports',
@@ -189,6 +188,8 @@ export const en = {
   'live.loadError': 'Could not load cameras.',
   'live.loading': 'Loading cameras',
   'live.empty': 'No cameras are shared with you yet.',
+  'live.recordingsOnly': 'Recordings only',
+  'cameras.open': 'Open',
   'live.listLabel': 'Cameras',
   'live.move': 'Move',
   'live.moveAria': 'Move camera {name}',
@@ -196,11 +197,6 @@ export const en = {
   'live.codecUnsupported': 'This browser cannot play the camera codec.',
   'live.hubUnreachable': 'Hub unreachable.',
   'live.retryIn': '{message} Retrying in {seconds} s.',
-  'recordings.title': 'Recordings',
-  'recordings.intro': 'Pick a camera to see its recording coverage and play back any time.',
-  'recordings.unavailableWhat': 'list the cameras you may review.',
-  'recordings.empty': 'No camera has recordings shared with you yet.',
-  'recordings.listLabel': 'Cameras with recordings',
   'resource.unavailableTitle': 'Not available yet',
   'resource.unavailableBody': 'This hub does not offer {feature} yet. When it does, this page will {what}',
   'resource.unavailableAria': '{feature}: not available yet',

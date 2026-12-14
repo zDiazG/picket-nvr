@@ -276,7 +276,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
         <p role="alert" className="text-sm text-danger">{t('media.failedRead', { cameras: found.failed.map((id) => names.get(id) ?? id).join(', ') })}</p>
       )}
       {all.length === 0 && hourDays.length === 0 ? (
-        <p className="text-muted">{t('media.noClips')} <Link to="/recordings" className="text-accent hover:underline">{t('media.openCamera')}</Link>{t('media.toRecord')}</p>
+        <p className="text-muted">{t('media.noClips')} <Link to="/" className="text-accent hover:underline">{t('media.openCamera')}</Link>{t('media.toRecord')}</p>
       ) : (
         groups.map((g) => (
           <section key={g.day} aria-label={dayLabel(g.day)} className="space-y-2">

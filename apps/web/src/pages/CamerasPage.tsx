@@ -97,7 +97,7 @@ function CameraDetail({ id }: { id: string }) {
             actions={
               <>
                 {c.actions.includes('view_live') && <Link to="/" className="btn">{t('nav.live')}</Link>}
-                {c.actions.includes('view_archive') && <Link to={`/camera/${q}`} className="btn">{t('nav.recordings')}</Link>}
+                {c.actions.includes('view_archive') && <Link to={`/camera/${q}`} className="btn">{t('cameras.open')}</Link>}
               </>
             }
           >

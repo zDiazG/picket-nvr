@@ -382,7 +382,7 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
 | Route | Page | Roles | Hub routes it reads |
 | --- | --- | --- | --- |
 | `/` | Live grid | all | `GET /cameras`, `POST /cameras/{id}/live`, `DELETE /live-sessions/{id}` |
-| `/recordings` | Camera picker | all | `GET /cameras` |
+| `/recordings`, `/recordings/*` | Redirect to `/` (Live); the camera page holds the recordings | all | none |
 | `/camera/{id}` | Camera page: player, timeline, transport, recording, PTZ, Recent clips | all | `GET /cameras/{id}`, `/coverage`, `/playlist`, `/live`, `GET /cameras/{id}/clips`, `POST`, `GET`, `DELETE /cameras/{id}/capture`, `GET /events`, `GET /exports`, `POST /cameras/{id}/ptz/control`, `POST /cameras/{id}/ptz`, `GET /cameras/{id}/presets` |
 | `/media` | Clip files of every camera you may open, newest first, by day. A card plays in place | all | `GET /cameras`, `GET /cameras/{id}/clips`, `GET /media/{id}` |
 | `/events` | Events with camera and severity filters | all | `GET /events` |

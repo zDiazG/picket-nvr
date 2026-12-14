@@ -1,6 +1,5 @@
 const PATHS: Record<string, string> = {
   live: 'M3 5h18v14H3z M10 9l5 3-5 3z',
-  recordings: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2',
   media: 'M4 5h16v14H4z M9 9.500l6 3-6 3z M4 9h16',
   events: 'M4 6h16 M4 12h16 M4 18h10',
   exports: 'M12 3v12 M7 10l5 5 5-5 M4 20h16',

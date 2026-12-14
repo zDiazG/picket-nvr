@@ -51,42 +51,57 @@ afterEach(() => {
 describe('navigation by role', () => {
   it('shows every area to an admin', async () => {
     hub(['admin']);
-    mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
-    expect(navLinks()).toEqual(['Live', 'Recordings', 'Media', 'Events', 'Exports', 'Cameras', 'Users', 'Settings', 'System']);
+    mount('#/');
+    await screen.findByRole('navigation', { name: 'Main' });
+    expect(navLinks()).toEqual(['Live', 'Media', 'Events', 'Exports', 'Cameras', 'Users', 'Settings', 'System']);
   });
 
   it('hides Users from an operator but keeps Cameras and System', async () => {
     hub(['operator']);
-    mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
-    expect(navLinks()).toEqual(['Live', 'Recordings', 'Media', 'Events', 'Exports', 'Cameras', 'Settings', 'System']);
+    mount('#/');
+    await screen.findByRole('navigation', { name: 'Main' });
+    expect(navLinks()).toEqual(['Live', 'Media', 'Events', 'Exports', 'Cameras', 'Settings', 'System']);
   });
 
   it('shows a viewer only what a viewer may use', async () => {
     hub(['viewer']);
-    mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
-    expect(navLinks()).toEqual(['Live', 'Recordings', 'Media', 'Events', 'Exports', 'Settings']);
+    mount('#/');
+    await screen.findByRole('navigation', { name: 'Main' });
+    expect(navLinks()).toEqual(['Live', 'Media', 'Events', 'Exports', 'Settings']);
   });
 
   it('moves between pages and marks the current one', async () => {
     const user = userEvent.setup();
     hub(['admin'], { 'GET /events': () => json(200, { events: [], next_cursor: null }) });
-    mount('#/recordings');
+    mount('#/');
     await user.click(await screen.findByRole('link', { name: 'Events' }));
     expect(await screen.findByRole('heading', { name: 'Events' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Recordings' })).not.toHaveAttribute('aria-current');
   });
 
-  it('keeps Recordings highlighted on a camera page', async () => {
+  it('keeps Live highlighted on a camera page', async () => {
     hub(['viewer'], { 'GET /cameras/cam01': () => json(200, camera('cam01', 'Front door')) });
     mount('#/camera/cam01');
     expect(await screen.findByRole('heading', { name: 'Front door' })).toBeInTheDocument();
     // The highlight follows the router's location, which HashRouter updates after the hash change
     // event. Wait for that update rather than reading the link once the heading is on screen.
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Recordings' })).toHaveAttribute('aria-current', 'page'));
+    const nav = () => within(screen.getByRole('navigation', { name: 'Main' }));
+    await waitFor(() => expect(nav().getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page'));
+    // The camera page's back link leads Live > camera.
+    expect(screen.getAllByRole('link', { name: 'Live' }).every((a) => a.getAttribute('href') === '#/')).toBe(true);
+  });
+
+  it('sends the retired Recordings address to Live, replacing the entry', async () => {
+    hub(['viewer']);
+    mount('#/recordings');
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page'));
+  });
+
+  it('sends deeper Recordings addresses to Live too', async () => {
+    hub(['viewer']);
+    mount('#/recordings/cam01');
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
   });
 });
 
@@ -283,8 +298,8 @@ describe('side menu below 1024 px', () => {
   it('opens from the top bar, moves focus into the drawer and returns it on Escape', async () => {
     const user = userEvent.setup();
     hub(['admin']);
-    mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
+    mount('#/');
+    await screen.findByRole('navigation', { name: 'Main' });
     const button = menuButton();
     expect(button).toHaveAttribute('aria-expanded', 'false');
     await user.click(button);
@@ -298,8 +313,8 @@ describe('side menu below 1024 px', () => {
   it('keeps Tab and Shift+Tab inside the drawer', async () => {
     const user = userEvent.setup();
     hub(['admin']);
-    mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
+    mount('#/');
+    await screen.findByRole('navigation', { name: 'Main' });
     await user.click(menuButton());
     // The drawer's focusable stops: the page links, then the sign-out button on a phone.
     const stops = [...screen.getByRole('navigation', { name: 'Main' }).querySelectorAll<HTMLElement>('a[href], button:not([disabled])')];
@@ -316,8 +331,8 @@ describe('side menu below 1024 px', () => {
   it('closes when a page is chosen', async () => {
     const user = userEvent.setup();
     hub(['admin'], { 'GET /events': () => json(200, { events: [], next_cursor: null }) });
-    mount('#/recordings');
-    await screen.findByRole('heading', { name: 'Recordings' });
+    mount('#/');
+    await screen.findByRole('navigation', { name: 'Main' });
     await user.click(menuButton());
     await user.click(screen.getByRole('link', { name: 'Events' }));
     expect(await screen.findByRole('heading', { name: 'Events' })).toBeInTheDocument();

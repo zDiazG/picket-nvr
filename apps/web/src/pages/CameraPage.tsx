@@ -282,7 +282,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   return (
     <div className="mx-auto max-w-5xl space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to="/" className="text-accent hover:underline">{tr('nav.cameras')}</Link>
+        <Link to="/" className="text-accent hover:underline">{tr('nav.live')}</Link>
         <span className="text-muted" aria-hidden="true">/</span>
         <h1 className="text-base font-semibold">{camera?.name ?? id}</h1>
         {camera && <CaptureBadge camera={camera} />}

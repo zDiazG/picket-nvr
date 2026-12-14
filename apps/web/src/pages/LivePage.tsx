@@ -31,7 +31,7 @@ export function LivePage() {
   useEffect(() => {
     const ctl = new AbortController();
     listCameras(ctl.signal)
-      .then((c) => setCameras(c.filter((x) => x.actions.includes('view_live'))))
+      .then((c) => setCameras(c.filter((x) => x.actions.includes('view_live') || x.actions.includes('view_archive'))))
       .catch((e: unknown) => {
         if (!ctl.signal.aborted) setError(e instanceof HubError ? describeHubError(e) : t('live.loadError'));
       });
@@ -46,13 +46,17 @@ export function LivePage() {
     <ul className="tile-grid [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]" aria-label={tr('live.listLabel')}>
       {cameras.map((c) => (
         <li key={c.id} className="overflow-hidden rounded-lg border border-line bg-panel">
-          <LiveView cameraId={c.id} className="aspect-video w-full" />
+          {c.actions.includes('view_live') ? (
+            <LiveView cameraId={c.id} className="aspect-video w-full" />
+          ) : (
+            <div className="grid aspect-video w-full place-items-center bg-black px-3 text-center text-sm text-muted">{tr('live.recordingsOnly')}</div>
+          )}
           <div className="flex items-center justify-between gap-2 px-3 py-2">
             <Link to={`/camera/${encodeURIComponent(c.id)}`} className="truncate font-medium hover:underline">
               {c.name}
             </Link>
             <span className="flex items-center gap-2">
-              {canMove(c) && (
+              {canMove(c) && c.actions.includes('view_live') && (
                 <button
                   type="button"
                   className="btn"
@@ -66,7 +70,7 @@ export function LivePage() {
               <CaptureBadge camera={c} />
             </span>
           </div>
-          {moving === c.id && canMove(c) && (
+          {moving === c.id && canMove(c) && c.actions.includes('view_live') && (
             <div className="border-t border-line p-2">
               <PtzControl camera={c} />
             </div>

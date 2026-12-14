@@ -26,7 +26,7 @@ const ROLES: readonly Role[] = ['viewer', 'admin'];
 /** Grant actions the hub supports today; the others answer 422 unsupported_action. */
 const ACTIONS: readonly { id: GrantAction; labelKey: MessageKey }[] = [
   { id: 'view_live', labelKey: 'nav.live' },
-  { id: 'view_archive', labelKey: 'nav.recordings' },
+  { id: 'view_archive', labelKey: 'grant.view_archive' },
 ];
 const STATUSES: readonly UserStatus[] = ['active', 'pending', 'disabled'];
 
