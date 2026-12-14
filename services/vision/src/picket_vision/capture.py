@@ -18,7 +18,7 @@ Decode presets: ``software`` decodes on the CPU. ``vaapi`` decodes and scales on
 and is chosen only when it is configured and a device path is given; there is no silent
 switch from one to the other, because CPU fallback is allowed only after measured capacity
 (vision-and-ui-design.md). The vaapi command is written from the FFmpeg documentation and
-has not been run on a GPU yet. The command strings are original, no provenance applies.
+has not been run on a GPU yet.
 
 The FFmpeg progress output (``-progress``) shares stderr with error lines; both are read
 here, so no extra pipe is needed and credentials never appear (the source is loopback).

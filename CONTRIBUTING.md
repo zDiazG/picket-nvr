@@ -37,5 +37,5 @@ describe only what is built; planned work goes in [docs/roadmap.md](docs/roadmap
 
 ## Code from other projects
 
-Code adapted from another project needs a record under [provenance/](provenance/) that names the
-source, the commit and its license. Do not copy code without one.
+Do not copy code from other projects. Contributions are your own work, or code whose license
+allows inclusion under AGPL-3.0-or-later, stated in the pull request.

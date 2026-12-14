@@ -630,6 +630,4 @@ runs the command above.
 ## License
 
 The code and this README are licensed under AGPL-3.0-or-later. See
-[LICENSE](../../LICENSE). [provenance/storage-imports.toml](../../provenance/storage-imports.toml)
-lists the files copied or adapted from another project. Their
-license is also AGPL-3.0-or-later.
+[LICENSE](../../LICENSE).
