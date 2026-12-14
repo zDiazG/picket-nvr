@@ -66,7 +66,7 @@ export function EventsPage() {
                     ) : (
                       <div className="aspect-video w-full bg-panel2" aria-hidden="true" />
                     )}
-                    <div className="space-y-0.5 px-3 py-2">
+                    <div className="stack-half px-3 py-2">
                       <p className="font-medium">
                         <span className={e.severity === 'alert' ? 'text-unc' : 'text-muted'}>{t(SEVERITY_LABEL[e.severity])}</span> · {labelFor(t, DETECT_CLASS, e.label)}
                       </p>

@@ -11,7 +11,7 @@ type Props = Pick<CameraPageModel, 'today' | 'shownDay' | 'end' | 'following' | 
 export function TimelinePanel({ today, shownDay, end, following, setEnd, goToday, bounds, intervals, now, timeZone, archive, positionMs, play, panBy, markers, coverageError }: Props) {
   const tr = useT();
   return (
-    <section className="space-y-2 rounded-lg border border-line bg-panel p-2" aria-label={tr('camera.recordingsAria')}>
+    <section className="stack-2 rounded-lg border border-line bg-panel p-2" aria-label={tr('camera.recordingsAria')}>
       <div className="flex flex-wrap items-center gap-1">
         <button type="button" className="btn btn-sm !px-2" onClick={() => setEnd(end - DAY_MS)} aria-label={tr('camera.earlierDay')} title={tr('camera.earlierDay')}>
           <Icon name="chevron-left" size={16} />

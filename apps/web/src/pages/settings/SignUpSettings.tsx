@@ -30,8 +30,8 @@ export function SignUpSettings() {
         {(s) => {
           const value = saved ?? s.registration;
           return (
-            <div className="space-y-2">
-              <fieldset className="space-y-2" disabled={busy}>
+            <div className="stack-2">
+              <fieldset className="stack-2" disabled={busy}>
                 <legend className="sr-only">{t('settings.section.signUp')}</legend>
                 <label className="flex items-start gap-2">
                   <input type="radio" name="registration" checked={value === 'approval'} onChange={() => void choose('approval')} />

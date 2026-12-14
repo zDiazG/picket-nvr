@@ -16,7 +16,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   const page = useCameraPage(id, startAt);
   if (page.cameraError) {
     return (
-      <div className="space-y-2">
+      <div className="stack-2">
         <p role="alert" className="text-danger">{page.cameraError}</p>
         <Link to="/" className="text-accent hover:underline">{tr('camera.backToCameras')}</Link>
       </div>

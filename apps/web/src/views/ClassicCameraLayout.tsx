@@ -13,7 +13,7 @@ export function ClassicCameraLayout(page: CameraPageModel) {
   const tr = useT();
   const { camera, id } = page;
   return (
-    <div className="mx-auto max-w-5xl space-y-2">
+    <div className="mx-auto max-w-5xl stack-2">
       <div className="flex flex-wrap items-center gap-2">
         <Link to="/" className="text-accent hover:underline">{tr('nav.live')}</Link>
         <span className="text-muted" aria-hidden="true">/</span>

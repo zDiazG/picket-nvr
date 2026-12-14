@@ -82,7 +82,7 @@ function CameraDetail({ id }: { id: string }) {
   const [removed, setRemoved] = useState<string | null>(null);
   if (removed !== null) {
     return (
-      <div className="space-y-2" role="status">
+      <div className="stack-2" role="status">
         <h1 className="text-lg font-semibold">{t('cameras.removed')}</h1>
         <p>{t('cameras.removedBody', { name: removed })}</p>
         <Link to="/cameras" className="btn">{t('camera.backToCameras')}</Link>

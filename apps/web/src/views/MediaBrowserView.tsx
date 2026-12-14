@@ -31,7 +31,7 @@ export function MediaBrowserView(m: MediaBrowserModel) {
   if (cameras.length === 0) return <p className="text-muted">{t('media.noCameras')}</p>;
 
   return (
-    <div className="space-y-3">
+    <div className="stack-3">
       {layout === 'tab' && (
         <div role="tablist" aria-label={t('nav.media')} className="flex gap-1 border-b border-line">
           {(['clips', 'continuous'] as const).map((id) => (
@@ -58,7 +58,7 @@ export function MediaBrowserView(m: MediaBrowserModel) {
               <button type="button" className="btn btn-xs !px-2 text-xs" onClick={selectAll}>{t('media.selectAll')}</button>
               <button type="button" className="btn btn-xs !px-2 text-xs" onClick={selectNone}>{t('media.selectNone')}</button>
             </div>
-            <ul className="max-h-60 space-y-0.5 overflow-y-auto">
+            <ul className="max-h-60 stack-half overflow-y-auto">
               {cameras.map((c) => (
                 <li key={c.id}>
                   <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-panel2">
@@ -122,7 +122,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
     ) : (
       <>
         {days.map((g) => (
-          <section key={g.day} aria-label={g.day} className="space-y-2">
+          <section key={g.day} aria-label={g.day} className="stack-2">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{dayLabel(g.day)}</h2>
             <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
               {g.items.map((c) => <li key={c.id} className="reveal">{card(c)}</li>)}
@@ -150,7 +150,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
         <p className="text-muted">{t('media.noClips')} <Link to="/" className="text-accent hover:underline">{t('media.openCamera')}</Link>{t('media.toRecord')}</p>
       ) : (
         groups.map((g) => (
-          <section key={g.day} aria-label={dayLabel(g.day)} className="space-y-2">
+          <section key={g.day} aria-label={dayLabel(g.day)} className="stack-2">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{dayLabel(g.day)}</h2>
             <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
               {g.items.map((c) => <li key={c.id} className="reveal">{card(c)}</li>)}

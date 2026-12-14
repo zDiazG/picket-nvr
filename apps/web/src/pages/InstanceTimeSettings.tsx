@@ -79,13 +79,13 @@ export function InstanceTimeSettings() {
   return (
     <Card title={tr('instanceTime.title')}>
       <form
-        className="space-y-3"
+        className="stack-3"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
       >
-        <fieldset className="space-y-2" disabled={busy}>
+        <fieldset className="stack-2" disabled={busy}>
           <legend className="font-medium">{tr('instanceTime.zoneLegend')}</legend>
           <label className="flex flex-wrap items-center gap-2">
             <span className="w-40 text-muted">{tr('instanceTime.zone')}</span>
@@ -114,7 +114,7 @@ export function InstanceTimeSettings() {
               : tr('instanceTime.unknownZone')}
           </p>
         </fieldset>
-        <fieldset className="space-y-2" disabled={busy}>
+        <fieldset className="stack-2" disabled={busy}>
           <legend className="font-medium">{tr('instanceTime.defaultsLegend')}</legend>
           <label className="flex flex-wrap items-center gap-2">
             <span className="w-40 text-muted">{tr('instanceTime.recordingLength')}</span>

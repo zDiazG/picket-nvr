@@ -9,7 +9,7 @@ export function StorageSettings() {
   const t = useT();
   const overview = useResource(getHealthOverview);
   return (
-    <div className="space-y-3">
+    <div className="stack-3">
       <Card title={t('settings.freeSpace')}>
         <ResourceView resource={overview} title={t('settings.storageFigures')} what={t('settings.storageWhat')}>
           {(o) => {
@@ -17,9 +17,9 @@ export function StorageSettings() {
             return nodes.length === 0 ? (
               <p className="text-muted">{t('settings.noStorage')}</p>
             ) : (
-              <ul className="space-y-3">
+              <ul className="stack-3">
                 {nodes.map((n) => (
-                  <li key={n.node_id} className="space-y-1">
+                  <li key={n.node_id} className="stack-1">
                     <p className="font-medium">{n.node_id}</p>
                     {n.reserve && (
                       <>

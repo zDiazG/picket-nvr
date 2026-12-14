@@ -38,7 +38,7 @@ export function SystemPage() {
 
       <ResourceView resource={overview} title={t('system.overview.title')} what={t('system.overview.what')}>
         {(o) => (
-          <div className="space-y-3">
+          <div className="stack-3">
             <p className="text-xs text-muted">{t('system.generated', { time: formatDateTime(o.generated_utc) })}</p>
             <Card title={t('system.nodesStorage')}>
               <div className="overflow-x-auto">
@@ -57,7 +57,7 @@ export function SystemPage() {
                         <td data-label={t('system.alerts')} className="p-2">{n.open_alerts}</td>
                         <td data-label={t('settings.freeSpace')} className="p-2">
                           {n.reserve ? (
-                            <div className="space-y-1">
+                            <div className="stack-1">
                               <ReserveBar free={n.reserve.free_bytes} reserve={n.reserve.reserve_bytes} />
                               <span className="text-xs text-muted">{t('system.freeReserve', { free: formatBytes(n.reserve.free_bytes), reserve: formatBytes(n.reserve.reserve_bytes) })}</span>
                             </div>

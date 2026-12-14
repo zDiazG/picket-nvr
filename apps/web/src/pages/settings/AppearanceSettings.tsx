@@ -23,7 +23,7 @@ export function SidebarSetting() {
   const sidebar = useSidebar(state.status === 'ready' ? state.me.id : null);
   return (
     <Card title={t('settings.sidebar.title')}>
-      <fieldset className="space-y-2">
+      <fieldset className="stack-2">
         <legend className="sr-only">{t('settings.sidebar.title')}</legend>
         {SIDEBAR_CHOICES.map((c) => (
           <label key={c.mode} className="flex items-start gap-2">
@@ -56,7 +56,7 @@ export function AppearanceSettings() {
   };
   const locked = resolved.locked;
   return (
-    <div className="space-y-3">
+    <div className="stack-3">
       <LanguageSetting />
       <Card title={t('settings.theme.userTitle')}>
         <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={locked}>

@@ -71,7 +71,7 @@ export function UsersPage() {
         </div>
       )}
       <div className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="space-y-1">
+        <label className="stack-1">
           <span className="block text-xs text-muted">{tr('users.status')}</span>
           <select className="field" value={status} onChange={(e) => setStatus(e.target.value as UserStatus | '')}>
             <option value="">{tr('users.all')}</option>
@@ -80,7 +80,7 @@ export function UsersPage() {
             ))}
           </select>
         </label>
-        <label className="space-y-1">
+        <label className="stack-1">
           <span className="block text-xs text-muted">{tr('users.role')}</span>
           <select className="field" value={role} onChange={(e) => setRole(e.target.value as Role | '')}>
             <option value="">{tr('users.all')}</option>
@@ -100,7 +100,7 @@ export function UsersPage() {
           const shown = role ? list.filter((u) => u.roles.includes(role)) : list;
           const current = list.find((u) => u.id === selected);
           return (
-            <div className="space-y-3">
+            <div className="stack-3">
               {shown.length === 0 ? (
                 <p className="text-muted">{tr('users.noMatch')}</p>
               ) : (
@@ -182,7 +182,7 @@ function UserTable({ users, selected, onSelect }: { users: User[]; selected: str
 function RoleSelect({ value, onChange, label }: { value: Role; onChange: (r: Role) => void; label?: string }) {
   const tr = useT();
   return (
-    <label className="space-y-1">
+    <label className="stack-1">
       <span className="block text-muted">{label ?? tr('users.role')}</span>
       <select className="field" value={value} onChange={(e) => onChange(e.target.value as Role)}>
         {ROLES.map((r) => (
@@ -299,7 +299,7 @@ function ApprovalPanel({ user, cameras, onGone }: PanelProps) {
 
   return (
     <Card title={tr('users.reviewTitle', { name: user.user_name })}>
-      <div className="space-y-3">
+      <div className="stack-3">
         <p>
           {user.display_name ? `${user.display_name}, ` : ''}
           {user.email ?? tr('users.noEmail')}. {tr('users.asked', { when: formatDateTime(user.created_utc) })}
@@ -377,7 +377,7 @@ function ManagePanel({ user, cameras, onChanged, onGone }: PanelProps) {
 
   return (
     <Card title={tr('users.manageTitle', { name: user.user_name })}>
-      <div className="space-y-4">
+      <div className="stack-4">
         <p className="text-muted">
           {user.email ?? tr('users.noEmailCap')}{user.email && !user.email_verified ? tr('users.notVerified') : ''}. {tr('users.created', { when: formatDateTime(user.created_utc) })}
           {self ? tr('users.self') : ''}
@@ -418,7 +418,7 @@ function ManagePanel({ user, cameras, onChanged, onGone }: PanelProps) {
         </form>
 
         {!isAdmin && (
-          <div className="space-y-2">
+          <div className="stack-2">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{tr('users.cameraAccess')}</h3>
             {grants === null ? (
               <p className="text-muted">{tr('common.loading')}</p>

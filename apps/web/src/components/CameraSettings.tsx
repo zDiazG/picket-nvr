@@ -73,25 +73,25 @@ function DetailsForm({ camera, others, onChanged }: { camera: Camera; others: Ca
 
   return (
     <Card title={tr('camera.settings.title')}>
-      <form onSubmit={(e) => void submit(e)} className="space-y-3">
-        <label className="block space-y-1">
+      <form onSubmit={(e) => void submit(e)} className="stack-3">
+        <label className="block stack-1">
           <span className="text-muted">{tr('camera.field.name')}</span>
           <input className="field" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} autoComplete="off" />
         </label>
-        <div className="space-y-1">
-          <label className="block space-y-1">
+        <div className="stack-1">
+          <label className="block stack-1">
             <span className="text-muted">{tr('addCamera.addressLabel')}</span>
             <input className="field" value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="off" />
           </label>
           <p className="text-xs text-muted">{tr('camera.address.hint')}</p>
         </div>
         {needsLogin && (
-          <fieldset className="space-y-2">
+          <fieldset className="stack-2">
             <legend className="mb-1 text-muted">{tr('camera.login.title')}</legend>
             <LoginFields name="address-login-mode" value={login} onChange={setLogin} others={others} />
           </fieldset>
         )}
-        <fieldset className="space-y-1">
+        <fieldset className="stack-1">
           <legend className="mb-1 text-muted">{tr('camera.profile.legend')}</legend>
           {(['sub', 'main'] as const).map((k) => (
             <label key={k} className="flex items-center gap-2">
@@ -140,7 +140,7 @@ function LoginForm({ camera, others, onChanged }: { camera: Camera; others: Came
 
   return (
     <Card title={tr('camera.login.title')}>
-      <form onSubmit={(e) => void submit(e)} className="space-y-3">
+      <form onSubmit={(e) => void submit(e)} className="stack-3">
         <p className="text-xs text-muted">{tr('camera.login.note')}</p>
         <LoginFields name="cred-mode" value={login} onChange={setLogin} others={others} />
         <button type="submit" className="btn btn-primary" disabled={busy || !ready}>

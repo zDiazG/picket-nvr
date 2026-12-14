@@ -105,7 +105,7 @@ export function RecentClips({ cameraId, clips, cameraName, timeZone, onPlay }: {
   }
 
   return (
-    <section className="space-y-2 rounded-lg border border-line bg-panel p-3" aria-label={t('recentClips.sectionAria')}>
+    <section className="stack-2 rounded-lg border border-line bg-panel p-3" aria-label={t('recentClips.sectionAria')}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-xs font-semibold uppercase tracking-wide text-muted">{t('recentClips.title')}</h2>
         <Link to={`/media?camera=${encodeURIComponent(cameraId)}`} className="text-accent hover:underline">{t('recentClips.allMedia')}</Link>

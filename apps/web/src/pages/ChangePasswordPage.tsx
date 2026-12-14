@@ -59,7 +59,7 @@ export function ChangePasswordForm() {
   const f = usePasswordFields();
   return (
     <form
-      className="space-y-3"
+      className="stack-3"
       aria-label={t('settings.changePassword')}
       onSubmit={(e) => {
         e.preventDefault();

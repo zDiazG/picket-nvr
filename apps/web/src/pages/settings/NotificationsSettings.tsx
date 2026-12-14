@@ -12,7 +12,7 @@ export function NotificationsSettings() {
   const t = useT();
   const n = useNotify();
   return (
-    <div className="space-y-3">
+    <div className="stack-3">
       <Card title={t('notify.title')}>
         <NotifyControls />
         <p className="mt-3 text-xs text-muted">{t('notify.pageOpenNote')}</p>
@@ -60,8 +60,8 @@ export function NotifyDelivery({ doc }: { doc: UserNotifySettings }) {
 
   return (
     <Card title={t('notify.delivery')}>
-      <div className="space-y-4">
-        <fieldset className="space-y-2">
+      <div className="stack-4">
+        <fieldset className="stack-2">
           <legend className="text-xs font-medium uppercase tracking-wide text-muted">{t('notify.cameras')}</legend>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={draft.camera_ids.length === 0} onChange={(e) => e.target.checked && edit({ camera_ids: [] })} />
@@ -75,7 +75,7 @@ export function NotifyDelivery({ doc }: { doc: UserNotifySettings }) {
               </label>
             ))}
         </fieldset>
-        <fieldset className="space-y-2">
+        <fieldset className="stack-2">
           <legend className="text-xs font-medium uppercase tracking-wide text-muted">{t('notify.quiet')}</legend>
           <label className="flex items-center gap-2">
             <input

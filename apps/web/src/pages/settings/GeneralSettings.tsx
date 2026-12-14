@@ -13,7 +13,7 @@ export function GeneralSettings() {
   const about = useResource(getAbout);
   const me = state.status === 'ready' ? state.me : null;
   return (
-    <div className="space-y-3">
+    <div className="stack-3">
       <Card title={t('settings.section.account')}>
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
           <dt className="text-muted">{t('settings.user')}</dt><dd>{me?.display_name ?? me?.user_name}</dd>

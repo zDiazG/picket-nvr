@@ -64,11 +64,11 @@ export function ReauthDialog() {
         aria-labelledby="reauth-title"
         onSubmit={submit}
         onKeyDown={(e) => e.key === 'Escape' && finish(false)}
-        className="w-full max-w-sm space-y-3 rounded-lg border border-line bg-panel p-5"
+        className="w-full max-w-sm stack-3 rounded-lg border border-line bg-panel p-5"
       >
         <h2 id="reauth-title" className="text-base font-semibold">{tr('reauth.title')}</h2>
         <p className="text-muted">{tr('reauth.body')}</p>
-        <label className="block space-y-1">
+        <label className="block stack-1">
           <span className="text-muted">{tr('field.password')}</span>
           <input
             className="field"

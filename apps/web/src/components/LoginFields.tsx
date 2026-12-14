@@ -24,7 +24,7 @@ export function LoginFields({ name, value, onChange, others }: { name: string; v
   const set = (change: Partial<LoginInput>) => onChange({ ...value, ...change });
   return (
     <>
-      <fieldset className="space-y-1">
+      <fieldset className="stack-1">
         <legend className="sr-only">{tr('camera.login.sourceLegend')}</legend>
         <label className="flex items-center gap-2">
           <input type="radio" name={name} checked={value.source === 'enter'} onChange={() => set({ source: 'enter' })} />
@@ -37,17 +37,17 @@ export function LoginFields({ name, value, onChange, others }: { name: string; v
       </fieldset>
       {value.source === 'enter' ? (
         <>
-          <label className="block space-y-1">
+          <label className="block stack-1">
             <span className="text-muted">{tr('camera.login.user')}</span>
             <input className="field" value={value.username} onChange={(e) => set({ username: e.target.value })} autoComplete="off" />
           </label>
-          <label className="block space-y-1">
+          <label className="block stack-1">
             <span className="text-muted">{tr('camera.login.password')}</span>
             <input className="field" type="password" value={value.password} onChange={(e) => set({ password: e.target.value })} autoComplete="new-password" />
           </label>
         </>
       ) : (
-        <label className="block space-y-1">
+        <label className="block stack-1">
           <span className="text-muted">{tr('camera.login.camera')}</span>
           <select className="field" value={value.reuseId} onChange={(e) => set({ reuseId: e.target.value })}>
             <option value="">{tr('camera.login.choose')}</option>

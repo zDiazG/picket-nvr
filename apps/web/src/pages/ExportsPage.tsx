@@ -15,7 +15,7 @@ export function ExportsPage() {
       <PageTitle>{t('nav.exports')}</PageTitle>
       <ResourceView resource={exports} title={t('exports.resourceTitle')} what={t('exports.what')}>
         {({ jobs, quota }) => (
-          <div className="space-y-3">
+          <div className="stack-3">
             <p className="text-muted">
               {t('exports.quota', { used: formatBytes(quota.used_bytes), max: formatBytes(quota.max_bytes) })}
             </p>

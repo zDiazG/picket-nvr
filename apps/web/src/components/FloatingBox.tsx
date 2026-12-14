@@ -140,7 +140,7 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
         onPointerLeave={() => onHold?.(false)}
         onFocus={() => onHold?.(true)}
         onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && onHold?.(false)}
-        className={`fixed z-40 select-none space-y-2 rounded-lg border border-line bg-panel p-2 shadow-xl ${
+        className={`fixed z-40 select-none stack-2 rounded-lg border border-line bg-panel p-2 shadow-xl ${
           dragging ? '' : 'transition-[left,top,width,opacity,translate] duration-200'
         } ${open ? 'opacity-100' : `pointer-events-none opacity-0 ${AWAY[edge]}`}`}
       >

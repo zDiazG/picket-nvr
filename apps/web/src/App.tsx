@@ -54,7 +54,7 @@ function Screens() {
     case 'error':
       return (
         <Centered>
-          <div className="space-y-3">
+          <div className="stack-3">
             <p role="alert" className="text-danger">{state.message}</p>
             <button type="button" className="btn" onClick={() => void refresh()}>{t('common.tryAgain')}</button>
           </div>
@@ -68,7 +68,7 @@ function Screens() {
       if (state.me.session.state === 'password_change_required') return <ChangePasswordPage />;
       return (
         <Centered>
-          <div className="space-y-3">
+          <div className="stack-3">
             <p>{t('app.oneTimeCode')}</p>
             <button type="button" className="btn" onClick={() => void signOut()}>{t('common.signOut')}</button>
           </div>

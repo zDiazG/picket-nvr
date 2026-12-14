@@ -74,8 +74,8 @@ export function PtzView(m: PtzModel) {
 
   const body = (
     <>
-      <div className={floating ? 'space-y-2' : 'flex flex-wrap items-start justify-center gap-4'}>
-        <div className={`space-y-1 ${floating ? '' : 'w-36'}`}>
+      <div className={floating ? 'stack-2' : 'flex flex-wrap items-start justify-center gap-4'}>
+        <div className={`stack-1 ${floating ? '' : 'w-36'}`}>
           <div className="grid grid-cols-3 gap-1" role="group" aria-label={tr('ptz.padGroup')}>
             <span />
             {pad('up')}
@@ -98,7 +98,7 @@ export function PtzView(m: PtzModel) {
         </div>
 
         {SPEED_CONTROL && (
-          <div className="min-w-32 space-y-1">
+          <div className="min-w-32 stack-1">
             <label className="block text-xs text-muted" htmlFor={`ptz-speed-${camera.id}`}>{tr('ptz.speed', { percent: Math.round(speed * 100) })}</label>
             <input
               id={`ptz-speed-${camera.id}`}
@@ -114,7 +114,7 @@ export function PtzView(m: PtzModel) {
         )}
 
         {camera.capabilities.presets && (
-          <div className={`space-y-1 ${floating ? '' : 'min-w-0 max-w-sm flex-1'}`}>
+          <div className={`stack-1 ${floating ? '' : 'min-w-0 max-w-sm flex-1'}`}>
             {presets.status === 'loading' && <p className="text-xs text-muted">{tr('ptz.presetsLoading')}</p>}
             {presets.status === 'unavailable' && <p className="text-xs text-muted" role="status">{tr('ptz.presetsUnavailable')}</p>}
             {presets.status === 'forbidden' && <p className="text-xs text-muted">{tr('ptz.presetsForbidden')}</p>}
@@ -188,7 +188,7 @@ export function PtzView(m: PtzModel) {
     );
   }
   return (
-    <section className="space-y-2 rounded-lg border border-line bg-panel p-2" aria-label={tr('ptz.title')}>
+    <section className="stack-2 rounded-lg border border-line bg-panel p-2" aria-label={tr('ptz.title')}>
       {header}
       {body}
     </section>

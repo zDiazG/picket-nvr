@@ -94,7 +94,7 @@ export function InstanceAppearanceSettings() {
   const loose = unplaced(violations, 0);
 
   return (
-    <div className="mt-4 space-y-3 border-t border-line pt-3">
+    <div className="mt-4 stack-3 border-t border-line pt-3">
       <label className="flex flex-wrap items-center gap-2">
         <span className="w-40 text-muted">{t('settings.scale.instanceLabel')}</span>
         <select
@@ -119,7 +119,7 @@ export function InstanceAppearanceSettings() {
           ))}
         </select>
       </label>
-      <div className="space-y-2">
+      <div className="stack-2">
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -223,7 +223,7 @@ export function PaletteEditor() {
       <p className="text-xs text-muted">{t('settings.palette.hint')}</p>
       {draft.length === 0 && <p className="mt-2 text-muted">{t('settings.palette.empty')}</p>}
       {draft.map((p, index) => (
-        <fieldset key={index} className="mt-3 space-y-2 rounded border border-line p-2">
+        <fieldset key={index} className="mt-3 stack-2 rounded border border-line p-2">
           <legend className="px-1 text-xs font-semibold">{p.name || p.id}</legend>
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-xs text-muted">

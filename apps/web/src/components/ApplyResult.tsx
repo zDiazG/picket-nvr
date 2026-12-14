@@ -28,9 +28,9 @@ export function ApplyResult({ result, doing }: { result: CameraApplyResult; doin
         ? t('apply.partial', { doing })
         : t('apply.none', { doing });
   return (
-    <div role={result.status === 'complete' ? 'status' : 'alert'} className="space-y-2">
+    <div role={result.status === 'complete' ? 'status' : 'alert'} className="stack-2">
       <p className={tone}>{headline}</p>
-      <ul aria-label={tr('apply.nodesAria')} className="space-y-1">
+      <ul aria-label={tr('apply.nodesAria')} className="stack-1">
         {result.nodes.map((n) => {
           const detail = describeNodeResult(n.code, n.message);
           return (
