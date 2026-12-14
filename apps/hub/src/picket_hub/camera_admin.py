@@ -1,7 +1,7 @@
 """Camera management for admins (contract 0.7.0, ADR-0028).
 
   POST  /cameras                         add a camera on the storage node
-  PATCH /cameras/{camera_id}             name and group here; profile, address, vendor and login on the node
+  PATCH /cameras/{camera_id}             name and group here; profile, address, vendor, ptz_profile and login on the node
   PUT   /cameras/{camera_id}/credentials replace the login, or reuse another camera's
   DELETE /cameras/{camera_id}            remove the camera on the storage node; footage stays under retention
   POST  /cameras/probe                   ONVIF profiles and capabilities through the node
@@ -109,6 +109,7 @@ class CameraPatch(Strict):
     storage_profile: Profile | None = None
     address: Address | None = None
     vendor: Annotated[str, StringConstraints(min_length=1, max_length=40)] | None = None
+    ptz_profile: Literal["standard", "timed-step-ptz"] | None = None
     verify: bool | None = None
     # Flat, as the node takes them. A new host needs a login: the node refuses the change otherwise.
     username: Annotated[str, StringConstraints(pattern=USERNAME_PATTERN)] | None = None
@@ -306,7 +307,7 @@ def camera_routes(api: APIRouter, *, hub_ref, config, ApiError, client_key, Sess
         if fields & RECENT_FIELDS and session.recent_until <= time.time():
             raise ApiError(403, "recent_sign_in_required", "confirm your password first")
         node_body = {}
-        for key in ("name", "address", "vendor"):
+        for key in ("name", "address", "vendor", "ptz_profile"):
             if key in fields and getattr(body, key) is not None:
                 node_body[key] = getattr(body, key)
         if body.storage_profile is not None:

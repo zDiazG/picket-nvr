@@ -352,8 +352,8 @@ the journal; a restore then removes that access, which fails closed.
   `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role and call
   the storage node's camera routes over mTLS. All of them except `PATCH` also need a recent sign-in.
   `PATCH` needs one only when it changes `address`, `vendor`, `verify` or the login (`username`, `password`
-  or `use_login_of`); a change to the name, group or profile does not. Without it the answer is `403`
-  `recent_sign_in_required`.
+  or `use_login_of`); a change to the name, group, profile or `ptz_profile` does not. Without it the answer is
+  `403` `recent_sign_in_required`. `ptz_profile` (`standard` or `timed-step-ptz`) is forwarded to the node.
   `POST /cameras/discover` takes `{"address"}`, a host or `host:port`, and returns the node's open ports
   for that one host (the fixed list the node tries, no range scan; no login is sent). Probe, discover
   and test each write an audit row (`camera.probe`, `camera.discover`, `camera.test`) with the camera,
