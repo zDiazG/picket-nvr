@@ -351,6 +351,31 @@ class Quirks(Base):
         c.ptz_continuous_move("profile_main", pan=-0.25, seconds=0.8)
         self.assertEqual(waits, [], "a move long after the stop goes at once")
 
+    def settled_wait(self, stop_kwargs: dict, profile: str = "timed-step-ptz") -> float:
+        cam = self.camera()
+        waits: list[float] = []
+        now = [100.0]
+        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, ptz_profile=profile,
+                              sleep=lambda s: (waits.append(s), now.__setitem__(0, now[0] + s)),
+                              clock=lambda: now[0])
+        c.ptz_stop("profile_main", **stop_kwargs)
+        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
+        return sum(waits)
+
+    def test_the_stop_that_ends_a_timed_move_settles_for_the_profiles_expiry_time(self) -> None:
+        profile = onvif.PTZ_PROFILES["timed-step-ptz"]
+        self.assertEqual(profile.expiry_settle_seconds, 0.8)
+        self.assertAlmostEqual(self.settled_wait({"expired": True}), 0.8, places=2)
+
+    def test_an_operators_stop_keeps_the_full_settle_time(self) -> None:
+        self.assertAlmostEqual(self.settled_wait({}), 0.9, places=2)
+
+    def test_a_profile_without_an_expiry_time_uses_its_stop_time_for_both(self) -> None:
+        onvif.PTZ_PROFILES["test-only"] = onvif.Quirks(stop_settle_seconds=0.5, stop_via_zero_velocity=True)
+        self.addCleanup(onvif.PTZ_PROFILES.pop, "test-only")
+        self.assertAlmostEqual(self.settled_wait({"expired": True}, "test-only"), 0.5, places=2)
+        self.assertAlmostEqual(self.settled_wait({}, "test-only"), 0.5, places=2)
+
     def test_take_timing_reports_this_commands_waits_and_then_resets(self) -> None:
         cam = self.camera()
         now = [100.0]

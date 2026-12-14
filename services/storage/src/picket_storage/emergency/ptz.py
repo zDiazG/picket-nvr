@@ -203,10 +203,10 @@ class PtzController:
         if not ok:
             raise PtzError(502, "camera-error")
 
-    def _stop_with_retries(self, target: PtzTarget, client: object | None = None) -> bool:
+    def _stop_with_retries(self, target: PtzTarget, client: object | None = None, *, expired: bool = False) -> bool:
         for attempt in range(STOP_ATTEMPTS):
             try:
-                (client or target.client_factory()).ptz_stop(target.profile_token)
+                (client or target.client_factory()).ptz_stop(target.profile_token, expired=expired)
                 return True
             except onvif.OnvifError:
                 if attempt + 1 < STOP_ATTEMPTS:
@@ -225,7 +225,7 @@ class PtzController:
                 self._timers.pop(camera_id, None)
                 client = target.client_factory()
                 client.take_timing()
-                ok = self._stop_with_retries(target, client)
+                ok = self._stop_with_retries(target, client, expired=True)
                 timing = client.take_timing()
         except PtzError:
             ok = False   # another command held the camera for the whole wait

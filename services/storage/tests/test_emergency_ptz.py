@@ -71,6 +71,26 @@ class Moves(PtzCase):
         self.assertTrue(wait_for(lambda: self.ptz_calls("Stop")), "the server timer must stop the move")
         self.assertTrue(wait_for(lambda: any("stop-timeout" in d for d in self.audit_details())))
 
+    def test_the_stop_when_a_move_runs_out_is_marked_as_the_nodes_own(self) -> None:
+        seen: list[bool] = []
+
+        class Spy(onvif.OnvifClient):
+            def ptz_stop(self, profile_token, expired=False):
+                seen.append(expired)
+                super().ptz_stop(profile_token, expired=expired)
+
+        camera = self.fake()
+        client = Spy(camera.onvif_address, USER, SECRET, sleep=lambda s: None)
+        profile = client.get_profiles()[0].token
+        controller = PtzController({"cam01": PtzTarget("cam01", lambda: client, profile, client.probe_capabilities())},
+                                   audit=self.store.record, sleep=lambda s: None)
+        self.addCleanup(controller.close)
+        controller.move("cam01", "ana", "127.0.0.1", pan=0.5, seconds=0.2)
+        self.assertTrue(wait_for(lambda: seen))
+        self.assertEqual(seen, [True])
+        controller.stop("cam01", "ana", "127.0.0.1")
+        self.assertEqual(seen, [True, False], "an operator's stop is not the node's own")
+
     def test_duration_and_speed_are_clamped(self) -> None:
         body = json.loads(self.post("move", {"pan": 9, "seconds": 999}).read_all())
         self.assertEqual(body["seconds"], 5.0)

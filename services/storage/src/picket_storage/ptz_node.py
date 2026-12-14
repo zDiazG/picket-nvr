@@ -410,7 +410,8 @@ def post_command(request: Request) -> Response:
     stop = "skipped" if idle_takeover else "-"
     try:
         if action == "move":
-            node.controller.move(camera_id, who, source, pan, tilt, zoom, duration_ms / 1000, trace=trace)
+            used = node.controller.move(camera_id, who, source, pan, tilt, zoom, duration_ms / 1000, trace=trace)
+            trace["duration"] = used
         elif action == "stop":
             if not idle_takeover:
                 node.controller.stop(camera_id, who, source, trace=trace)
@@ -429,13 +430,19 @@ def post_command(request: Request) -> Response:
 
 def _log_command(request: Request, camera_id: str, action: str, claim: str, outcome: str, trace: dict,
                  stop: str) -> None:
-    """One INFO line per command: the claim, the waits the node spent before the camera and the
-    SOAP time. The request id is the hub's when the hub sent one. No lease, token or address."""
+    """One INFO line per command: the claim, the camera's PTZ profile, the waits the node spent
+    before the camera, the SOAP time and, for a move, the duration sent after the profile's cap.
+    The request id is the hub's when the hub sent one. No lease, token or address."""
     def ms(key: str) -> int:
         return round(trace.get(key, 0.0) * 1000)
-    LOG.info("ptz command action=%s camera=%r request=%s claim=%s outcome=%s settle_ms=%d interval_ms=%d "
-              "soap_ms=%d stop=%s", action, camera_id, request.request_id, claim, outcome,
-              ms("settle"), ms("interval"), ms("soap"), stop)
+    try:
+        profile = camera_of(request.context, camera_id).ptz_profile or onvif.DEFAULT_PTZ_PROFILE
+    except ApiError:
+        profile = "-"
+    duration = str(ms("duration")) if "duration" in trace else "-"
+    LOG.info("ptz command action=%s camera=%r ptz_profile=%s request=%s claim=%s outcome=%s duration_ms=%s "
+             "settle_ms=%d interval_ms=%d soap_ms=%d stop=%s", action, camera_id, profile, request.request_id,
+             claim, outcome, duration, ms("settle"), ms("interval"), ms("soap"), stop)
 
 
 def _presets(node: PtzNode, camera_id: str) -> list[dict]:

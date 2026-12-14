@@ -573,6 +573,24 @@ class ControlConnection(PtzCase):
         self.assertEqual(len(self.log("ContinuousMove")), 1)
 
 
+class ProfileInTheLog(PtzCase):
+    ptz_profile = "timed-step-ptz"
+
+    def test_the_line_names_the_profile_and_the_duration_after_the_cap(self) -> None:
+        self.build()
+        self.probe()
+        self.move(1)
+        body = {"command_id": COMMAND.format(2), "lease_id": self._lease_id, "sequence": self._sequence + 1,
+                "action": "move", "pan": 0.25, "duration_ms": 4000}
+        with self.assertLogs("picket_storage.ptz_node", "INFO") as logs:
+            status, _, _ = self.node.call("POST", "/v1/ptz/cam01", "hub", body=json.dumps(body).encode(),
+                                          headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 202)
+        (line,) = [r for r in logs.output if "action=move " in r]
+        self.assertIn("ptz_profile=timed-step-ptz", line)
+        self.assertIn("duration_ms=1000 ", line, "the profile cuts a 4 s move to one second")
+
+
 class PtzProfileBehavior(PtzCase):
     vendor = "acme"
     ptz_profile = "timed-step-ptz"
@@ -617,8 +635,8 @@ class CommandLog(PtzCase):
                                                    "X-Request-Id": "0123456789abcdef"})
         self.assertEqual(status, 202)
         line = self.line(logs, "move")
-        self.assertRegex(line, r"camera='cam01' request=0123456789abcdef claim=accepted outcome=accepted "
-                               r"settle_ms=\d+ interval_ms=\d+ soap_ms=\d+ stop=-$")
+        self.assertRegex(line, r"camera='cam01' ptz_profile=standard request=0123456789abcdef claim=accepted "
+                               r"outcome=accepted duration_ms=300 settle_ms=\d+ interval_ms=\d+ soap_ms=\d+ stop=-$")
         self.assertNotIn(self._lease_id, line)
         self.assertNotIn(SECRET, line)
 
@@ -629,8 +647,8 @@ class CommandLog(PtzCase):
         with self.assertLogs("picket_storage.ptz_node", "INFO") as logs:
             status, _, _ = self.send({"command_id": COMMAND.format(2), "action": "stop"})
         self.assertEqual(status, 202)
-        self.assertRegex(self.line(logs, "stop"), r"claim=accepted outcome=accepted settle_ms=0 interval_ms=0 "
-                                                  r"soap_ms=\d+ stop=ok$")
+        self.assertRegex(self.line(logs, "stop"), r"claim=accepted outcome=accepted duration_ms=- settle_ms=0 "
+                                                  r"interval_ms=0 soap_ms=\d+ stop=ok$")
 
     def test_a_stop_on_an_idle_camera_that_takes_control_is_logged_as_skipped(self) -> None:
         self.build()

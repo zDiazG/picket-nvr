@@ -387,7 +387,9 @@ specification. The profile `timed-step-ptz` is for cameras whose firmware needs 
 workarounds: a move is cut to one second, calls are spaced at least 0.4 seconds apart, a move
 carries WS-Addressing headers, a stop is sent as a move with zero speed, and a move or
 preset recall that comes less than 0.9 seconds after a stop waits for the rest of that time,
-because the camera drops it otherwise. The API takes `ptz_profile` on camera create and
+because the camera drops it otherwise. After the stop the node sends itself when a timed move runs
+out, the wait is 0.8 seconds. Both times are fields of the profile (`stop_settle_seconds` and
+`expiry_settle_seconds`). The API takes `ptz_profile` on camera create and
 change, and returns it with the camera. The configuration refuses any other name.
 
 Cameras tested with this node:

@@ -89,6 +89,9 @@ class Quirks:
     stop_via_zero_velocity: bool = False  # Stop is missing or unreliable: move with zero speed
     max_move_seconds: float = MAX_MOVE_SECONDS  # longest ContinuousMove the firmware honours
     stop_settle_seconds: float = 0.0   # a move sent sooner than this after a stop is dropped by the firmware
+    # The same wait after the stop the node sends when a timed move runs out (the camera ends such a
+    # move by itself, so that stop is not an operator's). None means stop_settle_seconds.
+    expiry_settle_seconds: float | None = None
     default_rtsp_port: int = 554       # used when the advertised address has no port
     service_paths: dict = field(default_factory=dict)  # fallback paths when discovery fails
 
@@ -101,9 +104,12 @@ PTZ_PROFILES: dict[str, Quirks] = {
     # are dropped, ContinuousMove wants WS-Addressing, and some firmware only implements Stop
     # as a zero-velocity move. A move that runs longer than a second makes the firmware
     # ignore the following PTZ commands, so a move is cut to one second. A move that arrives
-    # within about 0.6 s of a stop is accepted and then not performed; at 0.8 s it is.
+    # within about 0.6 s of a stop is accepted and then not performed; at 0.8 s it is. An
+    # operator's stop keeps a margin on top of that (0.9 s); the stop that follows a move that
+    # ran out on the camera waits 0.8 s, the shortest delay seen to be performed.
     "timed-step-ptz": Quirks(min_interval=0.4, ptz_addressing=True, stop_via_zero_velocity=True,
-                             max_move_seconds=1.0, stop_settle_seconds=0.9),
+                             max_move_seconds=1.0, stop_settle_seconds=0.9,
+                             expiry_settle_seconds=0.8),
 }
 
 
@@ -235,6 +241,7 @@ class OnvifClient:
         self._clock = clock
         self._last = -1e9
         self._stopped = -1e9
+        self._stop_expired = False   # the last stop was the node's, at the end of a timed move
         self._lock = threading.Lock()
         self._paths: dict[str, str] = {}
         self.calls: collections.deque[str] = collections.deque(maxlen=200)   # recent operation names, for diagnostics
@@ -512,20 +519,25 @@ class OnvifClient:
 
     def _settle(self) -> None:
         """Wait out the profile's settle time after a stop, so the next move is performed."""
-        wait = self.quirks.stop_settle_seconds - (self._clock() - self._stopped)
+        settle = self.quirks.stop_settle_seconds
+        if self._stop_expired and self.quirks.expiry_settle_seconds is not None:
+            settle = self.quirks.expiry_settle_seconds
+        wait = settle - (self._clock() - self._stopped)
         if wait > 0:
             self._sleep(wait)
             with self._lock:   # take_timing swaps the counters under the same lock
                 self._timing["settle"] += wait
 
-    def ptz_stop(self, profile_token: str) -> None:
+    def ptz_stop(self, profile_token: str, expired: bool = False) -> None:
+        """Stop the camera. ``expired`` marks the stop the node sends when a timed move ran out,
+        which the profile may treat with a shorter settle wait than an operator's stop."""
         _check_token(profile_token, "profile token")
         token = escape(profile_token)
         if not self.quirks.stop_via_zero_velocity:
             try:
                 self.call("ptz", PTZ, "Stop", f"<m:ProfileToken>{token}</m:ProfileToken>"
                           "<m:PanTilt>true</m:PanTilt><m:Zoom>true</m:Zoom>")
-                self._stopped = self._clock()
+                self._stopped, self._stop_expired = self._clock(), expired
                 return
             except (OnvifUnsupported, OnvifFault):
                 pass  # some firmware only implements ContinuousMove, including zero speed
@@ -533,7 +545,7 @@ class OnvifClient:
                   f'<m:ProfileToken>{token}</m:ProfileToken>' + _velocity(0.0, 0.0)
                   + '<m:Timeout>PT0.1S</m:Timeout>',
                   addressing=self.quirks.ptz_addressing)
-        self._stopped = self._clock()
+        self._stopped, self._stop_expired = self._clock(), expired
 
     def ptz_get_presets(self, profile_token: str) -> list[dict]:
         _check_token(profile_token, "profile token")
