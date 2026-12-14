@@ -1910,9 +1910,9 @@ paths:
     patch:
       operationId: patchCamera
       tags: [cameras]
-      summary: Change a camera's name, group, 24/7 profile, address or vendor.
+      summary: Change a camera's name, group, 24/7 profile, address, vendor or PTZ profile.
       description: >
-        group_id changes on the hub only. storage_profile, address, vendor and name
+        group_id changes on the hub only. storage_profile, address, vendor, ptz_profile and name
         are forwarded to the storage node, which applies them to new segments only,
         restarts only this camera's recorder and rolls back when the stream test
         fails (422 with the node's code). Detection settings stay on the node settings
@@ -5713,9 +5713,14 @@ components:
           writeOnly: true
           pattern: "^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$"
         vendor:
+          description: Free-form label. It changes no behavior.
           type: string
           minLength: 1
           maxLength: 40
+        ptz_profile:
+          description: PTZ behavior profile, forwarded to the storage node. standard resets to the default behavior.
+          type: string
+          enum: [standard, timed-step-ptz]
         verify:
           description: Read the stream after applying and roll back on failure. Absent means true.
           type: boolean
