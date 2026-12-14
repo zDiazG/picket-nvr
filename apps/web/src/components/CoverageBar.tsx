@@ -185,7 +185,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
                 data-testid="marker"
               >
                 <span
-                  className={`grid h-6 w-6 place-items-center rounded border bg-panel2 text-fg group-hover:border-accent group-focus-visible:border-accent ${
+                  className={`grid h-6 w-6 place-items-center rounded-control border bg-panel2 text-fg group-hover:border-accent group-focus-visible:border-accent ${
                     first.kind === 'manual' ? 'border-accent' : 'border-line'
                   }`}
                 >
@@ -206,7 +206,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
                 )}
                 <span
                   role="tooltip"
-                  className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded border border-line bg-panel px-2 py-1 text-xs text-fg shadow-lg group-hover:block group-focus-visible:block"
+                  className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-control border border-line bg-panel px-2 py-1 text-xs text-fg shadow-pop group-hover:block group-focus-visible:block"
                 >
                   {spanText(g, timeZone)} · {text.replace(/, [\d:]+$/, '')}
                 </span>
@@ -224,7 +224,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
         aria-valuemax={Math.floor(Math.max(fromMs, latest) / 1000)}
         aria-valuenow={Math.floor(valueMs / 1000)}
         aria-valuetext={formatClock(valueMs, timeZone)}
-        className="relative cursor-pointer touch-pan-y overflow-hidden rounded border border-line bg-panel2"
+        className="relative cursor-pointer touch-pan-y overflow-hidden rounded-control border border-line bg-panel2"
         style={{ height: BAR_HEIGHT }}
         onPointerDown={(e) => {
           if (e.button === 0) press.current = { x: e.clientX, moved: false };
@@ -312,7 +312,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
         )}
         {shown !== null && readoutLeft !== null && (
           <span
-            className="absolute -top-0.5 z-10 -translate-x-1/2 rounded border border-line bg-panel px-1.5 py-0.5 font-medium tabular-nums text-fg shadow"
+            className="absolute -top-0.5 z-10 -translate-x-1/2 rounded-control border border-line bg-panel px-1.5 py-0.5 font-medium tabular-nums text-fg shadow"
             style={{ left: `${Math.min(94, Math.max(6, readoutLeft))}%` }}
             data-testid="readout"
           >

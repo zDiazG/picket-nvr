@@ -1,6 +1,6 @@
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { Guard } from '../components/Guard.tsx';
-import { PageTitle } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { SETTINGS_SECTIONS, allowed, useRoles } from '../lib/access.ts';
 import { useT } from '../i18n/index.ts';
 import { NotFoundPage } from './NotFoundPage.tsx';
@@ -20,14 +20,14 @@ export function SettingsPage() {
   const first = sections[0];
   return (
     <>
-      <PageTitle>{t('nav.settings')}</PageTitle>
+      <PageHeader>{t('nav.settings')}</PageHeader>
       <div className="grid gap-4 md:grid-cols-[13rem_1fr]">
         <nav aria-label={t('nav.settings')} className="flex flex-wrap gap-1 md:flex-col">
           {sections.map((s) => (
             <NavLink
               key={s.id}
               to={`/settings/${s.id}`}
-              className={({ isActive }) => `whitespace-nowrap rounded px-3 py-1.5 ${isActive ? 'bg-panel2 text-fg' : 'text-muted hover:text-fg'}`}
+              className={({ isActive }) => `whitespace-nowrap rounded-control px-3 py-1.5 ${isActive ? 'bg-panel2 text-fg' : 'text-muted hover:text-fg'}`}
             >
               {t(s.labelKey)}
             </NavLink>

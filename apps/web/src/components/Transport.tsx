@@ -229,7 +229,7 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
           <summary className="btn hit btn-sm cursor-pointer list-none !px-2 text-sm" aria-label={t('transport.shortcuts')} title={t('transport.shortcuts')}>
             <Icon name="help" size={16} />
           </summary>
-          <div className="absolute bottom-full right-0 z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-panel p-3 text-xs shadow-lg">
+          <div className="absolute bottom-full right-0 z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-panel p-3 text-xs shadow-pop">
             <p className="mb-1 font-semibold">{t('transport.keysTitle')}</p>
             <dl className="grid grid-cols-[7.5rem_1fr] gap-y-1">
               {KEYS.map(([k, d]) => (

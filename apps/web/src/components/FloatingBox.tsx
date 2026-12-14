@@ -125,7 +125,7 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
           {anchors(live.w, h, area).map((p) => (
             <div
               key={p.id}
-              className={`absolute rounded-lg border border-dashed transition-colors duration-150 ${near?.id === p.id ? 'border-accent bg-accent/15' : 'border-white/30'}`}
+              className={`absolute rounded-card border border-dashed transition-colors duration-150 ${near?.id === p.id ? 'border-accent bg-accent/15' : 'border-white/30'}`}
               style={{ left: p.x, top: p.y, width: live.w, height: h }}
             />
           ))}
@@ -140,7 +140,7 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
         onPointerLeave={() => onHold?.(false)}
         onFocus={() => onHold?.(true)}
         onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && onHold?.(false)}
-        className={`fixed z-40 select-none stack-2 rounded-lg border border-line bg-panel p-2 shadow-xl ${
+        className={`fixed z-40 select-none stack-2 rounded-card border border-line bg-panel p-2 shadow-overlay ${
           dragging ? '' : 'transition-[left,top,width,opacity,translate] duration-200'
         } ${open ? 'opacity-100' : `pointer-events-none opacity-0 ${AWAY[edge]}`}`}
       >
@@ -155,7 +155,7 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
         <div className="fixed z-40" style={tabPlace}>
           <button
             type="button"
-            className={`reveal flex items-center gap-1 border border-line bg-panel/90 px-2 py-1 text-xs font-semibold text-muted shadow-lg backdrop-blur hover:text-fg ${tabShape} ${
+            className={`reveal flex items-center gap-1 border border-line bg-panel/90 px-2 py-1 text-xs font-semibold text-muted shadow-pop backdrop-blur hover:text-fg ${tabShape} ${
               edge === 'left' || edge === 'right' ? 'flex-col' : ''
             }`}
             onClick={onOpen}

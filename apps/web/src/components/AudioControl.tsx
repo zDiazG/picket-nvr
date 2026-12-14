@@ -37,7 +37,7 @@ export function AudioControl({ on, blocked = false, awake, silent = false, volum
         disabled={silent}
         title={title}
         onClick={onToggle}
-        className="hit flex h-6 w-6 items-center justify-center rounded transition-transform duration-150 hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        className="hit flex h-6 w-6 items-center justify-center rounded-control transition-transform duration-150 hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
       >
         <Icon name={active ? 'speaker-on' : 'speaker-off'} size={20} className="drop-shadow-[0_0_2px_rgba(0,0,0,0.8)]" />
       </button>

@@ -15,7 +15,7 @@ export function NodesSettings() {
         list.length === 0 ? (
           <p className="text-muted">{t('settings.noNodes')}</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-line bg-panel">
+          <div className="overflow-x-auto rounded-card border border-line bg-panel">
             <table className="w-full text-left table-stack">
               <caption className="sr-only">{t('settings.section.nodes')}</caption>
               <thead className="text-xs uppercase text-muted">

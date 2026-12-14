@@ -143,7 +143,7 @@ export function NotifyMenu() {
           id={panelId}
           role="dialog"
           aria-label={t('notify.title')}
-          className="absolute right-0 top-10 z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-md border border-line bg-panel p-3 text-sm shadow-lg"
+          className="absolute right-0 top-10 z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-md border border-line bg-panel p-3 text-sm shadow-pop"
         >
           <p className="mb-2 font-medium">{t('notify.title')}</p>
           <NotifyControls compact />

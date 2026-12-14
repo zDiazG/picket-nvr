@@ -15,7 +15,7 @@ export function TransportPanel({ video, camera, archive, positionMs, playError, 
         video={video}
         live={!archive}
         badge={
-          <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${archive ? 'bg-panel2 text-muted' : 'bg-danger text-on-status'}`}>
+          <span className={`rounded-control px-1.5 py-0.5 text-xs font-semibold ${archive ? 'bg-panel2 text-muted' : 'bg-danger text-on-status'}`}>
             {archive ? tr('camera.playback') : tr('camera.live')}
           </span>
         }

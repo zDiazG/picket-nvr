@@ -15,7 +15,7 @@ export function LiveGridView({ cameras, error, moving, toggleMove }: LiveWall) {
   return (
     <ul className="tile-grid [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]" aria-label={tr('live.listLabel')}>
       {cameras.map((c) => (
-        <li key={c.id} className="overflow-hidden rounded-lg border border-line bg-panel">
+        <li key={c.id} className="overflow-hidden rounded-card border border-line bg-panel">
           {c.actions.includes('view_live') ? (
             <LiveView cameraId={c.id} className="aspect-video w-full" />
           ) : (

@@ -6,7 +6,7 @@ import { useT } from '../i18n/index.ts';
 export function Unavailable({ title, what }: { title: string; what: string }) {
   const tr = useT();
   return (
-    <section role="status" aria-label={tr('resource.unavailableAria', { feature: title })} className="rounded-lg border border-dashed border-line bg-panel p-4">
+    <section role="status" aria-label={tr('resource.unavailableAria', { feature: title })} className="rounded-card border border-dashed border-line bg-panel p-4">
       <h2 className="text-sm font-semibold">{tr('resource.unavailableTitle')}</h2>
       <p className="mt-1 text-muted">
         {tr('resource.unavailableBody', { feature: title.toLowerCase(), what })}
@@ -40,7 +40,7 @@ export function ResourceView<T>({ resource, title, what, children }: Props<T>) {
   }
 }
 
-export function PageTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <h1 className="mr-auto text-lg font-semibold">{children}</h1>
@@ -51,7 +51,7 @@ export function PageTitle({ children, actions }: { children: ReactNode; actions?
 
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-line bg-panel p-3">
+    <section className="rounded-card border border-line bg-panel p-3">
       {title && <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{title}</h2>}
       {children}
     </section>

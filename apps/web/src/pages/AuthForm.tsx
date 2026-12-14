@@ -125,7 +125,7 @@ export function AuthLayout({ title, intro, submitLabel, busy, error, onSubmit, c
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-8">
       <div className="w-full max-w-sm stack-3">
-        <form onSubmit={submit} className="stack-4 rounded-lg border border-line bg-panel p-5" aria-labelledby="auth-title">
+        <form onSubmit={submit} className="stack-4 rounded-card border border-line bg-panel p-5" aria-labelledby="auth-title">
           <div className="text-lg">
             <Brand />
           </div>
@@ -153,7 +153,7 @@ export function AuthLayout({ title, intro, submitLabel, busy, error, onSubmit, c
 export function AuthMessage({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-8">
-      <section className="w-full max-w-sm stack-4 rounded-lg border border-line bg-panel p-5" aria-labelledby="auth-title">
+      <section className="w-full max-w-sm stack-4 rounded-card border border-line bg-panel p-5" aria-labelledby="auth-title">
         <div className="text-lg">
           <Brand />
         </div>

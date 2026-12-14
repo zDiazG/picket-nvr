@@ -280,7 +280,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
           role="status"
           aria-live="polite"
           onClick={() => setNote((n) => (n ? { ...n, pinned: true } : n))}
-          className="reveal fixed z-50 cursor-default rounded-lg border border-line bg-panel px-3 py-2 text-sm shadow-xl"
+          className="reveal fixed z-50 cursor-default rounded-card border border-line bg-panel px-3 py-2 text-sm shadow-overlay"
           style={{ left: note.x, top: note.y, width: NOTE_WIDTH }}
         >
           {note.text}

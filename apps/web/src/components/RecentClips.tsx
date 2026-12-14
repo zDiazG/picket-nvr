@@ -18,15 +18,15 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
     <li className="border-t border-line first:border-t-0">
       <div className="flex items-center gap-3 px-3 py-2">
         {clip.playUrl ? (
-          <Thumb url={clip.playUrl} className="h-[4.5rem] w-32 shrink-0 rounded">
+          <Thumb url={clip.playUrl} className="h-[4.5rem] w-32 shrink-0 rounded-control">
             {clip.endMs !== null && (
-              <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/60 px-1 text-1 tabular-nums text-white">
+              <span className="pointer-events-none absolute bottom-1 right-1 rounded-control bg-black/60 px-1 text-1 tabular-nums text-white">
                 {Math.max(1, Math.round((clip.endMs - clip.startMs) / 1000))}s
               </span>
             )}
           </Thumb>
         ) : (
-          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded bg-panel2 text-1 text-muted">{t('recentClips.expired')}</div>
+          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded-control bg-panel2 text-1 text-muted">{t('recentClips.expired')}</div>
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium" title={heading}>{heading}</p>
@@ -91,7 +91,7 @@ export function RecentClips({ cameraId, clips, cameraName, timeZone, onPlay }: {
           <p className="text-muted">{t('recentClips.empty')}</p>
         ) : (
           <>
-            <ul className="overflow-hidden rounded-lg border border-line" aria-label={t('recentClips.listAria')}>
+            <ul className="overflow-hidden rounded-card border border-line" aria-label={t('recentClips.listAria')}>
               {list.slice(0, SHOWN).map((c) => (
                 <ClipRow key={c.id} clip={c} cameraName={cameraName} timeZone={timeZone} onPlay={onPlay} open={openId === c.id} onToggle={() => setOpenId(openId === c.id ? null : c.id)} />
               ))}
@@ -105,7 +105,7 @@ export function RecentClips({ cameraId, clips, cameraName, timeZone, onPlay }: {
   }
 
   return (
-    <section className="stack-2 rounded-lg border border-line bg-panel p-3" aria-label={t('recentClips.sectionAria')}>
+    <section className="stack-2 rounded-card border border-line bg-panel p-3" aria-label={t('recentClips.sectionAria')}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-xs font-semibold uppercase tracking-wide text-muted">{t('recentClips.title')}</h2>
         <Link to={`/media?camera=${encodeURIComponent(cameraId)}`} className="text-accent hover:underline">{t('recentClips.allMedia')}</Link>

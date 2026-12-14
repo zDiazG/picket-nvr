@@ -223,7 +223,7 @@ export function PaletteEditor() {
       <p className="text-xs text-muted">{t('settings.palette.hint')}</p>
       {draft.length === 0 && <p className="mt-2 text-muted">{t('settings.palette.empty')}</p>}
       {draft.map((p, index) => (
-        <fieldset key={index} className="mt-3 stack-2 rounded border border-line p-2">
+        <fieldset key={index} className="mt-3 stack-2 rounded-control border border-line p-2">
           <legend className="px-1 text-xs font-semibold">{p.name || p.id}</legend>
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-xs text-muted">

@@ -53,7 +53,7 @@ export function MediaBrowserView(m: MediaBrowserModel) {
           <summary className="btn btn-sm cursor-pointer list-none !px-2 text-sm" aria-label={t('media.camerasFilter')}>
             {chosen === null ? t('camera.allCameras') : selected.length === 1 && selected[0] ? selected[0].name : tp('media.cameras', selected.length)}
           </summary>
-          <div className="reveal absolute left-0 top-full z-20 mt-1 w-56 rounded-lg border border-line bg-panel p-2 shadow-lg">
+          <div className="reveal absolute left-0 top-full z-20 mt-1 w-56 rounded-card border border-line bg-panel p-2 shadow-pop">
             <div className="mb-1 flex gap-1">
               <button type="button" className="btn btn-xs !px-2 text-xs" onClick={selectAll}>{t('media.selectAll')}</button>
               <button type="button" className="btn btn-xs !px-2 text-xs" onClick={selectNone}>{t('media.selectNone')}</button>
@@ -61,7 +61,7 @@ export function MediaBrowserView(m: MediaBrowserModel) {
             <ul className="max-h-60 stack-half overflow-y-auto">
               {cameras.map((c) => (
                 <li key={c.id}>
-                  <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-panel2">
+                  <label className="flex cursor-pointer items-center gap-2 rounded-control px-1 py-1 text-sm hover:bg-panel2">
                     <input type="checkbox" checked={!chosen || chosen.has(c.id)} onChange={() => toggle(c.id)} aria-label={c.name} />
                     <span className="min-w-0 flex-1 truncate">{c.name}</span>
                     {!fullAccess(c) && <span className="text-1 text-muted" title={t('media.limitedTitle')}>{t('media.h24')}</span>}
@@ -156,7 +156,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
               {g.items.map((c) => <li key={c.id} className="reveal">{card(c)}</li>)}
             </ul>
             {hoursOf(g.day).length > 0 && (
-              <details open={onlyContinuous} className="rounded-lg border border-line bg-panel2/40 px-2 py-1">
+              <details open={onlyContinuous} className="rounded-card border border-line bg-panel2/40 px-2 py-1">
                 <summary className="cursor-pointer py-1 text-sm font-medium">
                   <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-cont align-middle" aria-hidden="true" />
                   {t('media.section247')} · {hoursOf(g.day).length} h

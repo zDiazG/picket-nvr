@@ -31,7 +31,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
   return (
     <article
       data-kind={clip.kind}
-      className={`overflow-hidden rounded-lg border bg-panel transition-colors hover:border-accent/60 ${continuous ? 'border-line border-l-4 border-l-cont' : 'border-line'}`}
+      className={`overflow-hidden rounded-card border bg-panel transition-colors hover:border-accent/60 ${continuous ? 'border-line border-l-4 border-l-cont' : 'border-line'}`}
     >
       <div className="relative aspect-video">
         {active && clip.playUrl && clip.playsAs === 'hls' ? (
@@ -46,13 +46,13 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
               </span>
             </button>
             {continuous && (
-              <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded bg-cont px-1.5 py-0.5 text-1 font-semibold text-on-status" data-testid="badge-247">
+              <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-control bg-cont px-1.5 py-0.5 text-1 font-semibold text-on-status" data-testid="badge-247">
                 <Icon name="dot" size={16} fill />
                 {t('clip.continuousSd')}
               </span>
             )}
             {lengthText && (
-              <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white">
+              <span className="pointer-events-none absolute bottom-2 right-2 rounded-control bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white">
                 {lengthText}
               </span>
             )}

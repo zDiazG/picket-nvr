@@ -82,7 +82,7 @@ function InstanceAnimations() {
             <label className="flex max-w-md items-center justify-between gap-3">
               <span>{t('animations.pace.label')}</span>
               <select
-                className="rounded border border-line bg-panel px-2 py-1"
+                className="rounded-control border border-line bg-panel px-2 py-1"
                 value={paceOf(instance.brand_pace)}
                 onChange={(e) => set({ brand_pace: paceOf(e.target.value) })}
               >
@@ -128,7 +128,7 @@ function Tri({ label, value, inherited, onChange }: { label: string; value: bool
   return (
     <label className="flex items-center justify-between gap-3">
       <span>{label}</span>
-      <select className="rounded border border-line bg-panel px-2 py-1" value={toChoice(value)} onChange={(e) => onChange(fromChoice(e.target.value))}>
+      <select className="rounded-control border border-line bg-panel px-2 py-1" value={toChoice(value)} onChange={(e) => onChange(fromChoice(e.target.value))}>
         <option value="follow">{t('anim.default', { state: inherited ? t('common.on') : t('common.off') })}</option>
         <option value="on">{t('anim.on')}</option>
         <option value="off">{t('anim.off')}</option>
@@ -170,7 +170,7 @@ function UserAnimations() {
       <label className="mt-3 flex max-w-md items-center justify-between gap-3">
         <span>{t('anim.followMySystem')}</span>
         <select
-          className="rounded border border-line bg-panel px-2 py-1"
+          className="rounded-control border border-line bg-panel px-2 py-1"
           disabled={busy}
           value={toChoice(own.follow_system ?? null)}
           onChange={(e) => set({ follow_system: fromChoice(e.target.value) })}

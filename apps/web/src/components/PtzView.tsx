@@ -188,7 +188,7 @@ export function PtzView(m: PtzModel) {
     );
   }
   return (
-    <section className="stack-2 rounded-lg border border-line bg-panel p-2" aria-label={tr('ptz.title')}>
+    <section className="stack-2 rounded-card border border-line bg-panel p-2" aria-label={tr('ptz.title')}>
       {header}
       {body}
     </section>

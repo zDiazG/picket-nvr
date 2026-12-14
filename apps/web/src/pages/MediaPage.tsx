@@ -1,5 +1,6 @@
 import { listCameras } from '../api/client.ts';
-import { PageTitle, ResourceView } from '../components/ResourceView.tsx';
+import { ResourceView } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { useMediaBrowser, mediaCameras } from '../hooks/useMediaBrowser.ts';
 import { MediaBrowserView } from '../views/MediaBrowserView.tsx';
 import { useT } from '../i18n/index.ts';
@@ -18,7 +19,7 @@ export function MediaPage() {
   const cameras = useResource(listCameras);
   return (
     <>
-      <PageTitle>{t('nav.media')}</PageTitle>
+      <PageHeader>{t('nav.media')}</PageHeader>
       <ResourceView resource={cameras} title={t('media.resourceTitle')} what={t('media.what')}>
         {(list) => <MediaBrowser cameras={mediaCameras(list)} />}
       </ResourceView>

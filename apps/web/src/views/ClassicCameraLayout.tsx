@@ -1,7 +1,7 @@
-import { Link } from 'react-router-dom';
 import { PtzControl, canMove } from '../components/PtzControl.tsx';
 import type { CameraPageModel } from '../hooks/useCameraPage.ts';
 import { useT } from '../i18n/index.ts';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { CaptureBadge } from '../components/CaptureBadge.tsx';
 import { CameraVideoPanel } from './CameraVideoPanel.tsx';
 import { ClipsPanel } from './ClipsPanel.tsx';
@@ -14,14 +14,11 @@ export function ClassicCameraLayout(page: CameraPageModel) {
   const { camera, id } = page;
   return (
     <div className="mx-auto max-w-5xl stack-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Link to="/" className="text-accent hover:underline">{tr('nav.live')}</Link>
-        <span className="text-muted" aria-hidden="true">/</span>
-        <h1 className="text-base font-semibold">{camera?.name ?? id}</h1>
-        {camera && <CaptureBadge camera={camera} />}
-      </div>
+      <PageHeader breadcrumbs={[{ label: tr('nav.live'), to: '/' }]} actions={camera && <CaptureBadge camera={camera} />}>
+        {camera?.name ?? id}
+      </PageHeader>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-panel">
+      <div className="overflow-hidden rounded-card border border-line bg-panel">
         <CameraVideoPanel {...page} />
         <TransportPanel {...page} />
       </div>

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { createCamera, discoverCamera, listCameras, listNodes, probeCamera, testCameraStream } from '../api/client.ts';
 import type { CameraApplyResult, CameraConnection, CameraDiscovery, CameraProbeResult, CameraTestResult } from '../api/types.ts';
 import { ApplyResult, isComplete } from '../components/ApplyResult.tsx';
-import { PageTitle } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { tp, useT, type MessageKey } from '../i18n/index.ts';
 import {
   ADDRESS,
@@ -167,7 +167,7 @@ export function AddCameraPage() {
 
   return (
     <>
-      <PageTitle
+      <PageHeader
         actions={
           <>
             {step === 0 && !saved && <Link to="/cameras/import" className="btn">{t('cameras.import')}</Link>}
@@ -176,7 +176,7 @@ export function AddCameraPage() {
         }
       >
         {t('cameras.add')}
-      </PageTitle>
+      </PageHeader>
       <ol className="mb-4 flex flex-wrap gap-2 text-xs" aria-label={t('addCamera.stepsAria')}>
         {STEPS.map((s, i) => (
           <li

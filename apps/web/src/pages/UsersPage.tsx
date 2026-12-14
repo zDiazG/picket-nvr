@@ -14,7 +14,8 @@ import {
 } from '../api/client.ts';
 import type { Camera, Grant, GrantAction, Role, User, UserStatus } from '../api/types.ts';
 import { useAuth } from '../auth.tsx';
-import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
+import { Card, ResourceView } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { tp, useT, type MessageKey } from '../i18n/index.ts';
 import { ROLE, USER_STATUS, labelFor, type Translate } from '../i18n/labels.ts';
 import { formatDateTime } from '../lib/format.ts';
@@ -51,7 +52,7 @@ export function UsersPage() {
 
   return (
     <>
-      <PageTitle
+      <PageHeader
         actions={
           <button type="button" className="btn btn-primary" onClick={() => setCreating((c) => !c)} aria-expanded={creating}>
             {tr('users.createUser')}
@@ -59,7 +60,7 @@ export function UsersPage() {
         }
       >
         {tr('nav.users')}
-      </PageTitle>
+      </PageHeader>
       {creating && (
         <div className="mb-3">
           <CreateUser
@@ -136,7 +137,7 @@ function statusText(u: User, tr: Translate): string {
 function UserTable({ users, selected, onSelect }: { users: User[]; selected: string | null; onSelect: (id: string) => void }) {
   const tr = useT();
   return (
-    <div className="relative overflow-x-auto rounded-lg border border-line bg-panel">
+    <div className="relative overflow-x-auto rounded-card border border-line bg-panel">
       <table className="w-full text-left table-stack">
         <caption className="sr-only">{tr('nav.users')}</caption>
         <thead className="text-xs uppercase text-muted">

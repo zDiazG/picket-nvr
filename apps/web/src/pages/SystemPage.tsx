@@ -1,7 +1,8 @@
 import { getAbout, getHealthOverview, getServiceHealth } from '../api/client.ts';
 import { formatBytes, formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
-import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
+import { Card, ResourceView } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { ReserveBar, StatusBadge } from '../components/StatusBadge.tsx';
 import { useT } from '../i18n/index.ts';
 import { NODE_ROLE, labelFor } from '../i18n/labels.ts';
@@ -14,7 +15,7 @@ export function SystemPage() {
 
   return (
     <>
-      <PageTitle actions={<button type="button" className="btn" onClick={overview.reload}>{t('system.refresh')}</button>}>{t('nav.system')}</PageTitle>
+      <PageHeader actions={<button type="button" className="btn" onClick={overview.reload}>{t('system.refresh')}</button>}>{t('nav.system')}</PageHeader>
       <div className="mb-3">
         <Card title={t('system.hub')}>
           <ResourceView resource={health} title={t('system.health.title')} what={t('system.health.what')}>
@@ -72,7 +73,7 @@ export function SystemPage() {
             <Card title={t('nav.cameras')}>
               <ul className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]" aria-label={t('system.cameraHealth')}>
                 {o.cameras.map((c) => (
-                  <li key={c.camera_id} className="flex items-center justify-between gap-2 rounded border border-line px-3 py-2">
+                  <li key={c.camera_id} className="flex items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
                     <span className="truncate">{c.name}</span>
                     <span className="flex gap-3">
                       <StatusBadge value={c.state.node_reachable ? c.state.capture : 'offline'} />
