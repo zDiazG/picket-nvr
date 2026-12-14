@@ -124,3 +124,56 @@ describe('density', () => {
     expect(resolve(legacy as Appearance, user({ density: null }), true).density).toBe('comfortable');
   });
 });
+
+describe('layout', () => {
+  it('is classic when nothing says otherwise, including with no instance document', () => {
+    expect(resolve(null, null, true).layout).toBe('classic');
+    expect(resolve(instance(), null, false).layout).toBe('classic');
+  });
+
+  it('takes the instance default unless the user chose one', () => {
+    expect(resolve(instance({ default_layout: 'workspace' }), null, true).layout).toBe('workspace');
+    expect(resolve(instance({ default_layout: 'workspace' }), user({ layout: 'classic' }), true).layout).toBe('classic');
+    expect(resolve(instance({ default_layout: 'classic' }), user({ layout: 'wall' }), true).layout).toBe('wall');
+  });
+
+  it('ignores the user layout when the instance is locked, and keeps the instance default', () => {
+    expect(resolve(instance({ locked: true, default_layout: 'classic' }), user({ layout: 'wall' }), true).layout).toBe('classic');
+    expect(resolve(instance({ locked: true, default_layout: 'workspace' }), user({ layout: 'classic' }), true).layout).toBe('workspace');
+  });
+
+  it('reads a document stored before layouts existed as classic', () => {
+    const { default_layout: _ignored, ...legacy } = instance({ default_layout: 'wall' }) as Appearance & { default_layout?: unknown };
+    void _ignored;
+    expect(resolve(legacy as Appearance, user({ layout: null }), true).layout).toBe('classic');
+  });
+
+  it('leaves the density alone for the other layouts', () => {
+    expect(resolve(instance(), user({ layout: 'workspace' }), true).density).toBe('comfortable');
+    expect(resolve(instance({ default_density: 'compact' }), user({ layout: 'classic' }), true).density).toBe('compact');
+  });
+});
+
+describe('wall implies compact', () => {
+  it('is compact for a user with no density of their own, whatever the instance default', () => {
+    expect(resolve(instance(), user({ layout: 'wall' }), true).density).toBe('compact');
+    expect(resolve(instance({ default_density: 'comfortable' }), user({ layout: 'wall', density: null }), true).density).toBe('compact');
+    expect(resolve(instance({ default_layout: 'wall' }), user({ density: null }), true).density).toBe('compact');
+  });
+
+  it('keeps a density the user chose, in either direction', () => {
+    expect(resolve(instance(), user({ layout: 'wall', density: 'comfortable' }), true).density).toBe('comfortable');
+    expect(resolve(instance(), user({ layout: 'wall', density: 'compact' }), true).density).toBe('compact');
+  });
+
+  it('applies to a locked instance, where a user density is ignored and the layout is the instance default', () => {
+    const locked = instance({ locked: true, default_layout: 'wall', default_density: 'comfortable' });
+    expect(resolve(locked, user({ density: 'comfortable' }), true).density).toBe('compact');
+    expect(resolve(instance({ locked: true, default_layout: 'classic', default_density: 'comfortable' }), user({ layout: 'wall' }), true).density).toBe('comfortable');
+  });
+
+  it('does not apply to the classic and workspace layouts', () => {
+    expect(resolve(instance({ default_layout: 'classic' }), user({ layout: 'workspace' }), true).density).toBe('comfortable');
+  });
+});
+

@@ -342,7 +342,12 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
   `--control-h`, `--radius`, `--btn-px`, `--btn-gap`, `--field-px`) and the shared classes (`.btn`,
   `.field`, `.tile-grid`, the shell header and side menu) read them; components do not fork by density.
   `public/appearance-boot.js` applies the cached density before the bundle loads.
-- Settings > Appearance, admin: the instance theme, text size, density, a custom accent, the lock, and up
+- Layout: `classic` (the stacked pages the interface has always had), `workspace` or `wall`. The user's choice
+  is `layout` in `PUT /me/settings` (null follows the instance); the instance default is `default_layout`.
+  `resolve.ts` picks the value and the provider sets `data-layout` on `<html>`. Classic is the only layout
+  built so far: workspace and wall currently look the same. The wall layout implies compact spacing when the
+  user has no density of their own. A locked instance applies the instance layout.
+- Settings > Appearance, admin: the instance theme, text size, density, page layout, a custom accent, the lock, and up
   to 8 palettes with 10 colors each (`src/pages/InstanceAppearanceSettings.tsx`). The palette editor
   saves the whole list with `PUT /settings/appearance`. When the hub refuses a color for contrast, the
   message appears next to the token it names; the form keeps the draft so the color can be corrected.

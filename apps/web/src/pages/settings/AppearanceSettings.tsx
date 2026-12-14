@@ -3,8 +3,8 @@ import { useAuth } from '../../auth.tsx';
 import { Card } from '../../components/ResourceView.tsx';
 import { useSidebar, type SidebarMode } from '../../lib/sidebar.ts';
 import { useAppearance } from '../../appearance/provider.tsx';
-import type { Density } from '../../appearance/builtins.ts';
-import { DENSITIES, DENSITY_KEY, InstanceAppearanceSettings, PaletteEditor } from '../InstanceAppearanceSettings.tsx';
+import { LAYOUTS, type Density, type PageLayout } from '../../appearance/builtins.ts';
+import { DENSITIES, DENSITY_KEY, LAYOUT_KEY, InstanceAppearanceSettings, PaletteEditor } from '../InstanceAppearanceSettings.tsx';
 import { describeHubError } from '../../lib/errors.ts';
 import { useT, type MessageKey } from '../../i18n/index.ts';
 import { themeText } from '../../i18n/labels.ts';
@@ -114,6 +114,32 @@ export function AppearanceSettings() {
           ))}
         </fieldset>
         {locked ? <p className="mt-2 text-xs text-muted">{t('settings.density.locked')}</p> : <p className="mt-2 text-xs text-muted">{t('settings.density.accountHelp')}</p>}
+      </Card>
+      <Card title={t('settings.layout.userTitle')}>
+        <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={locked}>
+          <legend className="sr-only">{t('settings.layout.legend')}</legend>
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="layout"
+              checked={settings?.layout == null}
+              onChange={() => run(() => saveUserSettings({ layout: null }))}
+            />
+            {t('settings.theme.followInstance')}
+          </label>
+          {LAYOUTS.map((l) => (
+            <label key={l} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="layout"
+                checked={settings?.layout === l}
+                onChange={() => run(() => saveUserSettings({ layout: l as PageLayout }))}
+              />
+              {t(LAYOUT_KEY[l])}
+            </label>
+          ))}
+        </fieldset>
+        {locked ? <p className="mt-2 text-xs text-muted">{t('settings.layout.locked')}</p> : <p className="mt-2 text-xs text-muted">{t('settings.layout.accountHelp')}</p>}
       </Card>
       <Card title={t('settings.scale.userTitle')}>
         <label className="flex flex-wrap items-center gap-2">

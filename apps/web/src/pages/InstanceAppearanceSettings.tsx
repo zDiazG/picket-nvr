@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { HubError, type Violation } from '../api/client.ts';
 import { useAppearance } from '../appearance/provider.tsx';
-import { BASES, BUILTIN_TOKENS, TOKEN_NAMES, type Base, type Density, type TokenName, type TokenSet } from '../appearance/builtins.ts';
+import { BASES, BUILTIN_TOKENS, LAYOUTS, TOKEN_NAMES, type Base, type Density, type PageLayout, type TokenName, type TokenSet } from '../appearance/builtins.ts';
 import { Card } from '../components/ResourceView.tsx';
 import { describeHubError } from '../lib/errors.ts';
 import { useT, type MessageKey } from '../i18n/index.ts';
@@ -14,6 +14,11 @@ const SCALES = [85, 90, 95, 100, 105, 110, 115, 120, 125, 130];
 /** A custom accent that reads on all three built-in pages (3:1 or better). */
 const DEFAULT_ACCENT = '#0b63d1';
 export const DENSITIES: Density[] = ['comfortable', 'compact'];
+export const LAYOUT_KEY: Record<PageLayout, MessageKey> = {
+  classic: 'settings.layout.classic',
+  workspace: 'settings.layout.workspace',
+  wall: 'settings.layout.wall',
+};
 export const DENSITY_KEY: Record<Density, MessageKey> = {
   comfortable: 'settings.density.comfortable',
   compact: 'settings.density.compact',
@@ -116,6 +121,18 @@ export function InstanceAppearanceSettings() {
         >
           {DENSITIES.map((d) => (
             <option key={d} value={d}>{t(DENSITY_KEY[d])}</option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="w-40 text-muted">{t('settings.layout.instanceLabel')}</span>
+        <select
+          className="field !w-auto"
+          value={appearance.default_layout ?? 'classic'}
+          onChange={(e) => void save({ default_layout: e.target.value as PageLayout })}
+        >
+          {LAYOUTS.map((l) => (
+            <option key={l} value={l}>{t(LAYOUT_KEY[l])}</option>
           ))}
         </select>
       </label>

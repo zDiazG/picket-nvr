@@ -13,6 +13,9 @@ export type TokenName = (typeof TOKEN_NAMES)[number];
 
 /** The layout density the hub stores: comfortable (the default spacing) or compact. */
 export type Density = components['schemas']['Density'];
+/** The page layout the hub stores: classic (today's stacked pages), workspace or wall. */
+export type PageLayout = components['schemas']['Layout'];
+export const LAYOUTS: readonly PageLayout[] = ['classic', 'workspace', 'wall'];
 export type TokenSet = Record<TokenName, string>;
 
 export type Base = 'graphite' | 'amoled' | 'light';
