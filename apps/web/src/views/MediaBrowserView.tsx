@@ -124,7 +124,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
         {days.map((g) => (
           <section key={g.day} aria-label={g.day} className="stack-2">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{dayLabel(g.day)}</h2>
-            <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
+            <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card-min)),1fr))]">
               {g.items.map((c) => <li key={c.id} className="reveal">{card(c)}</li>)}
             </ul>
           </section>
@@ -152,7 +152,7 @@ function Results({ found, kind, layout, tab, show247, names, timeZone, today, op
         groups.map((g) => (
           <section key={g.day} aria-label={dayLabel(g.day)} className="stack-2">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{dayLabel(g.day)}</h2>
-            <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
+            <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card-min)),1fr))]">
               {g.items.map((c) => <li key={c.id} className="reveal">{card(c)}</li>)}
             </ul>
             {hoursOf(g.day).length > 0 && (

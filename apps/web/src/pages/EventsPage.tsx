@@ -59,7 +59,7 @@ export function EventsPage() {
             <p className="text-muted">{t('events.none')}</p>
           ) : (
             <>
-              <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]" aria-label={t('nav.events')}>
+              <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card-min)),1fr))]" aria-label={t('nav.events')}>
                 {page.events.map((e) => (
                   <li key={e.id} className={`overflow-hidden rounded-card border border-line bg-panel ${e.reviewed ? 'opacity-60' : ''}`}>
                     {e.has_thumbnail ? (

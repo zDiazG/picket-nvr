@@ -71,7 +71,7 @@ export function SystemPage() {
               </div>
             </Card>
             <Card title={t('nav.cameras')}>
-              <ul className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]" aria-label={t('system.cameraHealth')}>
+              <ul className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card-min)),1fr))]" aria-label={t('system.cameraHealth')}>
                 {o.cameras.map((c) => (
                   <li key={c.camera_id} className="flex items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
                     <span className="truncate">{c.name}</span>

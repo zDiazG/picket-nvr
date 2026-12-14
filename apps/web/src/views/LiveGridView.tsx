@@ -13,7 +13,7 @@ export function LiveGridView({ cameras, error, moving, toggleMove }: LiveWall) {
   if (cameras.length === 0) return <p className="text-muted">{tr('live.empty')}</p>;
 
   return (
-    <ul className="tile-grid [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]" aria-label={tr('live.listLabel')}>
+    <ul className="tile-grid [grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile-min)),1fr))]" aria-label={tr('live.listLabel')}>
       {cameras.map((c) => (
         <li key={c.id} className="overflow-hidden rounded-card border border-line bg-panel">
           {c.actions.includes('view_live') ? (

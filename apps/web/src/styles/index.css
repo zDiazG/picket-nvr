@@ -117,6 +117,12 @@
   --control-lg: 2.75rem;
 }
 
+/* Grid minimums. The live wall uses --tile-min; lists of clips, events and health cards use --card-min. */
+:root {
+  --tile-min: 22rem;
+  --card-min: 16rem;
+}
+
 /* Surfaces: controls follow --radius; cards have their own radius. Two elevations, popovers and
    overlays (menus, floating panels, dialogs). */
 :root {
