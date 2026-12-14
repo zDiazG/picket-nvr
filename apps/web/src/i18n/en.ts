@@ -304,7 +304,7 @@ export const en = {
   'coverage.recorded': 'recorded',
   'coverage.uncertain': 'uncertain',
   'coverage.gap': 'gap',
-  'coverage.noAudio': 'no audio',
+  'coverage.noAudio': 'No audio',
   'player.unsupported': 'This browser cannot play HLS.',
   'player.loading': 'Loading',
   'player.reconnecting': 'Reconnecting',

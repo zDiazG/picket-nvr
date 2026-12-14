@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Interval } from '../api/types.ts';
 import { clipDetail, clusterMarkers, type ClipItem, type MarkerGroup } from '../lib/clips.ts';
-import { HOUR, MINUTE, buildBar, fitTickLabels, fractionAt, formatClock, timeAtFraction, timelineTicks } from '../lib/time.ts';
+import { HOUR, MINUTE, buildBar, type BarSegment, fitTickLabels, fractionAt, formatClock, timeAtFraction, timelineTicks } from '../lib/time.ts';
 import { ClipIcon } from './ClipIcon.tsx';
 import { useT, tp } from '../i18n/index.ts';
 
@@ -61,6 +61,54 @@ function spanText(g: MarkerGroup, timeZone: string): string {
   const from = formatClock(Math.min(...starts), timeZone, false);
   const to = formatClock(Math.max(...ends), timeZone, false);
   return from === to ? from : `${from}–${to}`;
+}
+
+const SPEAKER_MARK = 'M4 9h4l5-4v14l-5-4H4z M16.5 9.5l5 5 M21.5 9.5l-5 5';
+/** Bars narrower than this show the lane alone; the speaker marks need the room. */
+const MARK_MIN_WIDTH = 640;
+const MARK_GAP_PX = 28;
+
+/**
+ * Recorded time whose audio is missing: a thin muted lane directly under the bar, where the bar has
+ * such spans. A small crossed speaker hangs below the lane where each stretch starts, when the bar is
+ * wide enough to fit it. The row keeps its height either way, so the bar does not move when a lane
+ * appears.
+ */
+function NoAudioLane({ segments, width }: { segments: readonly BarSegment[]; width: number }) {
+  const runs = segments.filter((s) => s.silent);
+  const starts = segments.filter((s, i) => s.silent && !segments[i - 1]?.silent);
+  const marks: BarSegment[] = [];
+  if (width >= MARK_MIN_WIDTH) {
+    let last = -Infinity;
+    for (const s of starts) {
+      const px = (s.leftPct / 100) * width;
+      if (px - last >= MARK_GAP_PX) { marks.push(s); last = px; }
+    }
+  }
+  return (
+    <div className="relative mb-1 mt-1 h-[14px]" aria-hidden="true" data-testid="no-audio-lane">
+      {runs.map((s) => (
+        <i key={s.startMs} className="absolute left-0 top-0 block h-[3px] bg-muted" style={{ left: `${s.leftPct}%`, width: `${s.widthPct}%` }} />
+      ))}
+      {marks.map((s) => (
+        <svg
+          key={`mark-${s.startMs}`}
+          viewBox="0 0 24 24"
+          width="10"
+          height="10"
+          className="absolute top-[4px] text-muted"
+          style={{ left: `${s.leftPct}%` }}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d={SPEAKER_MARK} />
+        </svg>
+      ))}
+    </div>
+  );
 }
 
 export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, positionMs, onPick, items = [], onPan }: Props) {
@@ -231,7 +279,8 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
           <div
             key={s.startMs}
             data-state={s.state}
-            className={`absolute inset-y-0 ${s.silent ? 'coverage-no-audio' : COLOR[s.state]}`}
+            data-silent={s.silent ? 'true' : undefined}
+            className={`absolute inset-y-0 ${COLOR[s.state]}`}
             style={{ left: `${s.leftPct}%`, width: `${s.widthPct}%` }}
           />
         ))}
@@ -257,6 +306,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
           />
         )}
       </div>
+      <NoAudioLane segments={segments} width={width} />
       <div className="relative h-3" aria-hidden="true" data-testid="ticks">
         {ticks.map((t) => (
           <i key={`${t.kind}-${t.ms}`} data-kind={t.kind} className={`absolute top-0 block ${TICK_CLASS[t.kind]}`} style={{ left: `${t.leftPct}%` }} />
@@ -286,7 +336,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
         <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-rec" /> {tr('coverage.recorded')}</span>
-        <span className="inline-flex items-center gap-1"><i className="coverage-no-audio h-2 w-3 rounded-sm" /> {tr('coverage.noAudio')}</span>
+        <span className="inline-flex items-center gap-1"><i className="block h-[3px] w-3 bg-muted" /> {tr('coverage.noAudio')}</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-unc" /> {tr('coverage.uncertain')}</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-gap" /> {tr('coverage.gap')}</span>
       </div>

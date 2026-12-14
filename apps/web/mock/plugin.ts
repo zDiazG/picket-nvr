@@ -90,34 +90,45 @@ function cameraBody(c: { id: string; name: string; profile?: string; ptz?: boole
 
 const iso = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z');
 
-/** Synthetic coverage: hours with h%5==2 lose minutes 12-31, hours with h%7==3 are uncertain at 40-50. */
+/**
+ * Synthetic coverage: hours with h%5==2 lose minutes 12-31, hours with h%7==3 are uncertain at 40-50.
+ * Recorded time carries one segment per span with its audio flag: hours with h%4==1 have short audio
+ * (false), hours with h%9==6 have no audio track (null), the rest is complete.
+ */
 export function coverage(fromMs: number, toMs: number) {
   const HOUR = 3600_000;
   const MIN = 60_000;
   const edge = Date.now() - RETENTION_MS;
-  const out: { start_utc: string; end_utc: string; state: string }[] = [];
-  const push = (s: number, e: number, state: string) => {
+  type Seg = { media_id: string; start_utc: string; duration_ms: number; audio_complete: boolean | null };
+  const out: { start_utc: string; end_utc: string; state: string; segments?: Seg[] }[] = [];
+  const push = (s: number, e: number, state: string, audio?: boolean | null) => {
     s = Math.max(s, fromMs);
     e = Math.min(e, toMs);
     if (e <= s) return;
     const last = out[out.length - 1];
-    if (last && last.state === state && last.end_utc === iso(s)) last.end_utc = iso(e);
-    else out.push({ start_utc: iso(s), end_utc: iso(e), state });
+    const seg = audio === undefined ? undefined : { media_id: `mock-${s}`, start_utc: iso(s), duration_ms: e - s, audio_complete: audio };
+    const sameAudio = last?.segments ? last.segments[last.segments.length - 1]?.audio_complete === (audio ?? null) : audio === undefined;
+    if (last && last.state === state && last.end_utc === iso(s) && sameAudio) {
+      last.end_utc = iso(e);
+      if (seg) last.segments?.push(seg);
+    } else out.push({ start_utc: iso(s), end_utc: iso(e), state, ...(seg ? { segments: [seg] } : {}) });
   };
+  const audioOf = (hour: number): boolean | null => (hour % 4 === 1 ? false : hour % 9 === 6 ? null : true);
   for (let h = Math.floor(fromMs / HOUR) * HOUR; h < toMs; h += HOUR) {
     const hour = Math.floor(h / HOUR);
+    const a = audioOf(hour);
     if (h + HOUR <= edge) {
       push(h, h + HOUR, 'gap');
     } else if (hour % 5 === 2) {
-      push(h, h + 12 * MIN, 'recorded');
+      push(h, h + 12 * MIN, 'recorded', a);
       push(h + 12 * MIN, h + 32 * MIN, 'gap');
-      push(h + 32 * MIN, h + HOUR, 'recorded');
+      push(h + 32 * MIN, h + HOUR, 'recorded', a);
     } else if (hour % 7 === 3) {
-      push(h, h + 40 * MIN, 'recorded');
+      push(h, h + 40 * MIN, 'recorded', a);
       push(h + 40 * MIN, h + 50 * MIN, 'uncertain');
-      push(h + 50 * MIN, h + HOUR, 'recorded');
+      push(h + 50 * MIN, h + HOUR, 'recorded', a);
     } else {
-      push(h, h + HOUR, 'recorded');
+      push(h, h + HOUR, 'recorded', a);
     }
   }
   return out;

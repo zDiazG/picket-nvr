@@ -306,7 +306,7 @@ export const ptBR: Record<MessageKey, string> = {
   'coverage.recorded': 'gravado',
   'coverage.uncertain': 'incerto',
   'coverage.gap': 'lacuna',
-  'coverage.noAudio': 'sem áudio',
+  'coverage.noAudio': 'Sem áudio',
   'player.unsupported': 'Este navegador não consegue reproduzir HLS.',
   'player.loading': 'Carregando',
   'player.reconnecting': 'Reconectando',
