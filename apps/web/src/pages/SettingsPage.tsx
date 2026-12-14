@@ -397,6 +397,9 @@ function InstanceLanguageSetting() {
   );
 }
 
+/** Text sizes a user may pick, in percent of the default. The hub and the browser both clamp to 85-130. */
+const TEXT_SCALES = [85, 90, 95, 100, 105, 110, 115, 120, 125, 130] as const;
+
 function AppearanceSettings() {
   const t = useT();
   const { resolved, appearance, settings, isAdmin, saveUserTheme, saveUserSettings, saveInstance } = useAppearance();
@@ -468,6 +471,23 @@ function AppearanceSettings() {
           ))}
         </fieldset>
         {locked ? <p className="mt-2 text-xs text-muted">{t('settings.density.locked')}</p> : <p className="mt-2 text-xs text-muted">{t('settings.density.accountHelp')}</p>}
+      </Card>
+      <Card title={t('settings.scale.userTitle')}>
+        <label className="flex flex-wrap items-center gap-2">
+          {t('settings.scale.label')}
+          <select
+            className="field"
+            disabled={locked}
+            value={settings?.scale == null ? 'default' : String(settings.scale)}
+            onChange={(e) => run(() => saveUserSettings({ scale: e.target.value === 'default' ? null : Number(e.target.value) }))}
+          >
+            <option value="default">{t('settings.scale.instanceDefault', { scale: appearance?.default_scale ?? 100 })}</option>
+            {TEXT_SCALES.map((v) => (
+              <option key={v} value={v}>{v}%</option>
+            ))}
+          </select>
+        </label>
+        {locked ? <p className="mt-2 text-xs text-muted">{t('settings.scale.locked')}</p> : <p className="mt-2 text-xs text-muted">{t('settings.scale.accountHelp')}</p>}
       </Card>
       <SidebarSetting />
       <Card title={t('settings.instanceDefault')}>

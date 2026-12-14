@@ -1076,4 +1076,9 @@ export const en = {
   'settings.palette.saved': 'Palettes saved.',
   'settings.contrast.refused': 'A text or accent color does not have enough contrast. Nothing was saved; the failing pairs are marked.',
   'settings.density.locked': 'The administrator also locked the density.',
+  'settings.scale.userTitle': 'Text size',
+  'settings.scale.label': 'Size',
+  'settings.scale.instanceDefault': 'Instance default ({scale}%)',
+  'settings.scale.accountHelp': 'Scales the text and the controls. Saved to your account.',
+  'settings.scale.locked': 'The administrator also locked the text size.',
 } as const;

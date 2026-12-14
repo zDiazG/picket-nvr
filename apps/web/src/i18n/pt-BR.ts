@@ -1077,4 +1077,9 @@ export const ptBR: Record<MessageKey, string> = {
   'settings.palette.saved': 'Paletas salvas.',
   'settings.contrast.refused': 'Um texto ou a cor de destaque não tem contraste suficiente. Nada foi salvo; os pares com falha estão marcados.',
   'settings.density.locked': 'O administrador também travou a densidade.',
+  'settings.scale.userTitle': 'Tamanho do texto',
+  'settings.scale.label': 'Tamanho',
+  'settings.scale.instanceDefault': 'Padrão da instância ({scale}%)',
+  'settings.scale.accountHelp': 'Aumenta ou reduz o texto e os controles. Salvo na sua conta.',
+  'settings.scale.locked': 'O administrador também travou o tamanho do texto.',
 };
