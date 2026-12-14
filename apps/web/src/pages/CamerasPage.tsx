@@ -7,7 +7,7 @@ import { useResource } from '../lib/resource.ts';
 import { CameraSettings } from '../components/CameraSettings.tsx';
 import { RemoveCamera } from '../components/RemoveCamera.tsx';
 import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
-import { CaptureBadge } from './LivePage.tsx';
+import { CaptureBadge } from '../components/CaptureBadge.tsx';
 import { useT } from '../i18n/index.ts';
 import { DETECTION, DETECTION_REASON, GRANT_ACTION, RECORDING, labelFor } from '../i18n/labels.ts';
 

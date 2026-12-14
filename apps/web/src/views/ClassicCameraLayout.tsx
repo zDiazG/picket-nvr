@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { PtzControl, canMove } from '../components/PtzControl.tsx';
 import type { CameraPageModel } from '../hooks/useCameraPage.ts';
 import { useT } from '../i18n/index.ts';
-import { CaptureBadge } from '../pages/LivePage.tsx';
+import { CaptureBadge } from '../components/CaptureBadge.tsx';
 import { CameraVideoPanel } from './CameraVideoPanel.tsx';
 import { ClipsPanel } from './ClipsPanel.tsx';
 import { TimelinePanel } from './TimelinePanel.tsx';
