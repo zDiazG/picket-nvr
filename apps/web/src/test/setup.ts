@@ -1,8 +1,13 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
+import { forgetNotBuilt } from '../api/client.ts';
 
-afterEach(() => cleanup());
+// Each test starts with no remembered 501: the memo is per session, and a session is per test.
+afterEach(() => {
+  cleanup();
+  forgetNotBuilt();
+});
 
 // Route pages load on first visit. The first findBy in a file waits for that import, which takes
 // longer than the 1 s default when the whole suite runs in parallel.

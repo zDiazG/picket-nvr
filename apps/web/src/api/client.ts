@@ -274,10 +274,26 @@ export interface EventFilter {
   to?: string;
   limit?: number;
 }
-export const listEvents = (filter: EventFilter, signal?: AbortSignal) =>
-  request<EventPage>('/events', { query: { ...filter }, signal });
+/**
+ * Lists the hub answered 501 for during this session. Asked again, they answer at once with the same
+ * 501 and make no request. Cleared on sign-out.
+ */
+const notBuilt = new Set<string>();
+export function forgetNotBuilt(): void {
+  notBuilt.clear();
+}
+function onceNotBuilt<T>(key: string, call: () => Promise<T>): Promise<T> {
+  if (notBuilt.has(key)) return Promise.reject(new HubError(501, { code: 'not_implemented', message: 'Not implemented yet.' }));
+  return call().catch((err: unknown) => {
+    if (err instanceof HubError && err.status === 501) notBuilt.add(key);
+    throw err;
+  });
+}
 
-export const listExports = (signal?: AbortSignal) => request<ExportList>('/exports', { signal });
+export const listEvents = (filter: EventFilter, signal?: AbortSignal) =>
+  onceNotBuilt('/events', () => request<EventPage>('/events', { query: { ...filter }, signal }));
+
+export const listExports = (signal?: AbortSignal) => onceNotBuilt('/exports', () => request<ExportList>('/exports', { signal }));
 
 export interface ClipQuery {
   category?: 'motion' | 'object' | 'manual' | 'segment';

@@ -68,6 +68,8 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   const [intervals, setIntervals] = useState<Interval[]>([]);
   const [coverageError, setCoverageError] = useState<string | null>(null);
   const [archive, setArchive] = useState<Window | null>(null);
+  /** A ?at= link is opening its recording: no live session starts until that is decided. */
+  const [opening, setOpening] = useState(startAt !== null);
   /** A clip file playing in place of the recording: its URL, where it starts and where playback began. */
   const [clip, setClip] = useState<{ url: string; start: number; end: number; at: number } | null>(null);
   const [positionMs, setPositionMs] = useState<number | null>(null);
@@ -184,20 +186,18 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
     [clipAt, reveal, timeZone, setClip, setPlayError, setPositionMs, setArchive],
   );
 
-  // A link with ?at= plays the recording there once, after the clip markers are known (a clip file
-  // covering that moment plays in full HD); a moment in the future is ignored.
-  const opened = useRef(false);
+  // A link with ?at= plays the recording there after the clip markers are known (a clip file covering
+  // that moment plays in full HD); a moment in the future is ignored. A new ?at= in the address bar
+  // plays from its moment too, through the same path, without a reload.
+  const openedAt = useRef<number | null>(null);
   useEffect(() => {
-    if (opened.current || startAt === null || clips.status === 'loading') return;
-    if (startAt >= nowMs()) {
-      opened.current = true;
-      return;
-    }
+    if (startAt === null || clips.status === 'loading' || openedAt.current === startAt) return;
     // Started from a timer, like a click, not inside the effect. The guard is set when it fires, so
     // a cleanup before then (Strict Mode, a reload of the markers) leaves the next run to start it.
     const timer = setTimeout(() => {
-      opened.current = true;
-      play(startAt);
+      openedAt.current = startAt;
+      setOpening(false);
+      if (startAt < nowMs()) play(startAt);
     }, 0);
     return () => clearTimeout(timer);
   }, [startAt, clips.status, play]);
@@ -317,6 +317,8 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
             // The run ended: the next audio run starts at its own playlist, from where this one stopped.
             onRunEnd={play}
           />
+        ) : opening ? (
+          <div className="aspect-video w-full bg-black" aria-hidden="true" />
         ) : (
           <LiveView key={id} cameraId={id} className="aspect-video w-full" mediaRef={setVideo} />
         )}
