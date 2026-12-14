@@ -79,7 +79,7 @@ export function ShellView({ children, ...s }: ShellModel & { children: ReactNode
           onKeyDown={onNavKeyDown}
           className={`fixed inset-y-0 left-0 z-40 flex w-64 max-w-[85vw] flex-col gap-(--space-1) overflow-y-auto border-r border-line bg-panel p-(--space-2) pb-[calc(var(--space-2)+env(safe-area-inset-bottom))] pt-[calc(var(--space-2)+env(safe-area-inset-top))] transition-transform duration-200 ${
             drawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
-          } lg:visible lg:sticky lg:inset-y-auto lg:left-auto lg:top-12 lg:z-auto lg:h-[calc(100vh-3rem)] lg:shrink-0 lg:translate-x-0 lg:overflow-y-auto lg:border-t-0 lg:pb-(--space-2) lg:pt-(--space-2) lg:transition-none ${
+          } lg:visible lg:sticky lg:left-auto lg:top-0 lg:z-auto lg:h-dvh lg:shrink-0 lg:translate-x-0 lg:overflow-y-auto lg:border-t-0 lg:pb-(--space-2) lg:pt-[calc(3rem+var(--space-2))] lg:transition-none ${
             rail ? 'lg:w-14' : 'lg:w-48'
           }`}
         >
