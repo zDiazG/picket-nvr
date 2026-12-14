@@ -45,7 +45,8 @@ needs the shared systemd credential `hub-identity-hmac` on both sides.
 
 ## Requirements
 
-- Python 3.11 or newer (the code imports `tomllib`). The test suite ran on Python 3.14.
+- Python 3.11 or newer. The floor is `tomllib` (3.11); a scan of the source found nothing newer, and
+  a test checks that every file parses as 3.11 syntax. The test suite itself runs on Python 3.14 only.
 - FFmpeg and ffprobe, for recording, probing and the media tests. FFmpeg 9.0.2 was used.
 - go2rtc as the restreamer. The default executable name is `go2rtc`. Behavior of its
   control API was checked against go2rtc 1.9.15. The test suite does not run go2rtc.
