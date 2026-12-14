@@ -41,6 +41,11 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub layout: `Layout` (`classic`, `workspace` or `wall`). `Appearance.default_layout` and its write field
+  (default `classic`) set the instance layout; `UserSettings.layout` (null follows the instance) is the
+  user's choice. Both are optional in writes, and an omitted value keeps the stored one. `locked` covers
+  layout too: `PUT /me/settings` refuses a layout with 403 `appearance_locked` while the instance is
+  locked. `camera_layout` is unchanged and can always be set.
 - Hub density: `Density` (`comfortable` or `compact`). `Appearance.default_density` and its
   write field (default `comfortable`) set the instance density; `UserSettings.density` (null follows the
   instance) is the user's choice. Both are optional in writes, and an omitted value keeps the stored one.
