@@ -13,21 +13,21 @@ export function TimelinePanel({ today, shownDay, end, following, setEnd, goToday
   return (
     <section className="space-y-2 rounded-lg border border-line bg-panel p-2" aria-label={tr('camera.recordingsAria')}>
       <div className="flex flex-wrap items-center gap-1">
-        <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end - DAY_MS)} aria-label={tr('camera.earlierDay')} title={tr('camera.earlierDay')}>
+        <button type="button" className="btn btn-sm !px-2" onClick={() => setEnd(end - DAY_MS)} aria-label={tr('camera.earlierDay')} title={tr('camera.earlierDay')}>
           <Icon name="chevron-left" size={16} />
         </button>
         <input
           type="date"
-          className="field !w-auto !min-h-7 !px-1.5 text-sm"
+          className="field !w-auto field-sm !px-1.5 text-sm"
           value={shownDay}
           max={today}
           aria-label={tr('camera.dayAria')}
           onChange={(e) => e.target.value && setEnd(edgeForDay(e.target.value, nowMs(), timeZone))}
         />
-        <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end + DAY_MS)} disabled={following} aria-label={tr('camera.laterDay')} title={tr('camera.laterDay')}>
+        <button type="button" className="btn btn-sm !px-2" onClick={() => setEnd(end + DAY_MS)} disabled={following} aria-label={tr('camera.laterDay')} title={tr('camera.laterDay')}>
           <Icon name="chevron-right" size={16} />
         </button>
-        <button type="button" className="btn !min-h-7 !px-2 text-sm" onClick={goToday} disabled={following}>
+        <button type="button" className="btn btn-sm !px-2 text-sm" onClick={goToday} disabled={following}>
           {tr('camera.today')}
         </button>
       </div>

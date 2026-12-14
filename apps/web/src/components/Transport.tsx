@@ -136,12 +136,12 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
     <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2" role="group" aria-label={t('transport.group')}>
       {badge}
       <div className="flex items-center gap-0.5">
-        <button type="button" className="btn hit !min-h-7 !px-1.5" onClick={() => onStep(-1)} aria-label={t('transport.backAria', { step })} title={t('transport.backTitle', { step })}>
+        <button type="button" className="btn hit btn-sm !px-1.5" onClick={() => onStep(-1)} aria-label={t('transport.backAria', { step })} title={t('transport.backTitle', { step })}>
           <Icon name="step-back" size={20} />
         </button>
         <button
           type="button"
-          className="btn hit !min-h-7 !px-2"
+          className="btn hit btn-sm !px-2"
           onClick={() => togglePlayback(video)}
           disabled={!video}
           aria-label={paused ? t('transport.play') : t('transport.pause')}
@@ -151,7 +151,7 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
         </button>
         <button
           type="button"
-          className="btn hit !min-h-7 !px-1.5"
+          className="btn hit btn-sm !px-1.5"
           onClick={() => onStep(1)}
           disabled={live}
           aria-label={t('transport.forwardAria', { step })}
@@ -172,7 +172,7 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
       </label>
       {custom && (
         <input
-          className="field hit !w-20 !min-h-7 !px-1.5 text-sm"
+          className="field hit !w-20 field-sm !px-1.5 text-sm"
           value={customText}
           onChange={(e) => setCustomText(e.target.value)}
           onBlur={commitCustom}
@@ -215,18 +215,18 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
             setTimeError(null);
           }}
           aria-invalid={timeError !== null}
-          className="field hit !min-h-7 !px-1 text-center text-sm tabular-nums"
+          className="field hit field-sm !px-1 text-center text-sm tabular-nums"
         />
-        <button type="submit" className="btn hit !min-h-7 !px-2 text-sm" disabled={time === ''}>{t('transport.go')}</button>
+        <button type="submit" className="btn hit btn-sm !px-2 text-sm" disabled={time === ''}>{t('transport.go')}</button>
       </form>
       {timeError && <span role="alert" className="text-sm text-danger">{timeError}</span>}
 
       <div className="flex flex-1 justify-center">{extra}</div>
 
       <div className="flex items-center gap-2">
-        <button type="button" className="btn hit !min-h-7 text-sm" onClick={onLive} disabled={live} title={t('transport.goLiveTitle')}>{t('transport.goLive')}</button>
+        <button type="button" className="btn hit btn-sm text-sm" onClick={onLive} disabled={live} title={t('transport.goLiveTitle')}>{t('transport.goLive')}</button>
         <details ref={shortcutsRef} className="relative" onKeyDown={closeOnEscape}>
-          <summary className="btn hit !min-h-7 cursor-pointer list-none !px-2 text-sm" aria-label={t('transport.shortcuts')} title={t('transport.shortcuts')}>
+          <summary className="btn hit btn-sm cursor-pointer list-none !px-2 text-sm" aria-label={t('transport.shortcuts')} title={t('transport.shortcuts')}>
             <Icon name="help" size={16} />
           </summary>
           <div className="absolute bottom-full right-0 z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-panel p-3 text-xs shadow-lg">

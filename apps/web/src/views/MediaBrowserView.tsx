@@ -50,13 +50,13 @@ export function MediaBrowserView(m: MediaBrowserModel) {
       )}
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('media.filters')}>
         <details className="relative">
-          <summary className="btn !min-h-7 cursor-pointer list-none !px-2 text-sm" aria-label={t('media.camerasFilter')}>
+          <summary className="btn btn-sm cursor-pointer list-none !px-2 text-sm" aria-label={t('media.camerasFilter')}>
             {chosen === null ? t('camera.allCameras') : selected.length === 1 && selected[0] ? selected[0].name : tp('media.cameras', selected.length)}
           </summary>
           <div className="reveal absolute left-0 top-full z-20 mt-1 w-56 rounded-lg border border-line bg-panel p-2 shadow-lg">
             <div className="mb-1 flex gap-1">
-              <button type="button" className="btn !min-h-6 !px-2 text-xs" onClick={selectAll}>{t('media.selectAll')}</button>
-              <button type="button" className="btn !min-h-6 !px-2 text-xs" onClick={selectNone}>{t('media.selectNone')}</button>
+              <button type="button" className="btn btn-xs !px-2 text-xs" onClick={selectAll}>{t('media.selectAll')}</button>
+              <button type="button" className="btn btn-xs !px-2 text-xs" onClick={selectNone}>{t('media.selectNone')}</button>
             </div>
             <ul className="max-h-60 space-y-0.5 overflow-y-auto">
               {cameras.map((c) => (

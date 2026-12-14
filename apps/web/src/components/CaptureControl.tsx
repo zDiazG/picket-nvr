@@ -252,7 +252,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
             <>
               <input
                 aria-label={tr('capture.amount')}
-                className="field !w-14 !min-h-7 !px-1.5 text-sm"
+                className="field !w-14 field-sm !px-1.5 text-sm"
                 inputMode="numeric"
                 value={custom}
                 aria-invalid={customInvalid}

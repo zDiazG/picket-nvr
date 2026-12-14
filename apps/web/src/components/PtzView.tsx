@@ -24,7 +24,7 @@ export function PtzView(m: PtzModel) {
   const pad = (d: Dir) => (
     <button
       type="button"
-      className="btn hit aspect-square !min-h-0 w-full !p-0"
+      className="btn hit aspect-square btn-square w-full !p-0"
       aria-label={tr(LABEL[d])}
       title={tr('ptz.padTitle', { label: tr(LABEL[d]), key: d === 'in' ? 'Page Up' : d === 'out' ? 'Page Down' : tr('ptz.arrowKey') })}
       onPointerDown={(e) => e.button === 0 && press(d)}
@@ -34,7 +34,7 @@ export function PtzView(m: PtzModel) {
     </button>
   );
 
-  const tool = 'btn hit !min-h-6 !px-1.5 text-xs';
+  const tool = 'btn hit btn-xs !px-1.5 text-xs';
   const header = (
     <div className="flex items-center gap-1">
       <h2 className="mr-auto text-xs font-semibold uppercase tracking-wide text-muted">PTZ</h2>
@@ -81,7 +81,7 @@ export function PtzView(m: PtzModel) {
             {pad('up')}
             <span />
             {pad('left')}
-            <button type="button" className="btn hit aspect-square !min-h-0 w-full !p-0" aria-label={tr('ptz.stop')} title={tr('ptz.stop')} onClick={halt}>
+            <button type="button" className="btn hit aspect-square btn-square w-full !p-0" aria-label={tr('ptz.stop')} title={tr('ptz.stop')} onClick={halt}>
               <span aria-hidden="true" className="h-[22%] w-[22%] rounded-sm bg-current" />
             </button>
             {pad('right')}
@@ -126,11 +126,11 @@ export function PtzView(m: PtzModel) {
                 <ul className="flex max-h-32 flex-wrap gap-1 overflow-y-auto" aria-label={tr('ptz.presetsAria')}>
                   {presets.data.map((p) => (
                     <li key={p.id} className="flex items-center gap-0.5">
-                      <button type="button" className="btn hit !min-h-7 !px-2 text-xs" onClick={() => void recall(p)}>{p.name || p.id}</button>
+                      <button type="button" className="btn hit btn-sm !px-2 text-xs" onClick={() => void recall(p)}>{p.name || p.id}</button>
                       {canManage && (
                         <button
                           type="button"
-                          className="btn hit !min-h-7 !px-1.5 text-xs"
+                          className="btn hit btn-sm !px-1.5 text-xs"
                           aria-label={tr('ptz.deletePresetNamed', { name: p.name || p.id })}
                           title={tr('ptz.deletePreset')}
                           disabled={presetBusy}
@@ -148,14 +148,14 @@ export function PtzView(m: PtzModel) {
                 <label className="sr-only" htmlFor={`ptz-preset-name-${camera.id}`}>{tr('ptz.presetName')}</label>
                 <input
                   id={`ptz-preset-name-${camera.id}`}
-                  className="field !min-h-7 min-w-0 flex-1 !py-0.5 text-xs"
+                  className="field field-sm min-w-0 flex-1 !py-0.5 text-xs"
                   value={presetName}
                   maxLength={100}
                   placeholder={tr('ptz.presetName')}
                   autoComplete="off"
                   onChange={(e) => setPresetName(e.target.value)}
                 />
-                <button type="submit" className="btn hit !min-h-7 !px-2 text-xs" disabled={presetBusy || presetName.trim() === ''}>
+                <button type="submit" className="btn hit btn-sm !px-2 text-xs" disabled={presetBusy || presetName.trim() === ''}>
                   {tr('ptz.savePosition')}
                 </button>
               </form>
