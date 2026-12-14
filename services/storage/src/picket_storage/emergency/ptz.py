@@ -55,7 +55,7 @@ class PtzTarget:
     client_factory: Callable[[], object]
     profile_token: str
     capabilities: dict = field(default_factory=dict)   # the result of probe_capabilities
-    # The longest move the camera honours (its vendor quirk). The camera ends a longer ContinuousMove
+    # The longest move the camera honours (its PTZ profile). The camera ends a longer ContinuousMove
     # on its own, so the timer, the audit line and the answer must not claim more than this.
     max_seconds: float | None = None
 

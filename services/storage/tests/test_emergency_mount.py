@@ -189,7 +189,7 @@ class PtzTargetsFromProbe(unittest.TestCase):
         class Fake:
             behaviour: dict[str, object] = {}
 
-            def __init__(self, address, user, password, vendor=None, timeout=5.0):
+            def __init__(self, address, user, password, ptz_profile=None, timeout=5.0):
                 self.address = address
                 self.user, self.password = user, password
 

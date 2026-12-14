@@ -81,14 +81,14 @@ def probe_camera(camera: config_module.Camera, credential_dirs, client_class=onv
                  features: bool = False, share_client: bool = False) -> tuple[str, PtzTarget | None]:
     """(outcome, target) for one camera. ``failed`` covers a missing login, a camera that does
     not answer and a refused login; ``no_ptz`` means the camera answered and has no PTZ.
-    ``share_client`` gives the target one client for all calls, so the vendor's call spacing
+    ``share_client`` gives the target one client for all calls, so the profile's call spacing
     holds across commands. Nothing here raises or logs a secret."""
     try:
         login = read_login(credential_dirs, camera)
         if login is None:
             return FAILED, None
         user, password = login
-        client = client_class(camera.onvif, user, password, vendor=camera.vendor, timeout=PROBE_TIMEOUT)
+        client = client_class(camera.onvif, user, password, ptz_profile=camera.ptz_profile, timeout=PROBE_TIMEOUT)
         capabilities = client.probe_capabilities()
         profiles = client.get_profiles()
         chosen = next((p for p in profiles if p.has_ptz), None)
@@ -103,11 +103,11 @@ def probe_camera(camera: config_module.Camera, credential_dirs, client_class=onv
         print(f"ptz probe skipped {camera.id}: {type(exc).__name__}", file=sys.stderr, flush=True)
         return FAILED, None
     if share_client:
-        shared = client_class(camera.onvif, user, password, vendor=camera.vendor)
+        shared = client_class(camera.onvif, user, password, ptz_profile=camera.ptz_profile)
         factory: Callable[[], object] = lambda: shared  # noqa: E731
     else:
-        factory = lambda c=camera, u=user, w=password: client_class(c.onvif, u, w, vendor=c.vendor)  # noqa: E731
-    limit = min(onvif.MAX_MOVE_SECONDS, onvif.quirks_for(camera.vendor).max_move_seconds)
+        factory = lambda c=camera, u=user, w=password: client_class(c.onvif, u, w, ptz_profile=c.ptz_profile)  # noqa: E731
+    limit = min(onvif.MAX_MOVE_SECONDS, onvif.quirks_for(camera.ptz_profile).max_move_seconds)
     return READY, PtzTarget(camera.id, factory, chosen.token, found, max_seconds=limit)
 
 

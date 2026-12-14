@@ -1,7 +1,7 @@
 """Node routes of the storage API (OpenAPI ``storage.openapi.yaml``, contracts 0.9.0).
 
   GET /v1/health      hub, vision   role, instance, readiness, recorders, reserve, open alerts
-  GET /v1/cameras     hub, vision   IDs, names, profile (main or sub), vendor, managed, credential_set;
+  GET /v1/cameras     hub, vision   IDs, names, profile (main or sub), vendor, ptz_profile, managed, credential_set;
                                     no address, no credential
   GET /v1/coverage    hub           recorded, gap and uncertain intervals, paged by cursor
   GET /v1/changes     hub           published and deleted items after a cursor

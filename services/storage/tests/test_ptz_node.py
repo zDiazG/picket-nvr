@@ -39,12 +39,14 @@ def wait_for(predicate, timeout: float = 4.0) -> bool:
 
 class PtzCase(unittest.TestCase):
     vendor = "generic"
+    ptz_profile: str | None = None
 
     def build(self, **faults) -> FakeCamera:
         """A node whose only camera is the fake; the node is probed once, synchronously."""
         self.camera = FakeCamera(Faults(**faults), username=USER, password=SECRET)
         self.addCleanup(self.camera.close)
         text = (f'[[camera]]\nid = "cam01"\nname = "Gate"\nvendor = "{self.vendor}"\n'
+                + (f'ptz_profile = "{self.ptz_profile}"\n' if self.ptz_profile else "") +
                 f'onvif = "{self.camera.onvif_address}"\nprofile = "main"\ncredential = "camera-cam01"\n')
         self.node = NodeFixture(self, cameras_text=text, extra_routes=self.routes)
         service = self.node.service
@@ -571,8 +573,9 @@ class ControlConnection(PtzCase):
         self.assertEqual(len(self.log("ContinuousMove")), 1)
 
 
-class VendorQuirks(PtzCase):
-    vendor = "yoosee"
+class PtzProfileBehavior(PtzCase):
+    vendor = "acme"
+    ptz_profile = "timed-step-ptz"
 
     def test_a_camera_that_needs_addressing_is_still_driven(self) -> None:
         self.build(require_addressing=True)
@@ -580,11 +583,11 @@ class VendorQuirks(PtzCase):
         self.assertEqual(self.move(pan=0.5)[0], 202)
         self.assertEqual(len(self.log("ContinuousMove")), 1)
         self.assertEqual(self.send({"command_id": COMMAND.format(2), "action": "stop"})[0], 202)
-        # this vendor's firmware stops by a zero-velocity move, not by Stop
+        # this profile stops by a zero-velocity move, not by Stop
         self.assertEqual(self.log("Stop"), [])
         self.assertEqual(self.log("ContinuousMove")[-1][2:5], (0.0, 0.0, 0.0))
 
-    def test_the_target_carries_the_vendor_move_limit(self) -> None:
+    def test_the_target_carries_the_profile_move_limit(self) -> None:
         self.build()
         self.probe()
         self.assertEqual(self.ptz.controller.targets["cam01"].max_seconds, 1.0)

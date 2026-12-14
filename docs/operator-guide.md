@@ -223,7 +223,7 @@ The routes, refusal codes and the emergency page's contract are in the
 
 - A preset recall makes two camera calls: the camera's preset list, then the recall. Recalls
   from the hub and from the emergency page both do this.
-- A move lasts the requested duration, capped at the camera's vendor limit. A move sent right
+- A move lasts the requested duration, capped at the limit of the camera's PTZ profile. A move sent right
   after a Stop waits about 0.9 s before the camera starts it (`settle_ms` shows the wait).
   `interval_ms` shows the spacing wait between two camera calls.
 - Volume: the hub passes at most 10 commands per second per user and camera to the node. An
@@ -260,7 +260,7 @@ ptz command action=move camera='cam01' request=0c4e9a7b21f85d36 claim=accepted o
 - `claim`: `accepted`, `duplicate`, or the refusal that the node gave the lease or sequence
   (`ptz_control_expired`, `ptz_control_superseded`, `stale_ptz_command`).
 - `outcome`: `accepted`, `duplicate`, `refused` or `failed`.
-- `settle_ms`: time waited for the stop-settle rule of the camera vendor.
+- `settle_ms`: time waited for the stop-settle rule of the camera's PTZ profile.
 - `interval_ms`: time waited for the minimum spacing between camera calls.
 - `soap_ms`: time spent in camera SOAP calls. A preset recall counts its preset list as well as
   the recall itself.

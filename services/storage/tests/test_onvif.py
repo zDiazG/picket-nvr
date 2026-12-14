@@ -13,8 +13,8 @@ from picket_storage import onvif  # noqa: E402
 USER, PASSWORD = "admin", "s3cr3t-pass'word"
 
 
-def client(camera: FakeCamera, vendor: str | None = None, password: str = PASSWORD, **kw) -> onvif.OnvifClient:
-    return onvif.OnvifClient(camera.onvif_address, USER, password, vendor=vendor,
+def client(camera: FakeCamera, ptz_profile: str | None = None, password: str = PASSWORD, **kw) -> onvif.OnvifClient:
+    return onvif.OnvifClient(camera.onvif_address, USER, password, ptz_profile=ptz_profile,
                              sleep=lambda s: None, **kw)
 
 
@@ -169,9 +169,9 @@ class Ptz(Base):
         self.assertEqual(move[5], "PT10.0S")
         self.assertEqual(stop, ("Stop", "profile_main"))
 
-    def test_a_yoosee_move_is_cut_to_one_second(self) -> None:
+    def test_a_timed_step_move_is_cut_to_one_second(self) -> None:
         cam = self.camera()
-        c = client(cam, vendor="yoosee")
+        c = client(cam, ptz_profile="timed-step-ptz")
         c.ptz_continuous_move("profile_main", pan=0.25, seconds=5)
         self.assertEqual(cam.ptz_log[0][5], "PT1.0S")
         c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
@@ -181,7 +181,7 @@ class Ptz(Base):
         # Observed firmware ignores a PanTilt whose first attribute is a namespace
         # declaration but still acknowledges the request.
         cam = self.camera(textual_velocity=True)
-        c = client(cam, vendor="yoosee")
+        c = client(cam, ptz_profile="timed-step-ptz")
         c.ptz_continuous_move("profile_main", pan=0.5, tilt=-0.25, seconds=1)
         c.ptz_stop("profile_main")
         move, stop = cam.ptz_log
@@ -196,8 +196,8 @@ class Ptz(Base):
         self.assertEqual(cam.ptz_log[-1], ("GotoPreset", "profile_main", "2"))
         self.assertEqual(c.ptz_get_configurations()[0]["token"], "ptz1")
 
-    def test_features_come_from_the_camera_and_never_from_the_vendor(self) -> None:
-        self.assertEqual(client(self.camera(), vendor="yoosee").ptz_features("profile_main"),
+    def test_features_come_from_the_camera_and_never_from_the_profile(self) -> None:
+        self.assertEqual(client(self.camera(), ptz_profile="timed-step-ptz").ptz_features("profile_main"),
                          {"zoom": False, "presets": True})
         self.assertEqual(client(self.camera(onvif_zoom=True)).ptz_features("profile_main"),
                          {"zoom": True, "presets": True})
@@ -305,7 +305,7 @@ class PresetWrites(Base):
 
 class Quirks(Base):
     def test_table_lookup_is_case_insensitive_and_defaults_safely(self) -> None:
-        self.assertIs(onvif.quirks_for("Yoosee"), onvif.QUIRKS["yoosee"])
+        self.assertIs(onvif.quirks_for("Timed-Step-PTZ"), onvif.PTZ_PROFILES["timed-step-ptz"])
         self.assertIs(onvif.quirks_for("unknown"), onvif.DEFAULT_QUIRKS)
         self.assertIs(onvif.quirks_for(None), onvif.DEFAULT_QUIRKS)
 
@@ -313,12 +313,12 @@ class Quirks(Base):
         cam = self.camera(require_addressing=True)
         with self.assertRaises(onvif.OnvifFault):
             client(cam).ptz_continuous_move("profile_main", pan=0.5)
-        client(cam, vendor="yoosee").ptz_continuous_move("profile_main", pan=0.5)
+        client(cam, ptz_profile="timed-step-ptz").ptz_continuous_move("profile_main", pan=0.5)
         self.assertEqual(cam.ptz_log[-1][0], "ContinuousMove")
 
-    def test_vendor_with_zero_velocity_stop_never_calls_stop(self) -> None:
+    def test_profile_with_zero_velocity_stop_never_calls_stop(self) -> None:
         cam = self.camera()
-        client(cam, vendor="yoosee").ptz_stop("profile_main")
+        client(cam, ptz_profile="timed-step-ptz").ptz_stop("profile_main")
         self.assertNotIn("Stop", cam.onvif_calls)
         self.assertEqual(cam.ptz_log[-1][0], "ContinuousMove")
 
@@ -326,7 +326,7 @@ class Quirks(Base):
         cam = self.camera()
         waits: list[float] = []
         now = [100.0]
-        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, vendor="yoosee",
+        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, ptz_profile="timed-step-ptz",
                               sleep=lambda s: (waits.append(s), now.__setitem__(0, now[0] + s)),
                               clock=lambda: now[0])
         c.get_profiles()
@@ -334,12 +334,12 @@ class Quirks(Base):
         self.assertEqual(len(waits), 1)
         self.assertAlmostEqual(waits[0], 0.4, places=2)
 
-    def test_a_yoosee_move_right_after_a_stop_waits_until_the_camera_takes_moves_again(self) -> None:
+    def test_a_timed_step_move_right_after_a_stop_waits_until_the_camera_takes_moves_again(self) -> None:
         # The firmware accepts a move sent within about 0.6 s of a stop and then does not move.
         cam = self.camera()
         waits: list[float] = []
         now = [100.0]
-        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, vendor="yoosee",
+        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, ptz_profile="timed-step-ptz",
                               sleep=lambda s: (waits.append(s), now.__setitem__(0, now[0] + s)),
                               clock=lambda: now[0])
         c.ptz_stop("profile_main")
@@ -354,7 +354,7 @@ class Quirks(Base):
     def test_take_timing_reports_this_commands_waits_and_then_resets(self) -> None:
         cam = self.camera()
         now = [100.0]
-        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, vendor="yoosee",
+        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, ptz_profile="timed-step-ptz",
                               sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
         c.ptz_stop("profile_main")
         now[0] += 0.3
@@ -376,7 +376,7 @@ class Quirks(Base):
         cam = self.camera()
         waits: list[float] = []
         now = [100.0]
-        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, vendor="yoosee",
+        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, ptz_profile="timed-step-ptz",
                               sleep=lambda s: (waits.append(s), now.__setitem__(0, now[0] + s)),
                               clock=lambda: now[0])
         c.ptz_stop("profile_main")
@@ -387,17 +387,17 @@ class Quirks(Base):
         self.assertEqual(cam.ptz_log[-2][0:4], ("ContinuousMove", "profile_main", 0.0, 0.0), "the stop was a zero-velocity move")
         self.assertEqual(cam.ptz_log[-1][2], 0.25)
 
-    def test_a_move_longer_than_the_vendor_limit_is_cut_to_it(self) -> None:
+    def test_a_move_longer_than_the_profile_limit_is_cut_to_it(self) -> None:
         cam = self.camera()
-        limit = onvif.QUIRKS["yoosee"].max_move_seconds
-        client(cam, vendor="yoosee").ptz_continuous_move("profile_main", pan=0.5, seconds=5.0)
+        limit = onvif.PTZ_PROFILES["timed-step-ptz"].max_move_seconds
+        client(cam, ptz_profile="timed-step-ptz").ptz_continuous_move("profile_main", pan=0.5, seconds=5.0)
         self.assertEqual(cam.ptz_log[-1][5], f"PT{limit:.1f}S")
 
-    def test_a_camera_without_a_quirk_entry_is_not_cut_to_the_vendor_limit(self) -> None:
+    def test_a_camera_without_a_profile_is_not_cut_to_a_profile_limit(self) -> None:
         cam = self.camera()
-        for vendor in (None, "unknown-vendor"):
-            client(cam, vendor=vendor).ptz_continuous_move("profile_main", pan=0.5, seconds=5.0)
-            self.assertEqual(cam.ptz_log[-1][5], "PT5.0S", f"vendor {vendor!r} keeps the requested 5 s")
+        for name in (None, "standard", "unknown-profile"):
+            client(cam, ptz_profile=name).ptz_continuous_move("profile_main", pan=0.5, seconds=5.0)
+            self.assertEqual(cam.ptz_log[-1][5], "PT5.0S", f"profile {name!r} keeps the requested 5 s")
         client(cam).ptz_continuous_move("profile_main", pan=0.5, seconds=30.0)
         self.assertEqual(cam.ptz_log[-1][5], f"PT{onvif.MAX_MOVE_SECONDS:.1f}S", "only the module cap applies")
 

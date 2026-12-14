@@ -1,7 +1,7 @@
 """Camera management routes for the hub (contract 0.7.0, ADR-0028).
 
   POST  /v1/cameras                       create, apply, verify
-  PATCH /v1/cameras/{camera}              change name, vendor, address, profile, paths
+  PATCH /v1/cameras/{camera}              change name, vendor, PTZ profile, address, profile, paths
   PUT   /v1/cameras/{camera}/credentials  replace the login, or reuse another camera's
   DELETE /v1/cameras/{camera}             remove a managed camera; recorded media stays
   POST  /v1/cameras/probe                 ONVIF profiles and PTZ; no stream is opened; a bare host
@@ -148,6 +148,12 @@ def _profile(value: Any) -> str:
     if profile is None:
         raise ApiError(400, "invalid_field", "profile must be main or sub (or primary or secondary)")
     return profile
+
+
+def _ptz_profile(value: Any) -> str:
+    if not isinstance(value, str) or value not in onvif.PTZ_PROFILES:
+        raise ApiError(400, "invalid_field", "ptz_profile must be one of " + ", ".join(sorted(onvif.PTZ_PROFILES)))
+    return value
 
 
 def _path(value: Any, name: str) -> str | None:
@@ -411,7 +417,7 @@ def camera_view(service, camera: config_module.Camera) -> dict:
             managed = False
         credential_set = config_module.find_credential(service.credential_dirs, camera.credential) is not None
     return {"id": camera.id, "name": camera.name, "profile": camera.profile, "vendor": camera.vendor,
-            "managed": managed, "credential_set": credential_set,
+            "ptz_profile": camera.ptz_profile or onvif.DEFAULT_PTZ_PROFILE, "managed": managed, "credential_set": credential_set,
             "capabilities": ptz_node_module.camera_capabilities(service, camera.id)}
 
 
@@ -460,9 +466,9 @@ def _own_credential(config: config_module.Config, camera_id: str) -> str:
 
 # -- handlers ------------------------------------------------------------------------------
 
-CREATE_FIELDS = {"id", "name", "vendor", "address", "profile", "main_path", "sub_path", "login", "verify"}
+CREATE_FIELDS = {"id", "name", "vendor", "ptz_profile", "address", "profile", "main_path", "sub_path", "login", "verify"}
 LOGIN_FIELDS = {"username", "password", "use_login_of"}   # PATCH takes them flat, as put_credentials does
-PATCH_FIELDS = {"name", "vendor", "address", "profile", "main_path", "sub_path", "verify"} | LOGIN_FIELDS
+PATCH_FIELDS = {"name", "vendor", "ptz_profile", "address", "profile", "main_path", "sub_path", "verify"} | LOGIN_FIELDS
 
 
 def _respond(request: Request, status: int, body: dict) -> Response:
@@ -486,6 +492,8 @@ def create_camera(request: Request) -> Response:
     for key in ("main_path", "sub_path"):
         if body.get(key) is not None:
             entry[key] = _path(body[key], key)
+    if body.get("ptz_profile") is not None:
+        entry["ptz_profile"] = _ptz_profile(body["ptz_profile"])
     login = _login(body["login"])
     verify = _bool(body, "verify", True)
     service = context.service
@@ -548,6 +556,8 @@ def patch_camera(request: Request) -> Response:
             entry["name"] = _text(body["name"], "name", 1, 100)
         if "vendor" in body:
             entry["vendor"] = _text(body["vendor"], "vendor", 1, 40)
+        if "ptz_profile" in body:
+            entry["ptz_profile"] = _ptz_profile(body["ptz_profile"])
         if "address" in body:
             entry["onvif"] = _address(body["address"])
             # A port or path change keeps the stored login. A new host is another machine, so
@@ -643,7 +653,9 @@ def _target(context: NodeContext, body: dict) -> commands.Target:
     if "address" in body and "login" not in body and camera is None:
         raise ApiError(400, "missing_field", "an address needs a login")
     address = _address(body["address"], default_port=DEFAULT_ONVIF_PORT) if "address" in body else camera.onvif
-    vendor = _text(body["vendor"], "vendor", 1, 40) if "vendor" in body else (camera.vendor if camera else "generic")
+    if "vendor" in body:
+        _text(body["vendor"], "vendor", 1, 40)   # a label only: it selects no behavior
+    ptz_profile = _ptz_profile(body["ptz_profile"]) if "ptz_profile" in body else (camera.ptz_profile if camera else None)
     if "login" in body:
         login = _login(body["login"])
         if "use_login_of" in login:
@@ -658,7 +670,7 @@ def _target(context: NodeContext, body: dict) -> commands.Target:
     else:   # a configured camera read from the loopback stream needs no login
         user, password = "", ""
     key = camera.id if camera is not None and "address" not in body else address
-    return commands.Target(key, address, vendor, user, password, camera if "address" not in body else None)
+    return commands.Target(key, address, ptz_profile, user, password, camera if "address" not in body else None)
 
 
 def _read_login(service, camera: config_module.Camera) -> tuple[str, str]:
@@ -711,7 +723,7 @@ def _find_onvif_port(context: NodeContext, host: str) -> portscan.Discovery:
 def probe_camera(request: Request) -> Response:
     context = _context(request)
     body = _object(request)
-    _only(body, {"camera_id", "address", "vendor", "login"})
+    _only(body, {"camera_id", "address", "vendor", "ptz_profile", "login"})
     discovery = None
     if "address" in body:
         host, port = _split_address(body["address"])
@@ -764,7 +776,7 @@ def _test_view(summary: dict, mode: str, began: float) -> dict:
 def test_camera(request: Request) -> Response:
     context = _context(request)
     body = _object(request)
-    _only(body, {"camera_id", "address", "vendor", "login", "profile", "profile_token", "seconds"})
+    _only(body, {"camera_id", "address", "vendor", "ptz_profile", "login", "profile", "profile_token", "seconds"})
     if "address" in body:
         # A stream test reads the port it is given: a bare host would silently use the default port.
         _address(body["address"])
