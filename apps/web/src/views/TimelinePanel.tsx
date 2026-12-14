@@ -1,4 +1,5 @@
 import { CoverageBar } from '../components/CoverageBar.tsx';
+import { Icon } from '../components/Icon.tsx';
 import type { CameraPageModel } from '../hooks/useCameraPage.ts';
 import { useT } from '../i18n/index.ts';
 import { DAY_MS, edgeForDay } from '../lib/window.ts';
@@ -12,8 +13,8 @@ export function TimelinePanel({ today, shownDay, end, following, setEnd, goToday
   return (
     <section className="space-y-2 rounded-lg border border-line bg-panel p-2" aria-label={tr('camera.recordingsAria')}>
       <div className="flex flex-wrap items-center gap-1">
-        <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end - DAY_MS)} aria-label={tr('camera.earlierDay')}>
-          &lsaquo;
+        <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end - DAY_MS)} aria-label={tr('camera.earlierDay')} title={tr('camera.earlierDay')}>
+          <Icon name="chevron-left" size={16} />
         </button>
         <input
           type="date"
@@ -23,8 +24,8 @@ export function TimelinePanel({ today, shownDay, end, following, setEnd, goToday
           aria-label={tr('camera.dayAria')}
           onChange={(e) => e.target.value && setEnd(edgeForDay(e.target.value, nowMs(), timeZone))}
         />
-        <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end + DAY_MS)} disabled={following} aria-label={tr('camera.laterDay')}>
-          &rsaquo;
+        <button type="button" className="btn !min-h-7 !px-2" onClick={() => setEnd(end + DAY_MS)} disabled={following} aria-label={tr('camera.laterDay')} title={tr('camera.laterDay')}>
+          <Icon name="chevron-right" size={16} />
         </button>
         <button type="button" className="btn !min-h-7 !px-2 text-sm" onClick={goToday} disabled={following}>
           {tr('camera.today')}

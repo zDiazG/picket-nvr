@@ -4,6 +4,7 @@ import { clipDetail, clusterMarkers, type ClipItem, type MarkerGroup } from '../
 import { HOUR, MINUTE, buildBar, type BarSegment, fitTickLabels, fractionAt, formatClock, timeAtFraction, timelineTicks } from '../lib/time.ts';
 import { ClipIcon } from './ClipIcon.tsx';
 import { useT, tp } from '../i18n/index.ts';
+import { Icon } from './Icon.tsx';
 
 interface Props {
   intervals: readonly Interval[];
@@ -63,7 +64,6 @@ function spanText(g: MarkerGroup, timeZone: string): string {
   return from === to ? from : `${from}–${to}`;
 }
 
-const SPEAKER_MARK = 'M4 9h4l5-4v14l-5-4H4z M16.5 9.5l5 5 M21.5 9.5l-5 5';
 /** Bars narrower than this show the lane alone; the speaker marks need the room. */
 const MARK_MIN_WIDTH = 640;
 const MARK_GAP_PX = 28;
@@ -91,21 +91,7 @@ function NoAudioLane({ segments, width }: { segments: readonly BarSegment[]; wid
         <i key={s.startMs} className="absolute left-0 top-0 block h-[3px] bg-muted" style={{ left: `${s.leftPct}%`, width: `${s.widthPct}%` }} />
       ))}
       {marks.map((s) => (
-        <svg
-          key={`mark-${s.startMs}`}
-          viewBox="0 0 24 24"
-          width="10"
-          height="10"
-          className="absolute top-[4px] text-muted"
-          style={{ left: `${s.leftPct}%` }}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d={SPEAKER_MARK} />
-        </svg>
+        <Icon key={`mark-${s.startMs}`} name="speaker-off" size={16} className="absolute top-[4px] h-2.5 w-2.5 text-muted" style={{ left: `${s.leftPct}%` }} />
       ))}
     </div>
   );
@@ -203,7 +189,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
                     first.kind === 'manual' ? 'border-accent' : 'border-line'
                   }`}
                 >
-                  <ClipIcon kind={first.kind} label={first.label} size={14} />
+                  <ClipIcon kind={first.kind} label={first.label} size={16} />
                 </span>
                 {g.items.length > 1 && (
                   <span

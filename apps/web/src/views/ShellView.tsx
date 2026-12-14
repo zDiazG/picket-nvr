@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { isNavActive } from '../lib/access.ts';
 import { Brand } from '../components/Brand.tsx';
-import { Icon } from '../components/Icon.tsx';
+import { Icon, type IconName } from '../components/Icon.tsx';
 import { NotifyMenu } from '../components/NotifyMenu.tsx';
 import type { ShellModel } from '../hooks/useShell.ts';
 import { tp, useT } from '../i18n/index.ts';
@@ -99,7 +99,7 @@ export function ShellView({ children, ...s }: ShellModel & { children: ReactNode
                   active ? 'bg-panel2 text-accent' : 'text-muted hover:bg-panel2 hover:text-fg'
                 } ${n.id === 'settings' ? 'lg:mt-auto' : ''}`}
               >
-                <Icon name={n.id} />
+                <Icon name={n.id as IconName} />
                 <span className={rail ? 'lg:sr-only' : ''}>{label}</span>
                 {n.id === 'users' && pending > 0 && (
                   <span className={`badge ml-auto ${rail ? 'lg:ml-0' : ''}`} title={tp('shell.pendingBadge', pending)}>

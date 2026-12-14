@@ -2,6 +2,7 @@ import { FloatingBox } from './FloatingBox.tsx';
 import { Unavailable } from './ResourceView.tsx';
 import { useT } from '../i18n/index.ts';
 import { LABEL, type Dir, type PtzModel } from '../hooks/usePtz.ts';
+import { Icon, type IconName } from './Icon.tsx';
 
 /**
  * The speed slider is off: some cameras move at one fixed speed per press. Turn it on
@@ -9,14 +10,7 @@ import { LABEL, type Dir, type PtzModel } from '../hooks/usePtz.ts';
  */
 const SPEED_CONTROL = false;
 
-const ARROW: Record<Dir, string> = {
-  up: 'M6 15l6-6 6 6',
-  down: 'M6 9l6 6 6-6',
-  left: 'M15 6l-6 6 6 6',
-  right: 'M9 6l6 6-6 6',
-  in: 'M12 5v14 M5 12h14',
-  out: 'M5 12h14',
-};
+const ARROW: Record<Dir, IconName> = { up: 'arrow-up', down: 'arrow-down', left: 'arrow-left', right: 'arrow-right', in: 'zoom-in', out: 'zoom-out' };
 
 /** The pad, presets and notes of one camera. Floating or docked; the hook decides the state. */
 export function PtzView(m: PtzModel) {
@@ -36,9 +30,7 @@ export function PtzView(m: PtzModel) {
       onPointerDown={(e) => e.button === 0 && press(d)}
       onClick={(e) => e.detail === 0 && press(d)}
     >
-      <svg viewBox="0 0 24 24" width="40%" height="40%" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d={ARROW[d]} />
-      </svg>
+      <Icon name={ARROW[d]} size={20} />
     </button>
   );
 
@@ -55,9 +47,7 @@ export function PtzView(m: PtzModel) {
           title={view.pinned ? tr('ptz.keptOpen') : tr('ptz.keepOpen')}
           onClick={() => changeView({ ...view, pinned: !view.pinned })}
         >
-          <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill={view.pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 4h6l-1 6 3 3H7l3-3z M12 16v5" />
-          </svg>
+          <Icon name="pin" size={16} fill={view.pinned} />
         </button>
       )}
       {canFloat && (
@@ -76,9 +66,7 @@ export function PtzView(m: PtzModel) {
       )}
       {floating && (
         <button type="button" className={tool} aria-label={tr('ptz.hide')} title={tr('ptz.hide')} onClick={() => { setOpen(false); setHeld(false); }}>
-          <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M6 12h12" />
-          </svg>
+          <Icon name="minus" size={16} />
         </button>
       )}
     </div>

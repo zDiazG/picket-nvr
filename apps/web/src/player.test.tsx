@@ -190,14 +190,14 @@ describe('transport', () => {
 
   it('lists the shortcuts in a help popover', async () => {
     const { user } = await open();
-    await user.click(screen.getByText('?'));
+    await user.click(screen.getByLabelText('Keyboard shortcuts'));
     const help = screen.getByText('Keys on this page').parentElement as HTMLElement;
     for (const k of ['Space or K', 'Left and Right', 'J and L', 'G', 'F']) expect(within(help).getByText(k)).toBeInTheDocument();
   });
 
   it('keeps the help open for clicks inside and closes it on an outside pointer', async () => {
     const { user } = await open();
-    const details = screen.getByText('?').closest('details') as HTMLDetailsElement;
+    const details = screen.getByLabelText('Keyboard shortcuts').closest('details') as HTMLDetailsElement;
     details.open = true;
 
     await user.click(screen.getByText('Play or pause'));
@@ -209,7 +209,7 @@ describe('transport', () => {
 
   it('closes the keyboard help with Escape', async () => {
     await open();
-    const trigger = screen.getByText('?');
+    const trigger = screen.getByLabelText('Keyboard shortcuts');
     const details = trigger.closest('details') as HTMLDetailsElement;
     details.open = true;
     fireEvent.keyDown(trigger, { key: 'Escape' });

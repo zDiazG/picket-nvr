@@ -1,4 +1,7 @@
-const PATHS: Record<string, string> = {
+import type { CSSProperties } from 'react';
+
+/** One icon set for the interface: outline glyphs on a 24-unit grid, drawn with currentColor. */
+const PATHS = {
   live: 'M3 5h18v14H3z M10 9l5 3-5 3z',
   media: 'M4 5h16v14H4z M9 9.500l6 3-6 3z M4 9h16',
   events: 'M4 6h16 M4 12h16 M4 18h10',
@@ -11,23 +14,73 @@ const PATHS: Record<string, string> = {
   system: 'M3 12h4l3-8 4 16 3-8h4',
   bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z M10 20.500a2 2 0 0 0 4 0',
   'bell-off': 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z M10 20.500a2 2 0 0 0 4 0 M4 4l16 16',
-};
+  play: 'M7 4v16l13-8z',
+  pause: 'M7 4h3.500v16H7z M13.500 4H17v16h-3.500z',
+  'step-back': ['M19 5v14L9 12z', 'M6 5v14'],
+  'step-forward': ['M5 5v14l10-7z', 'M18 5v14'],
+  'chevron-up': 'M6 15l6-6 6 6',
+  'chevron-down': 'M6 9l6 6 6-6',
+  'chevron-left': 'M15 6l-6 6 6 6',
+  'chevron-right': 'M9 6l6 6-6 6',
+  'arrow-up': 'M6 15l6-6 6 6',
+  'arrow-down': 'M6 9l6 6 6-6',
+  'arrow-left': 'M15 6l-6 6 6 6',
+  'arrow-right': 'M9 6l6 6-6 6',
+  'zoom-in': ['M12 5v14', 'M5 12h14'],
+  'zoom-out': 'M5 12h14',
+  minus: 'M6 12h12',
+  pin: 'M9 4h6l-1 6 3 3H7l3-3z M12 16v5',
+  help: 'M9.500 9a2.500 2.500 0 1 1 3.500 2.300c-.700.300-1 .900-1 1.700 M12 17.500v.5',
+  speaker: 'M4 9h4l5-4v14l-5-4H4z',
+  'speaker-off': ['M4 9h4l5-4v14l-5-4H4z', 'M16.500 9.500l5 5 M21.500 9.500l-5 5'],
+  'speaker-on': ['M4 9h4l5-4v14l-5-4H4z', 'M16 9a4 4 0 0 1 0 6 M18.500 6.500a8 8 0 0 1 0 11'],
+  dot: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  'thumb-placeholder': ['M3 6h18v12H3z', 'M3 10h18 M7 6l2 4 M12 6l2 4 M17 6l2 4'],
+  'clip-person': ['M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M5 20c.5-4 3.500-6 7-6s6.500 2 7 6'],
+  'clip-vehicle': ['M4 17v-5l2-5h12l2 5v5', 'M4 17h16', 'M7 20v-3', 'M17 20v-3', 'M8 13h.01', 'M16 13h.01'],
+  'clip-animal': [
+    'M7.500 11a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z',
+    'M16.500 11a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z',
+    'M10.500 8a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z',
+    'M13.500 8a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z',
+    'M12 12c-3 0-5 3-5 5 0 1.500 1.500 2 3 1.500 1-.3 1.500-.5 2-.5s1 .2 2 .5c1.500.5 3 0 3-1.500 0-2-2-5-5-5z',
+  ],
+  'clip-package': ['M4 8l8-4 8 4v8l-8 4-8-4z', 'M4 8l8 4 8-4', 'M12 12v8'],
+  'clip-motion': ['M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0', 'M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0'],
+  'clip-manual': 'M6 3h12v18l-6-4-6 4z',
+  'clip-continuous': ['M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
+  'clip-scheduled': ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
+} as const;
 
-export function Icon({ name }: { name: string }) {
+export type IconName = keyof typeof PATHS;
+export type IconSize = 16 | 20 | 24;
+
+/**
+ * An icon of the set. `size` is 16, 20 or 24 px. `fill` paints the glyph (the record dot, the
+ * clip marks); other glyphs are outlines. Decorative by default: give a button an aria-label
+ * and a title, and the text beside it carries the meaning.
+ */
+export function Icon({ name, size = 20, fill = false, className = '', glyph, style }: { name: IconName; size?: IconSize; fill?: boolean; className?: string; glyph?: string; style?: CSSProperties }) {
+  const d = PATHS[name];
+  const paths = typeof d === 'string' ? [d] : d;
   return (
     <svg
       viewBox="0 0 24 24"
-      width="20"
-      height="20"
+      width={size}
+      height={size}
       aria-hidden="true"
-      fill="none"
+      fill={fill ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth="1.7"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="shrink-0"
+      className={`shrink-0 ${className}`}
+      data-glyph={glyph}
+      style={style}
     >
-      <path d={PATHS[name] ?? PATHS.live} />
+      {paths.map((p) => (
+        <path key={p} d={p} />
+      ))}
     </svg>
   );
 }
