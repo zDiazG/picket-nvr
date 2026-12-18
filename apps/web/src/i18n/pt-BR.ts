@@ -512,7 +512,7 @@ export const ptBR: Record<MessageKey, string> = {
   'camera.ptz.keep': 'Sem alteração',
   'camera.ptz.standard': 'Padrão (ONVIF): o movimento dura o tempo pedido',
   'camera.ptz.timed': 'Passos temporizados: para câmeras que perdem comandos PTZ rápidos; os movimentos são cortados em um segundo',
-  'camera.ptz.hint': 'A configuração atual não aparece aqui. Escolha uma para alterá-la; "Sem alteração" a mantém. Use passos temporizados só quando a câmera ignora ou perde comandos.',
+  'camera.ptz.hint': 'Mostra a configuração guardada quando o nó de armazenamento a informa. Escolha outra para alterá-la. Use passos temporizados só quando a câmera ignora ou perde comandos.',
   'camera.tabs.label': 'Painéis da câmera',
   'camera.tabs.clips': 'Clipes',
   'camera.tabs.ptz': 'PTZ',

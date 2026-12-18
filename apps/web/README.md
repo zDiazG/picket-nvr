@@ -72,8 +72,9 @@ the ones the hub accepts today. An admin sees every camera without grants.
 - On the camera page: edit the name, profile, PTZ behavior and address, replace the login, and remove the camera. The
   page does not know the stored address, so a host change shows the login fields only after the hub
   refuses the save with `login_required`; a port or path change needs no login. The hub does not return
-  the stored `ptz_profile`, so the PTZ behavior select starts at "No change" and sends `ptz_profile`
-  only when a value is chosen.
+  the stored `ptz_profile` (admins get it when the storage node reports one). The select shows that value;
+  without one it starts at "No change". The form sends `ptz_profile` only when the choice differs from the
+  stored value.
   Removal keeps the footage under retention, and the confirmation says so.
 - Import from TOML (see "Import configuration").
 - The login is write-only. It goes with the probe, the test and the save, is shown nowhere,

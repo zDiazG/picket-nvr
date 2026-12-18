@@ -510,7 +510,7 @@ export const en = {
   'camera.ptz.keep': 'No change',
   'camera.ptz.standard': 'Standard (ONVIF): a move runs for the time requested',
   'camera.ptz.timed': 'Timed steps: for cameras that drop fast PTZ commands; moves are cut to one second',
-  'camera.ptz.hint': 'The current setting is not shown. Choose one to change it; "No change" keeps it. Use timed steps only when the camera ignores or drops commands.',
+  'camera.ptz.hint': 'Shows the stored setting when the storage node reports it. Choose another to change it. Use timed steps only when the camera ignores or drops commands.',
   'camera.tabs.label': 'Camera panels',
   'camera.tabs.clips': 'Clips',
   'camera.tabs.ptz': 'PTZ',

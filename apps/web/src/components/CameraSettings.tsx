@@ -9,7 +9,7 @@ import { EMPTY_LOGIN, LoginFields, loginBody, loginReady, type LoginInput } from
 import { Card } from './ResourceView.tsx';
 
 type Note = { kind: 'ok' | 'error'; text: string } | null;
-/** '' keeps the stored PTZ behavior; the hub does not return it, so the form only sends a choice. */
+/** '' keeps the stored PTZ behavior. The form sends a choice only when it differs from the stored one. */
 type PtzChoice = '' | NonNullable<CameraPatch['ptz_profile']>;
 
 const PROFILE_TEXT: Record<Profile, MessageKey> = { sub: 'camera.profile.sub', main: 'camera.profile.main' };
@@ -45,7 +45,8 @@ function DetailsForm({ camera, others, onChanged }: { camera: Camera; others: Ca
   if (name.trim() !== camera.name) patch.name = name.trim();
   if (profile && profile !== current) patch.storage_profile = profile;
   if (address.trim() !== '') patch.address = address.trim();
-  if (ptz) patch.ptz_profile = ptz;
+  const storedPtz = camera.ptz_profile;
+  if (ptz && ptz !== storedPtz) patch.ptz_profile = ptz;
   const changed = Object.keys(patch).length > 0;
   const missingLogin = needsLogin && !loginReady(login);
 
@@ -108,8 +109,9 @@ function DetailsForm({ camera, others, onChanged }: { camera: Camera; others: Ca
         </fieldset>
         <label className="block stack-1">
           <span className="text-muted">{tr('camera.ptz.legend')}</span>
-          <select className="field" value={ptz} onChange={(e) => setPtz(e.target.value as PtzChoice)}>
-            <option value="">{tr('camera.ptz.keep')}</option>
+          {/* The stored behavior is the selected option when the node reports one; "No change" is offered only without it. */}
+          <select className="field" value={ptz || storedPtz || ''} onChange={(e) => setPtz(e.target.value as PtzChoice)}>
+            {!storedPtz && <option value="">{tr('camera.ptz.keep')}</option>}
             <option value="standard">{tr('camera.ptz.standard')}</option>
             <option value="timed-step-ptz">{tr('camera.ptz.timed')}</option>
           </select>

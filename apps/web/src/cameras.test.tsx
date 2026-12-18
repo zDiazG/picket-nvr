@@ -360,6 +360,24 @@ describe('camera settings', () => {
     expect(select).toHaveValue('');
   });
 
+  it('shows the stored PTZ behavior and sends nothing until a different one is chosen', async () => {
+    const u = userEvent.setup();
+    const h = hub(['admin'], {
+      'GET /cameras/cam01': () => json(200, detail({ ptz_profile: 'timed-step-ptz' })),
+      'PATCH /cameras/cam01': () => json(200, detail({ ptz_profile: 'timed-step-ptz' })),
+    });
+    mount('#/cameras/cam01');
+    const select = await screen.findByRole('combobox', { name: /PTZ behavior/ });
+    expect(select).toHaveValue('timed-step-ptz');
+    expect(screen.queryByRole('option', { name: 'No change' })).toBeNull();
+    await u.selectOptions(select, 'standard');
+    await u.selectOptions(select, 'timed-step-ptz');
+    expect(select).toHaveValue('timed-step-ptz');
+    // Nothing differs from the stored behavior, so the form has nothing to save.
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(h.find('PATCH', '/cameras/cam01')).toHaveLength(0);
+  });
+
   it('shows the node refusal of a profile change in plain words', async () => {
     const u = userEvent.setup();
     hub(['admin'], {
