@@ -21,7 +21,7 @@ export function LiveGridView({ cameras, error, moving, toggleMove, focusWall = f
 
   return (
     <ul
-      className="tile-grid [grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile-min)),1fr))]"
+      className="tile-grid"
       aria-label={tr('live.listLabel')}
       data-focus-wall={focused ? '' : undefined}
     >

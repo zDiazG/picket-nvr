@@ -118,6 +118,11 @@
   --control-lg: 2.75rem;
 }
 
+/* Top bar height. The header is this tall; the side menu and the wall start below it. */
+:root {
+  --chrome-h: 3rem;
+}
+
 /* Grid minimums. The live wall uses --tile-min; lists of clips, events and health cards use --card-min. */
 :root {
   --tile-min: 22rem;
@@ -223,10 +228,13 @@ body {
   gap: var(--space-4);
 }
 
-/* Tile grid: the gap follows the density. Used by the live wall. */
+/* Tile grid: the gap follows the density. Used by the live list, the workspace strip and the wall.
+   auto-fit, not auto-fill: empty tracks collapse, so one or two tiles take the full row instead of
+   leaving the rest of it empty. */
 .tile-grid {
   display: grid;
   gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr));
 }
 
 /* Shared controls, kept small and dense. */
