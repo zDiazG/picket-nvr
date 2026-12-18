@@ -1071,7 +1071,7 @@ export const ptBR: Record<MessageKey, string> = {
   'settings.accent.use': 'Usar uma cor de destaque personalizada',
   'settings.accent.label': 'Cor de destaque',
   'settings.accent.hint': 'O destaque precisa ser legível em cada tema embutido: no mínimo 3:1 contra as cores de página e de cartão.',
-  'settings.lock.label': 'Travar tema, tamanho do texto e densidade para todos os usuários',
+  'settings.lock.label': 'Travar tema, tamanho do texto, densidade e layout para todos os usuários',
   'settings.lock.hint': 'Os usuários veem os valores da instância e não podem alterá-los.',
   'settings.palette.title': 'Paletas',
   'settings.palette.hint': 'Até 8 paletas com 10 cores cada. Texto e cores de estado precisam de 4,5:1 contra as cores de página, cartão e superfície elevada; o hub recusa uma paleta abaixo disso e mostra os pares com falha.',

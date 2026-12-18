@@ -112,7 +112,7 @@ describe('instance density, text size and lock (admin)', () => {
     await user.selectOptions(await screen.findByRole('combobox', { name: /instance text size/i }), '115');
     await waitFor(() => expect(api.find('PUT', '/settings/appearance')).toHaveLength(1));
     expect(api.find('PUT', '/settings/appearance')[0]?.body).toMatchObject({ default_scale: 115 });
-    await user.click(screen.getByRole('checkbox', { name: /lock theme, text size and density/i }));
+    await user.click(screen.getByRole('checkbox', { name: /lock theme, text size, density and layout/i }));
     await waitFor(() => expect(api.find('PUT', '/settings/appearance')).toHaveLength(2));
     expect(api.find('PUT', '/settings/appearance')[1]?.body).toMatchObject({ locked: true, default_scale: 115 });
   });

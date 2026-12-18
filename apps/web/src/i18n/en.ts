@@ -1070,7 +1070,7 @@ export const en = {
   'settings.accent.use': 'Use a custom accent color',
   'settings.accent.label': 'Accent color',
   'settings.accent.hint': 'The accent must read on each built-in theme: at least 3:1 against its page and card colors.',
-  'settings.lock.label': 'Lock theme, text size and density for all users',
+  'settings.lock.label': 'Lock theme, text size, density and layout for all users',
   'settings.lock.hint': 'Users then see the instance values and cannot change them.',
   'settings.palette.title': 'Palettes',
   'settings.palette.hint': 'Up to 8 palettes with 10 colors each. Text and state colors need 4.5:1 against the page, card and raised colors; the hub refuses a palette below that and shows the failing pairs.',
