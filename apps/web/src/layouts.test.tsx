@@ -111,6 +111,26 @@ describe('camera page layouts', () => {
     expect(page).toHaveAttribute('data-controls', 'shown');
   });
 
+  it('workspace: the side panel collapses to a rail, and the choice is kept for the user', async () => {
+    const user = userEvent.setup();
+    hubFor('workspace');
+    const first = mountAt('#/camera/cam01');
+    const toggle = await screen.findByRole('button', { name: 'Show or hide the camera panels' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById('cam-side')).not.toHaveAttribute('hidden');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('cam-side')).toHaveAttribute('hidden');
+    expect(localStorage.getItem(`picket.camera.side.${ME.id}`)).toBe('closed');
+    first.unmount();
+    mountAt('#/camera/cam01');
+    const again = await screen.findByRole('button', { name: 'Show or hide the camera panels' });
+    expect(again).toHaveAttribute('aria-expanded', 'false');
+    await user.click(again);
+    expect(again).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById('cam-side')).not.toHaveAttribute('hidden');
+  });
+
   it('workspace: arrow keys move between the panel tabs and move focus with them', async () => {
     const user = userEvent.setup();
     hubFor('workspace');

@@ -517,6 +517,7 @@ export const ptBR: Record<MessageKey, string> = {
   'camera.tabs.clips': 'Clipes',
   'camera.tabs.ptz': 'PTZ',
   'camera.tabs.details': 'Detalhes',
+  'camera.side.toggle': 'Mostrar ou ocultar os painéis da câmera',
   'camera.details.id': 'ID da câmera',
   'camera.details.ptz': 'Movimento horizontal e vertical',
   'camera.details.zoom': 'Zoom',

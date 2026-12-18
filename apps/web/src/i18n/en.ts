@@ -515,6 +515,7 @@ export const en = {
   'camera.tabs.clips': 'Clips',
   'camera.tabs.ptz': 'PTZ',
   'camera.tabs.details': 'Details',
+  'camera.side.toggle': 'Show or hide the camera panels',
   'camera.details.id': 'Camera ID',
   'camera.details.ptz': 'Pan and tilt',
   'camera.details.zoom': 'Zoom',

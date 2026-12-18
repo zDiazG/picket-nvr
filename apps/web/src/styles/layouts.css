@@ -62,24 +62,44 @@
     margin-inline: auto;
   }
 
+  /* The side panel is as tall as the picture beside it: its wrapper's size is contained, so its
+     content does not stretch the row, and the panel scrolls inside its own box. */
   :root[data-layout='workspace'] .workspace-cols {
+    --side-w: 23rem;
+    --side-rail: 2.25rem;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(20rem, 23rem);
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       'main side'
       'time time';
     gap: var(--space-3);
-    align-items: start;
+    align-items: stretch;
   }
   :root[data-layout='workspace'] .workspace-main {
     grid-area: main;
     min-width: 0;
   }
-  :root[data-layout='workspace'] .workspace-side {
+  :root[data-layout='workspace'] .workspace-side-wrap {
     grid-area: side;
-    position: sticky;
-    top: 3.5rem;
-    max-height: calc(100dvh - 4.5rem);
+    position: relative;
+    contain: size;
+    width: calc(var(--side-rail) + var(--side-w));
+  }
+  :root[data-layout='workspace'] .workspace-side-wrap[data-open='false'] {
+    width: var(--side-rail);
+  }
+  /* The toggle sits on the panel's left edge, in the rail, so it stays clickable when the panel is shut. */
+  :root[data-layout='workspace'] .workspace-side-toggle {
+    position: absolute;
+    top: var(--space-2);
+    left: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    z-index: 1;
+  }
+  :root[data-layout='workspace'] .workspace-side {
+    position: absolute;
+    inset: 0 0 0 var(--side-rail);
     overflow: auto;
   }
   :root[data-layout='workspace'] .workspace-time {
