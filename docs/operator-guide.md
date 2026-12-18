@@ -223,8 +223,9 @@ The routes, refusal codes and the emergency page's contract are in the
 
 - A preset recall makes two camera calls: the camera's preset list, then the recall. Recalls
   from the hub and from the emergency page both do this.
-- A move lasts the requested duration, capped at the camera's vendor limit. A move sent right
-  after a Stop waits about 0.9 s before the camera starts it (`settle_ms` shows the wait).
+- A move lasts the requested duration, capped at the limit of the camera's PTZ profile. With the `timed-step-ptz` profile, a move sent right
+  after a Stop waits about 0.9 s before the camera starts it, and 0.8 s after the stop the node sends
+  when a timed move runs out (`settle_ms` shows the wait).
   `interval_ms` shows the spacing wait between two camera calls.
 - Volume: the hub passes at most 10 commands per second per user and camera to the node. An
   accepted command writes one line on the hub and one on the node. A request the hub refuses,
@@ -252,20 +253,25 @@ The storage node writes one INFO line for each command it handles, whatever the 
 `picket_storage.ptz_node` logger:
 
 ```
-ptz command action=move camera='cam01' request=0c4e9a7b21f85d36 claim=accepted outcome=accepted settle_ms=0 interval_ms=0 soap_ms=41 stop=-
+ptz command action=move camera='cam01' ptz_profile=timed-step-ptz request=0c4e9a7b21f85d36 claim=accepted outcome=accepted duration_ms=800 settle_ms=0 interval_ms=0 soap_ms=41 stop=-
 ```
 
+- `ptz_profile`: the camera's PTZ profile (`standard` when none is set), so the journal shows which
+  behavior is active.
 - `request`: the hub's request ID when the hub sent one, so the line matches the hub line. Otherwise
   the node's own ID.
 - `claim`: `accepted`, `duplicate`, or the refusal that the node gave the lease or sequence
   (`ptz_control_expired`, `ptz_control_superseded`, `stale_ptz_command`).
 - `outcome`: `accepted`, `duplicate`, `refused` or `failed`.
-- `settle_ms`: time waited for the stop-settle rule of the camera vendor.
+- `duration_ms`: the duration of a move as sent to the camera, after the profile's cap; `-` for other actions.
+- `settle_ms`: time waited for the stop-settle rule of the camera's PTZ profile.
 - `interval_ms`: time waited for the minimum spacing between camera calls.
 - `soap_ms`: time spent in camera SOAP calls. A preset recall counts its preset list as well as
   the recall itself.
 - `stop`: `ok` or `failed` for an explicit stop, `skipped` when a lease started on an idle
-  camera, and `-` otherwise.
+  camera, and `-` otherwise. A `stop=skipped` line before a move is the stop that opens a control
+  lease, not one stop per press: the browser sends none before a move, and the node sends nothing
+  to an idle camera (`soap_ms=0`).
 
 The `picket_storage.emergency.ptz` logger writes one DEBUG line when the timer of a move sends
 its stop: `ptz timer stop camera='cam01' stop=ok soap_ms=18`. The line has no request ID. The

@@ -81,14 +81,14 @@ def probe_camera(camera: config_module.Camera, credential_dirs, client_class=onv
                  features: bool = False, share_client: bool = False) -> tuple[str, PtzTarget | None]:
     """(outcome, target) for one camera. ``failed`` covers a missing login, a camera that does
     not answer and a refused login; ``no_ptz`` means the camera answered and has no PTZ.
-    ``share_client`` gives the target one client for all calls, so the vendor's call spacing
+    ``share_client`` gives the target one client for all calls, so the profile's call spacing
     holds across commands. Nothing here raises or logs a secret."""
     try:
         login = read_login(credential_dirs, camera)
         if login is None:
             return FAILED, None
         user, password = login
-        client = client_class(camera.onvif, user, password, vendor=camera.vendor, timeout=PROBE_TIMEOUT)
+        client = client_class(camera.onvif, user, password, ptz_profile=camera.ptz_profile, timeout=PROBE_TIMEOUT)
         capabilities = client.probe_capabilities()
         profiles = client.get_profiles()
         chosen = next((p for p in profiles if p.has_ptz), None)
@@ -103,11 +103,11 @@ def probe_camera(camera: config_module.Camera, credential_dirs, client_class=onv
         print(f"ptz probe skipped {camera.id}: {type(exc).__name__}", file=sys.stderr, flush=True)
         return FAILED, None
     if share_client:
-        shared = client_class(camera.onvif, user, password, vendor=camera.vendor)
+        shared = client_class(camera.onvif, user, password, ptz_profile=camera.ptz_profile)
         factory: Callable[[], object] = lambda: shared  # noqa: E731
     else:
-        factory = lambda c=camera, u=user, w=password: client_class(c.onvif, u, w, vendor=c.vendor)  # noqa: E731
-    limit = min(onvif.MAX_MOVE_SECONDS, onvif.quirks_for(camera.vendor).max_move_seconds)
+        factory = lambda c=camera, u=user, w=password: client_class(c.onvif, u, w, ptz_profile=c.ptz_profile)  # noqa: E731
+    limit = min(onvif.MAX_MOVE_SECONDS, onvif.quirks_for(camera.ptz_profile).max_move_seconds)
     return READY, PtzTarget(camera.id, factory, chosen.token, found, max_seconds=limit)
 
 
@@ -410,7 +410,8 @@ def post_command(request: Request) -> Response:
     stop = "skipped" if idle_takeover else "-"
     try:
         if action == "move":
-            node.controller.move(camera_id, who, source, pan, tilt, zoom, duration_ms / 1000, trace=trace)
+            used = node.controller.move(camera_id, who, source, pan, tilt, zoom, duration_ms / 1000, trace=trace)
+            trace["duration"] = used
         elif action == "stop":
             if not idle_takeover:
                 node.controller.stop(camera_id, who, source, trace=trace)
@@ -429,13 +430,19 @@ def post_command(request: Request) -> Response:
 
 def _log_command(request: Request, camera_id: str, action: str, claim: str, outcome: str, trace: dict,
                  stop: str) -> None:
-    """One INFO line per command: the claim, the waits the node spent before the camera and the
-    SOAP time. The request id is the hub's when the hub sent one. No lease, token or address."""
+    """One INFO line per command: the claim, the camera's PTZ profile, the waits the node spent
+    before the camera, the SOAP time and, for a move, the duration sent after the profile's cap.
+    The request id is the hub's when the hub sent one. No lease, token or address."""
     def ms(key: str) -> int:
         return round(trace.get(key, 0.0) * 1000)
-    LOG.info("ptz command action=%s camera=%r request=%s claim=%s outcome=%s settle_ms=%d interval_ms=%d "
-              "soap_ms=%d stop=%s", action, camera_id, request.request_id, claim, outcome,
-              ms("settle"), ms("interval"), ms("soap"), stop)
+    try:
+        profile = camera_of(request.context, camera_id).ptz_profile or onvif.DEFAULT_PTZ_PROFILE
+    except ApiError:
+        profile = "-"
+    duration = str(ms("duration")) if "duration" in trace else "-"
+    LOG.info("ptz command action=%s camera=%r ptz_profile=%s request=%s claim=%s outcome=%s duration_ms=%s "
+             "settle_ms=%d interval_ms=%d soap_ms=%d stop=%s", action, camera_id, profile, request.request_id,
+             claim, outcome, duration, ms("settle"), ms("interval"), ms("soap"), stop)
 
 
 def _presets(node: PtzNode, camera_id: str) -> list[dict]:

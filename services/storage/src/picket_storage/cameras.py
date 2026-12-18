@@ -1,9 +1,9 @@
 """Camera commands: ``probe``, ``test``, ``add`` and ``remove`` (ADR-0020, M1.10).
 
     python3 -m picket_storage.cameras probe  --camera cam01
-    python3 -m picket_storage.cameras probe  --onvif 192.0.2.21:5000 --vendor yoosee --credential-file F
+    python3 -m picket_storage.cameras probe  --onvif 192.0.2.21:5000 [--ptz-profile NAME] --credential-file F
     python3 -m picket_storage.cameras test   --camera cam01 [--profile TOKEN] [--direct]
-    python3 -m picket_storage.cameras add    --id cam01 --name "Front door" --vendor yoosee \\
+    python3 -m picket_storage.cameras add    --id cam01 --name "Front door" --vendor acme \\
                                                 --onvif 192.0.2.21:5000 --profile sub       \\
                                                 --credential-stdin
     python3 -m picket_storage.cameras remove --id cam01 [--purge-credential]
@@ -95,7 +95,7 @@ GENERATED_HEADER = (
     "# Pin a value in a later drop-in (99-*.toml) instead.\n"
 )
 CAMERA_KEYS = ("id", "name", "vendor", "onvif", "profile", "credential")
-OPTIONAL_CAMERA_KEYS = ("main_path", "sub_path")   # hand-set; the commands carry them over, never invent them
+OPTIONAL_CAMERA_KEYS = ("main_path", "sub_path", "ptz_profile")   # hand-set; the commands carry them over, never invent them
 
 
 class CommandError(Exception):
@@ -295,7 +295,7 @@ def remove_camera(main: Path, dropin_dir: Path, camera_id: str) -> dict:
 class Target:
     key: str                    # budget and lock key: camera id, or host:port for ad hoc probes
     onvif: str
-    vendor: str
+    ptz_profile: str | None
     user: str
     password: str
     camera: config_module.Camera | None = None
@@ -345,7 +345,7 @@ def resolve_target(args: argparse.Namespace, stdin: TextIO | None) -> Target:
             raise CommandError(f"no camera {args.camera}")
         path = args.credentials_dir / camera.credential
         user, password = parse_credential(read_credential_text(path, None))
-        return Target(camera.id, camera.onvif, camera.vendor, user, password, camera)
+        return Target(camera.id, camera.onvif, camera.ptz_profile, user, password, camera)
     if not args.onvif:
         raise CommandError("give --camera or --onvif", USAGE)
     if not config_module.ONVIF.match(args.onvif):
@@ -354,11 +354,11 @@ def resolve_target(args: argparse.Namespace, stdin: TextIO | None) -> Target:
         raise CommandError("an ad hoc target needs --credential-file or --credential-stdin", USAGE)
     text = read_credential_text(args.credential_file, stdin if args.credential_stdin else None)
     user, password = parse_credential(text)
-    return Target(args.onvif, args.onvif, args.vendor or "generic", user, password)
+    return Target(args.onvif, args.onvif, args.ptz_profile, user, password)
 
 
 def make_client(target: Target, timeout: float) -> onvif.OnvifClient:
-    return onvif.OnvifClient(target.onvif, target.user, target.password, vendor=target.vendor,
+    return onvif.OnvifClient(target.onvif, target.user, target.password, ptz_profile=target.ptz_profile,
                              timeout=timeout)
 
 
@@ -657,7 +657,8 @@ def build_parser() -> argparse.ArgumentParser:
     target = argparse.ArgumentParser(add_help=False)
     target.add_argument("--camera", help="a configured camera id")
     target.add_argument("--onvif", help="host:port of an ad hoc camera")
-    target.add_argument("--vendor", help="vendor string of an ad hoc camera (quirk table key)")
+    target.add_argument("--ptz-profile", choices=sorted(onvif.PTZ_PROFILES),
+                        help="PTZ behavior profile of an ad hoc camera; default standard")
     target.add_argument("--credential-file", type=Path, help="file holding user:password")
     target.add_argument("--credential-stdin", action="store_true", help="read user:password from stdin")
     target.add_argument("--timeout", type=float, default=onvif.DEFAULT_TIMEOUT, help="ONVIF call timeout, seconds")
@@ -673,7 +674,9 @@ def build_parser() -> argparse.ArgumentParser:
     a = sub.add_parser("add", parents=[common], help="add or update a camera in the generated drop-in")
     a.add_argument("--id", required=True)
     a.add_argument("--name", required=True)
-    a.add_argument("--vendor", required=True)
+    a.add_argument("--vendor", required=True, help="free-form label; it changes no behavior")
+    a.add_argument("--ptz-profile", choices=sorted(onvif.PTZ_PROFILES),
+                   help="PTZ behavior profile; default standard")
     a.add_argument("--onvif", required=True, help="host:port")
     a.add_argument("--profile", choices=("main", "sub", "primary", "secondary"), required=True,
                    help="24/7 profile; primary and secondary are aliases of main and sub")
@@ -690,6 +693,8 @@ def _command_add(args: argparse.Namespace, stdin: TextIO | None, out: TextIO) ->
     name = args.credential or f"camera-{args.id}"
     entry = {"id": args.id, "name": args.name, "vendor": args.vendor, "onvif": args.onvif,
              "profile": config_module.canonical_profile(args.profile), "credential": name}
+    if args.ptz_profile:
+        entry["ptz_profile"] = args.ptz_profile
     if args.credential_file is not None and args.credential_stdin:
         raise CommandError("give one credential source", USAGE)
     text = None

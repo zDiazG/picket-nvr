@@ -46,6 +46,12 @@ whole; each schema also carries its major version in its `$id`.
   user's choice. Both are optional in writes, and an omitted value keeps the stored one. `locked` covers
   layout too: `PUT /me/settings` refuses a layout with 403 `appearance_locked` while the instance is
   locked. `camera_layout` is unchanged and can always be set.
+- Storage OpenAPI, hub OpenAPI and the storage configuration schema: an optional camera setting
+  `ptz_profile` (`PtzProfile`: `standard` or `timed-step-ptz`) names the PTZ behavior of a camera.
+  `standard` is the default when the setting is absent. Storage `Camera` returns it, `CameraCreate`,
+  `CameraPatch`, `CameraTarget` and the `[[camera]]` configuration table accept it, and the hub's
+  `PATCH /cameras/{camera_id}` forwards it. `vendor` stays a free-form label and no longer selects any
+  behavior.
 - Hub density: `Density` (`comfortable` or `compact`). `Appearance.default_density` and its
   write field (default `comfortable`) set the instance density; `UserSettings.density` (null follows the
   instance) is the user's choice. Both are optional in writes, and an omitted value keeps the stored one.

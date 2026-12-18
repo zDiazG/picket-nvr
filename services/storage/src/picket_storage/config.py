@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .ids import valid_camera_id
+from .onvif import PTZ_PROFILES
 
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 CREDENTIAL = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
@@ -61,6 +62,8 @@ class Camera:
     # defaults. Read before the contracts schema carries them (contract follow-up).
     main_path: str | None = None
     sub_path: str | None = None
+    # Named PTZ behavior profile (onvif.PTZ_PROFILES); None means the standard behavior.
+    ptz_profile: str | None = None
 
     def __post_init__(self) -> None:
         # Aliases read from older files or passed by callers become the canonical name.
@@ -229,10 +232,12 @@ def parse(data: dict[str, Any]) -> Config:
         if not isinstance(entry, dict):
             raise ConfigError(where + "must be a table")
         keys = {"id", "name", "vendor", "onvif", "profile", "credential"}
-        optional = {"main_path", "sub_path"}
+        optional = {"main_path", "sub_path", "ptz_profile"}
         if set(entry) - keys - optional or keys - set(entry):
             raise ConfigError(where + "needs " + ", ".join(sorted(keys)) + "; may have " + ", ".join(sorted(optional)))
-        for name in optional & set(entry):
+        if "ptz_profile" in entry and entry["ptz_profile"] not in PTZ_PROFILES:
+            raise ConfigError(where + "ptz_profile must be one of " + ", ".join(sorted(PTZ_PROFILES)))
+        for name in (optional - {"ptz_profile"}) & set(entry):
             value = entry[name]
             if not isinstance(value, str) or not STREAM_PATH.match(value) \
                     or ".." in value.split("?", 1)[0].split("/"):

@@ -21,5 +21,6 @@ credentials = ["storage-tls-key"]  # file names under /etc/picket/credentials/
 
 [cameras.front-door]
 address = "192.0.2.50"
-vendor = "yoosee"
+vendor = "acme"
+# ptz_profile = "timed-step-ptz"   # optional; for cameras with timing-sensitive PTZ firmware
 credential = "camera-front-door"

@@ -99,7 +99,7 @@ class Create(CameraApiFixture):
         self.assertNotIn("admin", json.dumps(body))
         self.assertNotIn("192.0.2.22", json.dumps(body))
         self.assertEqual(body["camera"], {"id": "cam02", "name": "Yard", "profile": "sub", "vendor": "generic",
-                                          "managed": True, "credential_set": True,
+                                          "ptz_profile": "standard", "managed": True, "credential_set": True,
                                           "capabilities": {"ptz": False, "zoom": False, "presets": False}})
         self.assertEqual(body["applied"], {"changed": True, "recorder_restarted": True,
                                            "restreamer_restarted": False, "verified": True,
@@ -210,6 +210,20 @@ class Create(CameraApiFixture):
 
 
 class Patch(CameraApiFixture):
+    def test_the_ptz_profile_is_set_changed_and_validated(self) -> None:
+        status, _r, body = self.create(ptz_profile="timed-step-ptz")
+        self.assertEqual(status, 201, body)
+        self.assertEqual(body["camera"]["ptz_profile"], "timed-step-ptz")
+        self.assertIn('ptz_profile = "timed-step-ptz"', self.managed.read_text())
+        self.assertEqual(self.node.service.config.cameras[-1].ptz_profile, "timed-step-ptz")
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"ptz_profile": "standard"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["camera"]["ptz_profile"], "standard")
+        status, _r, body = self.call("PATCH", "/v1/cameras/cam02", {"ptz_profile": "other"})
+        self.assertEqual((status, body["code"]), (400, "invalid_field"))
+        status, _r, body = self.create(camera_id="cam03", ptz_profile=5)
+        self.assertEqual((status, body["code"]), (400, "invalid_field"))
+
     def test_a_profile_change_restarts_only_that_camera(self) -> None:
         self.sources["cam01"] = self.stream.url
         self.node.service.start_recorder(self.node.service.config.cameras[0])
@@ -263,7 +277,7 @@ class Patch(CameraApiFixture):
         self.assertIn('credential = "camera-cam01"', text)
         pins = self.node.base / "storage.d"
         pins.mkdir()
-        (pins / "99-pin.toml").write_text('[[camera]]\nid = "cam01"\nname = "Pinned"\nvendor = "yoosee"\n'
+        (pins / "99-pin.toml").write_text('[[camera]]\nid = "cam01"\nname = "Pinned"\nvendor = "acme"\n'
                                           'onvif = "192.0.2.21:5000"\nprofile = "sub"\ncredential = "camera-cam01"\n')
         status, _r, body = self.call("PATCH", "/v1/cameras/cam01", {"name": "Again"})
         self.assertEqual((status, body["code"]), (409, "defined_by_operator"))

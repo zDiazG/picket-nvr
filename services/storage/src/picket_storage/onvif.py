@@ -16,8 +16,9 @@ Design rules:
   cameras advertise a stale or internal host.
 * A missing operation is data, not a crash: `OnvifUnsupported` is raised for it and
   `probe_capabilities` reports it. Callers gate features on the report.
-* Known deviations live in the `QUIRKS` table, keyed by the vendor string of the camera
-  configuration. An unknown vendor gets `DEFAULT_QUIRKS`.
+* Known deviations live in `PTZ_PROFILES`, a table of named behavior profiles. A camera picks
+  one with its `ptz_profile` setting; the free-form vendor label has no effect. A missing or
+  unknown name gets the `standard` profile.
 """
 
 from __future__ import annotations
@@ -79,31 +80,42 @@ class OnvifFault(OnvifError):
 
 @dataclass(frozen=True)
 class Quirks:
-    """Deviations of one vendor family. Each field is a switch with a safe default."""
+    """One behavior profile for cameras that deviate from the ONVIF standard.
+
+    Each field is a switch with a safe default."""
 
     min_interval: float = 0.0          # seconds between two calls to the same camera
     ptz_addressing: bool = False       # ContinuousMove needs WS-Addressing headers
     stop_via_zero_velocity: bool = False  # Stop is missing or unreliable: move with zero speed
     max_move_seconds: float = MAX_MOVE_SECONDS  # longest ContinuousMove the firmware honours
     stop_settle_seconds: float = 0.0   # a move sent sooner than this after a stop is dropped by the firmware
+    # The same wait after the stop the node sends when a timed move runs out (the camera ends such a
+    # move by itself, so that stop is not an operator's). None means stop_settle_seconds.
+    expiry_settle_seconds: float | None = None
     default_rtsp_port: int = 554       # used when the advertised address has no port
     service_paths: dict = field(default_factory=dict)  # fallback paths when discovery fails
 
 
+DEFAULT_PTZ_PROFILE = "standard"
 DEFAULT_QUIRKS = Quirks()
-QUIRKS: dict[str, Quirks] = {
-    # Observed on the low-cost camera this project records from: calls closer than about
-    # 0.4 s are dropped, ContinuousMove wants WS-Addressing, and some firmware only
-    # implements Stop as a zero-velocity move. A move that runs longer than a second makes the
-    # firmware ignore the following PTZ commands, so a move is cut to one second. A move that
-    # arrives within about 0.6 s of a stop is accepted and then not performed; at 0.8 s it is.
-    "yoosee": Quirks(min_interval=0.4, ptz_addressing=True, stop_via_zero_velocity=True, max_move_seconds=1.0,
-                     stop_settle_seconds=0.9),
+PTZ_PROFILES: dict[str, Quirks] = {
+    DEFAULT_PTZ_PROFILE: DEFAULT_QUIRKS,
+    # For low-cost cameras with timing-sensitive PTZ firmware: calls closer than about 0.4 s
+    # are dropped, ContinuousMove wants WS-Addressing, and some firmware only implements Stop
+    # as a zero-velocity move. A move that runs longer than a second makes the firmware
+    # ignore the following PTZ commands, so a move is cut to one second. A move that arrives
+    # within about 0.6 s of a stop is accepted and then not performed; at 0.8 s it is. An
+    # operator's stop keeps a margin on top of that (0.9 s); the stop that follows a move that
+    # ran out on the camera waits 0.8 s, the shortest delay seen to be performed.
+    "timed-step-ptz": Quirks(min_interval=0.4, ptz_addressing=True, stop_via_zero_velocity=True,
+                             max_move_seconds=1.0, stop_settle_seconds=0.9,
+                             expiry_settle_seconds=0.8),
 }
 
 
-def quirks_for(vendor: str | None) -> Quirks:
-    return QUIRKS.get((vendor or "").strip().lower(), DEFAULT_QUIRKS)
+def quirks_for(ptz_profile: str | None) -> Quirks:
+    """The behavior of a named profile. A missing or unknown name gives the standard one."""
+    return PTZ_PROFILES.get((ptz_profile or "").strip().lower(), DEFAULT_QUIRKS)
 
 
 @dataclass(frozen=True)
@@ -212,23 +224,24 @@ def _empty_timing() -> dict:
 
 
 class OnvifClient:
-    """One camera. Calls are serialised and spaced by the vendor's `min_interval`.
+    """One camera. Calls are serialised and spaced by the profile's `min_interval`.
 
     `address` is "host:port" of the ONVIF HTTP service. `sleep` and `clock` exist so tests
     do not wait.
     """
 
-    def __init__(self, address: str, username: str, password: str, vendor: str | None = None,
+    def __init__(self, address: str, username: str, password: str, ptz_profile: str | None = None,
                  timeout: float = DEFAULT_TIMEOUT, sleep=time.sleep, clock=time.monotonic) -> None:
         self.host, self.port = _split_address(address)
         self._username = username
         self._password = password
-        self.quirks = quirks_for(vendor)
+        self.quirks = quirks_for(ptz_profile)
         self.timeout = timeout
         self._sleep = sleep
         self._clock = clock
         self._last = -1e9
         self._stopped = -1e9
+        self._stop_expired = False   # the last stop was the node's, at the end of a timed move
         self._lock = threading.Lock()
         self._paths: dict[str, str] = {}
         self.calls: collections.deque[str] = collections.deque(maxlen=200)   # recent operation names, for diagnostics
@@ -470,7 +483,7 @@ class OnvifClient:
         space (the space a ContinuousMove with a zoom speed needs). ``presets`` is true only
         when GetPresets answers; an empty list still means the camera supports presets. A
         missing operation, a fault or a connection the camera closes reads as false and is
-        never guessed from the vendor. A refused login raises, because that is not a
+        never guessed from the camera brand. A refused login raises, because that is not a
         capability; callers reach the camera before asking for its features."""
         zoom = False
         try:
@@ -492,7 +505,7 @@ class OnvifClient:
     def ptz_continuous_move(self, profile_token: str, pan: float = 0.0, tilt: float = 0.0,
                             zoom: float = 0.0, seconds: float = 1.0) -> None:
         """Move at the given speeds (each clamped to -1..1) for at most `seconds` (clamped to
-        0.1..the vendor's limit, at most MAX_MOVE_SECONDS). The duration is sent as the ONVIF Timeout, so a lost control
+        0.1..the profile's limit, at most MAX_MOVE_SECONDS). The duration is sent as the ONVIF Timeout, so a lost control
         connection still ends the move on the camera. Callers should also send `ptz_stop` on
         release."""
         _check_token(profile_token, "profile token")
@@ -505,21 +518,26 @@ class OnvifClient:
         self.call("ptz", PTZ, "ContinuousMove", children, addressing=self.quirks.ptz_addressing)
 
     def _settle(self) -> None:
-        """Wait out the vendor's settle time after a stop, so the next move is performed."""
-        wait = self.quirks.stop_settle_seconds - (self._clock() - self._stopped)
+        """Wait out the profile's settle time after a stop, so the next move is performed."""
+        settle = self.quirks.stop_settle_seconds
+        if self._stop_expired and self.quirks.expiry_settle_seconds is not None:
+            settle = self.quirks.expiry_settle_seconds
+        wait = settle - (self._clock() - self._stopped)
         if wait > 0:
             self._sleep(wait)
             with self._lock:   # take_timing swaps the counters under the same lock
                 self._timing["settle"] += wait
 
-    def ptz_stop(self, profile_token: str) -> None:
+    def ptz_stop(self, profile_token: str, expired: bool = False) -> None:
+        """Stop the camera. ``expired`` marks the stop the node sends when a timed move ran out,
+        which the profile may treat with a shorter settle wait than an operator's stop."""
         _check_token(profile_token, "profile token")
         token = escape(profile_token)
         if not self.quirks.stop_via_zero_velocity:
             try:
                 self.call("ptz", PTZ, "Stop", f"<m:ProfileToken>{token}</m:ProfileToken>"
                           "<m:PanTilt>true</m:PanTilt><m:Zoom>true</m:Zoom>")
-                self._stopped = self._clock()
+                self._stopped, self._stop_expired = self._clock(), expired
                 return
             except (OnvifUnsupported, OnvifFault):
                 pass  # some firmware only implements ContinuousMove, including zero speed
@@ -527,7 +545,7 @@ class OnvifClient:
                   f'<m:ProfileToken>{token}</m:ProfileToken>' + _velocity(0.0, 0.0)
                   + '<m:Timeout>PT0.1S</m:Timeout>',
                   addressing=self.quirks.ptz_addressing)
-        self._stopped = self._clock()
+        self._stopped, self._stop_expired = self._clock(), expired
 
     def ptz_get_presets(self, profile_token: str) -> list[dict]:
         _check_token(profile_token, "profile token")

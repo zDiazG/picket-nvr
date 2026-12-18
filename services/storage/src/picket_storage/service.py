@@ -305,7 +305,7 @@ class Service:
 
         def stream_key(camera: config_module.Camera) -> tuple:
             return (camera.onvif, camera.profile, camera.credential, camera.main_path, camera.sub_path,
-                    camera.vendor)
+                    camera.ptz_profile)
 
         restart = sorted(cid for cid in fresh if cid in old and (stream_key(fresh[cid]) != stream_key(old[cid])
                                                                  or cid in credentials_changed))

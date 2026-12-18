@@ -126,6 +126,10 @@ defaults: `storage.timeout_seconds` (15), `live.start_timeout_seconds` (20), `li
 A session ends after `idle_seconds` without a request that renews it, and in any case at
 `absolute_seconds` after sign-in. Background checks, such as a stream asking again for its session, do not renew it.
 
+On stop, the hub waits up to 10 seconds for open requests, such as a live stream a browser still
+reads, then cancels them and stops its FFmpeg children. A stop therefore ends well inside the unit's
+stop timeout even while someone is watching.
+
 The storage node is reached over mutual TLS with the
 hub certificate issued by the deploy tool (role `hub`). The hub trusts only the configured CA and
 requires the server certificate to carry exactly one node URI,
@@ -354,8 +358,8 @@ the journal; a restore then removes that access, which fails closed.
   `POST /cameras/probe`, `POST /cameras/discover` and `POST /cameras/test` need the admin role and call
   the storage node's camera routes over mTLS. All of them except `PATCH` also need a recent sign-in.
   `PATCH` needs one only when it changes `address`, `vendor`, `verify` or the login (`username`, `password`
-  or `use_login_of`); a change to the name, group or profile does not. Without it the answer is `403`
-  `recent_sign_in_required`.
+  or `use_login_of`); a change to the name, group, profile or `ptz_profile` does not. Without it the answer is
+  `403` `recent_sign_in_required`. `ptz_profile` (`standard` or `timed-step-ptz`) is forwarded to the node.
   `POST /cameras/discover` takes `{"address"}`, a host or `host:port`, and returns the node's open ports
   for that one host (the fixed list the node tries, no range scan; no login is sent). Probe, discover
   and test each write an audit row (`camera.probe`, `camera.discover`, `camera.test`) with the camera,

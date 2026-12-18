@@ -182,6 +182,8 @@ def render_config(desc: Descriptor, instance_id: str) -> str:
         lines += ["", "[[camera]]", f"id = {q(cam.id)}", f"name = {q(cam.name)}", f"vendor = {q(cam.vendor)}",
                   f"onvif = {q(f'{cam.address}:{cam.onvif_port}')}", f"profile = {q(cam.profile)}",
                   f"credential = {q(cam.credential)}"]
+        if cam.ptz_profile:
+            lines.append(f"ptz_profile = {q(cam.ptz_profile)}")
     return "\n".join(lines) + "\n"
 
 

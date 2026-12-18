@@ -264,6 +264,7 @@ def create_app(config: Config) -> FastAPI:
     @app.middleware("http")
     async def common(request: Request, call_next):
         request.state.request_id = uuid.uuid4().hex[:16]
+        started = time.monotonic()
         length = request.headers.get("content-length")
         if length is not None and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
             response = error_response(request, 413, "payload_too_large", "the request body is too large")
@@ -271,6 +272,14 @@ def create_app(config: Config) -> FastAPI:
             response = error_response(request, 411, "length_required", "send a Content-Length")
         else:
             response = await call_next(request)
+        if response.status_code >= 500:
+            # Unhandled exceptions are logged with a traceback by the handler above. This line covers
+            # the 5xx answers returned on purpose (for example 503 when the journal cannot be written).
+            # The path is shown escaped and cut short; the query string and bodies are never logged.
+            log.warning("request answered status=%d method=%s path=%s duration_ms=%d request=%s",
+                        response.status_code, request.method, repr(request.url.path[:200]),
+                        round((time.monotonic() - started) * 1000),
+                        getattr(request.state, "request_id", "-"))
         return secure(request, response)
 
     @app.exception_handler(ApiError)
