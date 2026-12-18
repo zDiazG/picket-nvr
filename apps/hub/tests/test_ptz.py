@@ -132,6 +132,13 @@ class TestCapabilities:
         ptz.clock[0] += 11
         assert ptz.get(f"{API}/cameras/cam01").json()["capabilities"] == {"ptz": True, "zoom": False, "presets": False}
 
+    def test_the_admin_body_carries_the_ptz_profile_the_node_stores(self, ptz, storage):
+        storage.get_answers["/v1/cameras"] = (200, {"cameras": [
+            {"id": "cam01", "capabilities": CAPS, "ptz_profile": "timed-step-ptz"},
+            {"id": "cam02", "capabilities": CAPS, "ptz_profile": "some-other-profile"}]})
+        assert ptz.get(f"{API}/cameras/cam01").json()["ptz_profile"] == "timed-step-ptz"
+        assert "ptz_profile" not in ptz.get(f"{API}/cameras/cam02").json(), "an unknown name is not passed on"
+
     def test_only_true_booleans_count(self, ptz, storage):
         storage.get_answers["/v1/cameras"] = (200, {"cameras": [
             {"id": "cam01", "capabilities": {"ptz": "yes", "zoom": 1, "presets": True}}, "junk", {"id": 7}]})
