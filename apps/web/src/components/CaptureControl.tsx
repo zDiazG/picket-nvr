@@ -15,6 +15,8 @@ const NOTE_MS = 12_000;
 /** The menu leaves (or the sides swap) in this long. */
 const SWAP_MS = 220;
 const NOTE_WIDTH = 288;
+/** About the height of a one-line note, so a note near the bottom edge opens above the control. */
+const NOTE_HEIGHT = 64;
 
 /** Recording motion off: the swap belongs to the record control. Before the switches are resolved (no root attribute), the media query decides. */
 const calm = () => {
@@ -25,8 +27,8 @@ const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(r
 
 interface Note {
   text: string;
-  x: number;
-  y: number;
+  /** Where the note sits beside the control; null when the control is not on screen, so it takes the standard corner. */
+  at: { x: number; y: number; above: boolean } | null;
   pinned: boolean;
 }
 
@@ -56,12 +58,18 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
   const nodes = useRef<{ button: HTMLElement | null; slot: HTMLElement | null }>({ button: null, slot: null });
   const before = useRef<{ button: number; slot: number } | null>(null);
 
-  /** Shows a note in a popup under the control; no text removes it. */
+  /**
+   * Shows a note beside the control; no text removes it. The note opens under the control, or above it
+   * when there is no room below. A control that is not drawn (the first answer can arrive before it is,
+   * or it sits in a hidden box) has no place to measure, so the note takes the standard corner.
+   */
   const say = useCallback((text: string | null) => {
     if (!text) return setNote(null);
     const box = group.current?.getBoundingClientRect();
-    const x = Math.max(8, Math.min(box?.left ?? 8, window.innerWidth - NOTE_WIDTH - 8));
-    setNote({ text, x, y: (box?.bottom ?? 0) + 6, pinned: false });
+    if (!box || (box.width === 0 && box.height === 0)) return setNote({ text, at: null, pinned: false });
+    const x = Math.max(8, Math.min(box.left, window.innerWidth - NOTE_WIDTH - 8));
+    const above = box.bottom + 6 + NOTE_HEIGHT > window.innerHeight;
+    setNote({ text, at: { x, y: above ? box.top - 6 : box.bottom + 6, above }, pinned: false });
   }, []);
 
   const refresh = useCallback(async () => {
@@ -280,8 +288,10 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
           role="status"
           aria-live="polite"
           onClick={() => setNote((n) => (n ? { ...n, pinned: true } : n))}
-          className="reveal fixed z-50 cursor-default rounded-card border border-line bg-panel px-3 py-2 text-sm shadow-overlay"
-          style={{ left: note.x, top: note.y, width: NOTE_WIDTH }}
+          className={`reveal fixed z-50 cursor-default rounded-card border border-line bg-panel px-3 py-2 text-sm shadow-overlay ${
+            note.at ? '' : 'bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4'
+          }`}
+          style={note.at ? { left: note.at.x, top: note.at.y, width: NOTE_WIDTH, transform: note.at.above ? 'translateY(-100%)' : undefined } : { width: NOTE_WIDTH }}
         >
           {note.text}
         </div>

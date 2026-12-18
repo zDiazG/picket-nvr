@@ -98,6 +98,42 @@ describe('CaptureControl', () => {
     expect(screen.queryByText('capture_source_unavailable')).toBeNull();
   });
 
+  it('shows a failed request in the standard corner when the control is not drawn yet, not at the top left', async () => {
+    setCsrfToken(CSRF);
+    stubHub({
+      'GET /cameras/cam01/capture': () => apiError(500, 'internal', 'boom'),
+    });
+    render(<CaptureControl cameraId="cam01" />);
+    const note = await screen.findByRole('status');
+    expect(note).toHaveTextContent('The recording request failed.');
+    expect(note.style.left).toBe('');
+    expect(note.style.top).toBe('');
+    expect(note).toHaveClass('right-4');
+  });
+
+  it('opens a note beside the control, and above the control when there is no room below', async () => {
+    setCsrfToken(CSRF);
+    stubHub({
+      'GET /cameras/cam01/capture': () => apiError(404, 'capture_not_active', 'none'),
+      'POST /cameras/cam01/capture': () => apiError(500, 'internal', 'boom'),
+    });
+    render(<CaptureControl cameraId="cam01" />);
+    const button = await screen.findByRole('button', { name: 'Record' });
+    const group = screen.getByRole('group', { name: 'Manual recording' });
+    const place = (top: number) =>
+      vi.spyOn(group, 'getBoundingClientRect').mockReturnValue({ left: 300, top, bottom: top + 40, right: 500, width: 200, height: 40, x: 300, y: top, toJSON() {} });
+    place(40);
+    fireEvent.click(button);
+    const below = await screen.findByRole('status');
+    expect(below.style.left).toBe('300px');
+    expect(below.style.top).toBe('86px');
+    expect(below.style.transform).toBe('');
+    place(window.innerHeight - 60);
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole('status').style.transform).toBe('translateY(-100%)'));
+    expect(screen.getByRole('status').style.top).toBe(`${window.innerHeight - 66}px`);
+  });
+
   it('keeps the start disabled for an invalid custom length', async () => {
     setCsrfToken(CSRF);
     stubHub({ 'GET /cameras/cam01/capture': () => apiError(404, 'capture_not_active', 'none') });
