@@ -193,8 +193,9 @@ start the next run at that wall-clock time, and the playback state (playing or p
 The tag is read from the playlist text in `LEVEL_LOADED` (`src/lib/archiveRun.ts`, `parseNextTag`);
 a playlist without it ends as before, and a NEXT that is not after the run's start is ignored so
 the player cannot loop. Live streams never continue this way. The timeline draws recorded time whose
-interval has `audio_complete: false` with a striped fill and a legend entry; a missing flag counts as
-complete audio, and `null` (no audio track, played video-only by the hub) counts as incomplete.
+interval has `audio_complete: false` as a thin muted lane under the bar, with a crossed speaker mark where
+each stretch starts, and a "no audio" legend entry (`src/components/CoverageBar.tsx`); a missing flag
+counts as complete audio, and `null` (no audio track, played video-only by the hub) counts as incomplete.
 
 **Playing a clip.** A marker or a click on a clip plays the clip file itself, the main stream
 in full HD (FHD), with its sound and the browser's controls. Stepping inside the clip stays on
