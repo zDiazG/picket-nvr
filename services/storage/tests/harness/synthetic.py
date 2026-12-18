@@ -44,6 +44,23 @@ def make_fragmented_mp4(path: Path, seconds: float = 3.0, fps: int = 10, size: s
     return path
 
 
+def make_stalled_picture_mp4(path: Path, picture_s: float = 2.0, sound_s: float = 6.0, fps: int = 10) -> Path:
+    """A fragmented H.264 + AAC MP4 whose picture ends after `picture_s` while its sound runs on to
+    `sound_s`: the shape of a segment written while the camera's picture had stopped."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+        "-f", "lavfi", "-t", f"{picture_s:.3f}", "-i", f"testsrc=size=320x240:rate={fps}",
+        "-f", "lavfi", "-t", f"{sound_s:.3f}", "-i", "sine=frequency=440:sample_rate=8000",
+        "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+        "-g", str(fps), "-c:a", "aac", "-b:a", "48k",
+        "-movflags", "empty_moov+default_base_moof+frag_keyframe",
+        "-f", "mp4", str(path),
+    ]
+    subprocess.run(command, check=True, timeout=120)
+    return path
+
+
 def make_camera_like_source(path: Path, seconds: float = 12.0, audio: bool = True, fps: int = 10) -> Path:
     """A Matroska file shaped like the cameras: H.264 video and, optionally, G.711 mu-law
     audio at 8 kHz mono. Used as a looped real-time source for recorder tests."""

@@ -45,7 +45,8 @@ needs the shared systemd credential `hub-identity-hmac` on both sides.
 
 ## Requirements
 
-- Python 3.11 or newer (the code imports `tomllib`). The test suite ran on Python 3.14.
+- Python 3.11 or newer. The floor is `tomllib` (3.11); a scan of the source found nothing newer, and
+  a test checks that every file parses as 3.11 syntax. The test suite itself runs on Python 3.14 only.
 - FFmpeg and ffprobe, for recording, probing and the media tests. FFmpeg 9.0.2 was used.
 - go2rtc as the restreamer. The default executable name is `go2rtc`. Behavior of its
   control API was checked against go2rtc 1.9.15. The test suite does not run go2rtc.
@@ -76,7 +77,9 @@ array of tables) are optional. The keys:
   live relay off).
 - `camera` (an array): `id`, `name`, `vendor`, `onvif` (`host:port`), `profile` (`main`
   or `sub`; `primary` and `secondary` are accepted aliases), `credential` (a credential
-  file name), and optionally `main_path` and `sub_path`, RTSP paths that start with `/`.
+  file name), and optionally `main_path` and `sub_path`, RTSP paths that start with `/`, and
+  `ptz_profile` (`standard`, the default, or `timed-step-ptz`; see
+  [PTZ for the hub](#ptz-for-the-hub)). `vendor` is a free-form label and changes no behavior.
 - `notify.ntfy`: `server` (https), `topic`, `token_credential`.
 
 The configuration names credential files and never holds their contents. A credential
@@ -158,7 +161,10 @@ every tick (60 seconds by default). Recording continues in the meantime.
   to three; a segment with sound resets the count. The check counts packets with ffprobe
   after each publication.
 - A child is restarted when no new bytes arrive for two segment lengths plus 30
-  seconds. The RTSP socket timeout is 15 seconds. A child that exits is restarted after
+  seconds. The picture has its own clock: when the picture of the segment being written
+  does not advance for 90 seconds, the child is restarted even if sound keeps the file
+  growing. Two such restarts in a row with sound run the next child without sound. The
+  RTSP socket timeout is 15 seconds. A child that exits is restarted after
   a wait that starts at 1 second and doubles up to 30 seconds. A child that ran for 60
   seconds or more resets the wait to 1 second.
 - Stopping sends SIGINT, so FFmpeg closes the open segment. SIGKILL follows after 30
@@ -181,11 +187,19 @@ only when its sidecar exists and matches its media.
 <media-root>/clips/<camera>/YYYY/MM/DD/<clip-id>.mp4
 ```
 
-Each file has its sidecar `.json` beside it. The day folders come from the start time
-of the item. Staging is in `<media-root>/.staging/<camera>/`. Items that fail
+Each file has its sidecar `.json` beside it. The window of a continuous segment is its
+picture: it starts where the file starts (the sound's length counted back from the close)
+and lasts as long as the video track. Sound that runs past the picture stays in the file
+but outside the window. The day folders come from the start time of the item. Staging is in `<media-root>/.staging/<camera>/`. Items that fail
 verification move to `<media-root>/.quarantine/` with a `.reason.txt` file. Nothing is
 deleted there. The quarantine is bounded by `media.quarantine_max_bytes`, 1 GiB by
 default.
+
+Sidecars written before the window followed the picture can carry a window longer than
+their picture. `python3 -m picket_storage.windows --root DIR check` lists them and writes
+nothing. `python3 -m picket_storage.windows --root DIR apply --yes` sets `end_utc` and
+`duration_ms` to the picture length and changes nothing else. Restart the service afterwards
+so the index is rebuilt from the corrected sidecars.
 
 The index is `<state-dir>/index.sqlite3`. The service rebuilds it from the sidecars at
 each start. It trusts the sidecar and the file size at that point. It answers the
@@ -312,7 +326,7 @@ a `category` filter, and `next_cursor` is null when no listed clip follows the p
 
 - `probe` lists the ONVIF profiles and whether the camera has PTZ. `--extended` also
   reads the encoder and PTZ configurations. The target is a configured camera
-  (`--camera`) or an ad hoc camera (`--onvif host:port --vendor NAME`). The login comes
+  (`--camera`) or an ad hoc camera (`--onvif host:port [--ptz-profile NAME]`). The login comes
   from `--credential-file` or `--credential-stdin`.
 - `test` reads a stream for a few seconds with ffprobe through the loopback
   restreamer. `--direct` opens one camera session. That session is counted against the
@@ -376,12 +390,25 @@ minutes. `zoom` is true only when the camera advertises a continuous zoom veloci
 A move takes `pan`, `tilt` and `zoom`, each from -1 to 1, not all zero. It also takes
 `duration_ms`, from 1 to 5000. The duration is sent as the ONVIF timeout, so the camera
 ends the move itself. A node timer sends an explicit stop at the same time. A stop, a
-newer command or shutdown also ends the move. Vendor quirks can shorten a move; the
+newer command or shutdown also ends the move. A PTZ profile can shorten a move; the
 node timer, the audit row and the emergency page's answer then use the shortened time.
-The quirk table keys on the camera's vendor string. The entry for vendor `yoosee` cuts a
-move to one second on the camera. Its calls are spaced at least 0.4 seconds apart. A
-move or preset recall that comes less than 0.9 seconds after a stop waits for the rest
-of that time, because the camera drops it otherwise.
+
+A camera picks its PTZ behavior with the `ptz_profile` setting. The `vendor` label is never
+read for behavior. A camera without a `ptz_profile`, or with `standard`, follows the ONVIF
+specification. The profile `timed-step-ptz` is for cameras whose firmware needs these
+workarounds: a move is cut to one second, calls are spaced at least 0.4 seconds apart, a move
+carries WS-Addressing headers, a stop is sent as a move with zero speed, and a move or
+preset recall that comes less than 0.9 seconds after a stop waits for the rest of that time,
+because the camera drops it otherwise. After the stop the node sends itself when a timed move runs
+out, the wait is 0.8 seconds. Both times are fields of the profile (`stop_settle_seconds` and
+`expiry_settle_seconds`). The API takes `ptz_profile` on camera create and
+change, and returns it with the camera. The configuration refuses any other name.
+
+Cameras tested with this node:
+
+| Camera | `ptz_profile` | Notes |
+| --- | --- | --- |
+| Yoosee-branded low-cost PTZ camera | `timed-step-ptz` | Ignores PTZ commands after a move longer than one second. |
 
 Each command carries `command_id` (a UUID), `lease_id` (a UUID) and `sequence`.
 A lease starts with a `stop`. That stop reaches the camera only while the camera is
@@ -630,6 +657,4 @@ runs the command above.
 ## License
 
 The code and this README are licensed under AGPL-3.0-or-later. See
-[LICENSE](../../LICENSE). [provenance/storage-imports.toml](../../provenance/storage-imports.toml)
-lists the files copied or adapted from another project. Their
-license is also AGPL-3.0-or-later.
+[LICENSE](../../LICENSE).

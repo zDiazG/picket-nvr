@@ -120,9 +120,12 @@ def publish_segment(
         quarantine(root, staged, f"not published: {exc}")
         raise
 
+    # The window is the picture. The sound runs from the start of the file to its close, so the
+    # file's start is the close minus the container duration; a picture that stopped earlier ends
+    # earlier, and the sound after it is not inside the window.
     if closed_utc is not None:
-        end_utc = closed_utc
         start_utc = closed_utc - timedelta(seconds=info.duration_s)
+        end_utc = start_utc + timedelta(seconds=info.video_duration_s)
 
     if size <= 0 or init_bytes > size:
         quarantine(root, staged, "not published: size or initialization length invalid")
@@ -130,7 +133,7 @@ def publish_segment(
     if expected_init_bytes is not None and init_bytes != expected_init_bytes:
         quarantine(root, staged, "not published: initialization length differs from the declared one")
         raise media.MediaError("initialization length differs from the declared one")
-    if max_window_skew_s is not None and abs(info.duration_s - (end_utc - start_utc).total_seconds()) > max_window_skew_s:
+    if max_window_skew_s is not None and abs(info.video_duration_s - (end_utc - start_utc).total_seconds()) > max_window_skew_s:
         quarantine(root, staged, "not published: media duration differs from the declared window")
         raise media.MediaError("media duration differs from the declared window")
 
@@ -173,7 +176,7 @@ def publish_segment(
         "start_utc": utc_text(start_utc),
         "end_utc": utc_text(end_utc),
         "precision": "millisecond",
-        "duration_ms": max(1, round(info.duration_s * 1000)),
+        "duration_ms": max(1, round(info.video_duration_s * 1000)),
         "byte_length": size,
         "init_byte_length": init_bytes,
         "sha256": digest,

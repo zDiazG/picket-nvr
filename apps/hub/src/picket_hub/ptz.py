@@ -156,6 +156,7 @@ class PtzRouter:
         self.burst, self.sustained = RateLimit(*BURST, now), RateLimit(*SUSTAINED, now)
         self.lists = RateLimit(*PRESET_LISTS, now)
         self._capabilities: dict[str, dict] = {}
+        self._profiles: dict[str, str] = {}   # camera -> PTZ profile the node stores, when it reports one
         self._fetched = 0.0
         self._good = 0.0
         self._lock = asyncio.Lock()
@@ -230,10 +231,16 @@ class PtzRouter:
                 except (StorageUnavailable, StorageStatus):
                     if now - self._good >= CAPABILITY_STALE:
                         self._capabilities = {}
+                        self._profiles = {}
                 else:
                     self._capabilities = clean_capabilities(listing)
+                    self._profiles = clean_profiles(listing)
                     self._good = now
             return dict(self._capabilities.get(camera_id, NO_CAPABILITIES))
+
+    def profile_of(self, camera_id: str) -> str | None:
+        """The PTZ profile the node stores for the camera, as of the last capabilities() call."""
+        return self._profiles.get(camera_id)
 
     # -- movement bookkeeping for the audit -------------------------------------------------
     def continues(self, user_id: str, camera_id: str) -> bool:
@@ -259,6 +266,19 @@ def clean_capabilities(listing: object) -> dict[str, dict]:
         caps = item.get("capabilities") if isinstance(item, dict) else None
         if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(caps, dict):
             found[item["id"]] = {name: caps.get(name) is True for name in ("ptz", "zoom", "presets")}
+    return found
+
+
+PTZ_PROFILE_NAMES = frozenset({"standard", "timed-step-ptz"})
+
+
+def clean_profiles(listing: object) -> dict[str, str]:
+    """camera id -> PTZ profile name from the node's camera list; unknown names are left out."""
+    found: dict[str, str] = {}
+    cameras = listing.get("cameras") if isinstance(listing, dict) else None
+    for item in cameras if isinstance(cameras, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and item.get("ptz_profile") in PTZ_PROFILE_NAMES:
+            found[item["id"]] = item["ptz_profile"]
     return found
 
 

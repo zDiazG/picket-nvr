@@ -25,7 +25,7 @@ client_ca = "/etc/picket/pki/ca.crt"
 [[camera]]
 id = "front/door"
 name = "Front door"
-vendor = "yoosee"
+vendor = "acme"
 onvif = "192.0.2.21:5000"
 profile = "secondary"
 credential = "camera-front"

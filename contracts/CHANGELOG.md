@@ -41,6 +41,12 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Storage OpenAPI, hub OpenAPI and the storage configuration schema: an optional camera setting
+  `ptz_profile` (`PtzProfile`: `standard` or `timed-step-ptz`) names the PTZ behavior of a camera.
+  `standard` is the default when the setting is absent. Storage `Camera` returns it, `CameraCreate`,
+  `CameraPatch`, `CameraTarget` and the `[[camera]]` configuration table accept it, and the hub's
+  `PATCH /cameras/{camera_id}` forwards it. `vendor` stays a free-form label and no longer selects any
+  behavior.
 - Hub density: `Density` (`comfortable` or `compact`). `Appearance.default_density` and its
   write field (default `comfortable`) set the instance density; `UserSettings.density` (null follows the
   instance) is the user's choice. Both are optional in writes, and an omitted value keeps the stored one.
@@ -183,6 +189,8 @@ whole; each schema also carries its major version in its `$id`.
   segment has no audio track; true when the audio covers the picture with no gap or shortfall longer than
   0.5 s; false when the track falls short or is not measured yet. Absent in answers of older nodes, which
   clients read as true. Additive.
+- Hub OpenAPI: `Camera` carries `ptz_profile` for admins, the PTZ profile the storage node stores for
+  the camera, when the node reports one. Additive.
 
 ### Changed
 

@@ -60,6 +60,10 @@ ROLE_KEYS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 }
 
 
+# Names the storage node accepts for a camera's PTZ behavior profile.
+PTZ_PROFILES = ("standard", "timed-step-ptz")
+
+
 class DescriptorError(ValueError):
     """The descriptor is unreadable or breaks the schema. The message names a key only."""
 
@@ -73,6 +77,7 @@ class Camera:
     name: str
     profile: str
     onvif_port: int
+    ptz_profile: str | None = None
 
 
 @dataclass(frozen=True)
@@ -393,7 +398,7 @@ def _cameras(data: dict) -> list[Camera]:
         where = f"cameras.{cid}"
         if not isinstance(entry, dict):
             raise DescriptorError(f"{where} must be a table")
-        extra = sorted(set(entry) - {"address", "vendor", "credential", "name", "profile", "onvif_port"})
+        extra = sorted(set(entry) - {"address", "vendor", "credential", "name", "profile", "onvif_port", "ptz_profile"})
         if extra:
             raise DescriptorError(f"{where} has unknown key {extra[0]}")
         for need in ("address", "vendor", "credential"):
@@ -412,10 +417,14 @@ def _cameras(data: dict) -> list[Camera]:
         profile = entry.get("profile", "secondary")
         if profile not in ("primary", "secondary"):
             raise DescriptorError(f"{where}.profile must be primary or secondary")
+        ptz_profile = entry.get("ptz_profile")
+        if ptz_profile is not None and ptz_profile not in PTZ_PROFILES:
+            raise DescriptorError(f"{where}.ptz_profile must be one of {', '.join(PTZ_PROFILES)}")
         cameras.append(Camera(
             id=cid, address=entry["address"], vendor=vendor,
             credential=_string(entry["credential"], f"{where}.credential", NAME),
-            name=name, profile=profile, onvif_port=_integer(entry.get("onvif_port", 5000), f"{where}.onvif_port", 1, 65535)))
+            name=name, profile=profile, onvif_port=_integer(entry.get("onvif_port", 5000), f"{where}.onvif_port", 1, 65535),
+            ptz_profile=ptz_profile))
     return cameras
 
 

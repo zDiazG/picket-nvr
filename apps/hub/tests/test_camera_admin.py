@@ -97,6 +97,15 @@ def test_vision_is_reported_as_not_supported(hub, storage):
     assert response.status_code == 207 and response.json()["status"] == "partial"
 
 
+def test_patch_passes_the_ptz_profile_to_the_node_and_refuses_unknown_names(hub, storage):
+    storage.answers[("PATCH", "/v1/cameras/cam01")] = (200, {"camera": node_camera("cam01"), "applied": APPLIED})
+    response = hub.request("PATCH", f"{API}/cameras/cam01", json={"ptz_profile": "timed-step-ptz"})
+    assert response.status_code == 200, response.text
+    assert storage.writes[-1] == {"method": "PATCH", "path": "/v1/cameras/cam01",
+                                  "body": {"ptz_profile": "timed-step-ptz"}}
+    assert hub.request("PATCH", f"{API}/cameras/cam01", json={"ptz_profile": "other"}).status_code == 400
+
+
 def test_existing_ids_and_unknown_nodes_are_refused(hub, storage):
     assert hub.post(f"{API}/cameras", json=create_body(id="cam01")).status_code == 409
     response = hub.post(f"{API}/cameras", json=create_body(storage={"node_id": "other"}))

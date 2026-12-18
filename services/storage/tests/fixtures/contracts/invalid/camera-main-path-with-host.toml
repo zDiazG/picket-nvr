@@ -26,7 +26,7 @@ public_origin = "https://storage.example.org:8790"
 [[camera]]
 id = "cam01"
 name = "A"
-vendor = "yoosee"
+vendor = "acme"
 onvif = "192.0.2.21:5000"
 profile = "secondary"
 credential = "camera-cam01"

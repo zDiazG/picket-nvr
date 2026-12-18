@@ -114,6 +114,13 @@ class DescriptorTests(unittest.TestCase):
             with self.assertRaises(DescriptorError):
                 load(Path(tmp) / "missing.toml")
 
+    def test_camera_ptz_profile_is_optional_and_named(self) -> None:
+        self.assertIsNone(parse_text(fakes.DESCRIPTOR_TEXT).cameras[0].ptz_profile)
+        named = fakes.DESCRIPTOR_TEXT.replace('vendor = "acme"', 'vendor = "acme"\nptz_profile = "timed-step-ptz"')
+        self.assertEqual(parse_text(named).cameras[0].ptz_profile, "timed-step-ptz")
+        bad = fakes.DESCRIPTOR_TEXT.replace('vendor = "acme"', 'vendor = "acme"\nptz_profile = "other"')
+        self.refused(bad, "cameras.front-door.ptz_profile")
+
     def test_camera_validation(self) -> None:
         bad = fakes.DESCRIPTOR_TEXT.replace('address = "192.0.2.50"', 'address = "camera.local"')
         self.refused(bad, "cameras.front-door.address")
@@ -189,7 +196,7 @@ class RoleTests(unittest.TestCase):
     def test_host_and_cameras_are_storage_only(self) -> None:
         text = role_text("vision") + f'\n[host]\nbind = ["192.0.2.20"]\nmedia_root = "{fakes.MEDIA}"\nfilesystem_uuid = "{fakes.FS_UUID}"\n'
         self.refused(text, "host table applies to the storage role only")
-        self.refused(role_text("hub") + "\n[cameras.front-door]\naddress = \"192.0.2.50\"\nvendor = \"yoosee\"\ncredential = \"camera-front-door\"\n",
+        self.refused(role_text("hub") + "\n[cameras.front-door]\naddress = \"192.0.2.50\"\nvendor = \"acme\"\ncredential = \"camera-front-door\"\n",
                      "cameras table applies to the storage role only")
 
     def test_each_required_role_key_is_refused_when_missing(self) -> None:

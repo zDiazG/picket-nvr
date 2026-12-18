@@ -171,7 +171,7 @@ paths:
       operationId: patchCamera
       summary: Change a camera the node manages (hub role only).
       description: >
-        Changes name, vendor, ONVIF address, 24/7 profile or stream paths, or the login.
+        Changes name, vendor, PTZ profile, ONVIF address, 24/7 profile or stream paths, or the login.
         A camera pinned by an operator drop-in that sorts after 90-ui.toml is refused with
         409 defined_by_operator; a camera from the main file is copied into the node's
         drop-in. Only this camera's recorder restarts; a name-only
@@ -1065,7 +1065,7 @@ paths:
       description: >
         The node probes each camera when it starts, when the camera is added or
         changed, and again every minute while the camera did not answer. probed is
-        false until a probe has reached the camera. Nothing is inferred from the vendor: zoom is
+        false until a probe has reached the camera. Nothing is inferred from the vendor label: zoom is
         true only when the camera advertises a continuous zoom velocity space, and
         presets only when it answers GetPresets. max_duration_ms is the longest move
         the node accepts.
@@ -1512,8 +1512,14 @@ components:
           description: Nodes from contract 0.7.0 return main or sub; consumers also accept the aliases primary and secondary from older nodes.
           $ref: "#/components/schemas/Profile"
         vendor:
+          description: Free-form label. It changes no behavior.
           type: string
           maxLength: 40
+        ptz_profile:
+          description: >
+            Named PTZ behavior profile the node applies to this camera. standard when none
+            is set.
+          $ref: "#/components/schemas/PtzProfile"
         managed:
           description: True when the node's API manages the camera and may change it.
           type: boolean
@@ -1551,6 +1557,14 @@ components:
         rolled_back:
           description: True when the node restored the previous configuration after a failed stream test.
           type: boolean
+    PtzProfile:
+      description: >
+        Named PTZ behavior profile. standard follows the ONVIF specification. timed-step-ptz
+        is for cameras whose firmware drops calls that come too close together, wants
+        WS-Addressing on ContinuousMove, stops with a zero-velocity move, honours moves of
+        about one second at most and needs a pause after a stop. The node refuses any other
+        value with 400 invalid_field.
+      enum: [standard, timed-step-ptz]
     Profile:
       description: >
         24/7 recording profile. main and sub are canonical and are what nodes return;
@@ -1613,10 +1627,13 @@ components:
           minLength: 1
           maxLength: 100
         vendor:
-          description: Quirk table key. Absent means generic.
+          description: Free-form label. Absent means generic. It changes no behavior.
           type: string
           minLength: 1
           maxLength: 40
+        ptz_profile:
+          description: PTZ behavior profile. Absent means standard.
+          $ref: "#/components/schemas/PtzProfile"
         address:
           $ref: "#/components/schemas/CameraAddress"
         profile:
@@ -1641,9 +1658,13 @@ components:
           minLength: 1
           maxLength: 100
         vendor:
+          description: Free-form label. It changes no behavior.
           type: string
           minLength: 1
           maxLength: 40
+        ptz_profile:
+          description: PTZ behavior profile. standard resets to the default behavior.
+          $ref: "#/components/schemas/PtzProfile"
         address:
           $ref: "#/components/schemas/CameraAddress"
         profile:
@@ -1761,9 +1782,13 @@ components:
         address:
           $ref: "#/components/schemas/CameraAddress"
         vendor:
+          description: Free-form label. It changes no behavior.
           type: string
           minLength: 1
           maxLength: 40
+        ptz_profile:
+          description: PTZ behavior profile for this call. Absent uses the camera's own, or standard.
+          $ref: "#/components/schemas/PtzProfile"
         login:
           $ref: "#/components/schemas/Login"
       anyOf:

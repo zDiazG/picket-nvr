@@ -843,8 +843,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a camera's name, group, 24/7 profile, address or vendor.
-         * @description group_id changes on the hub only. storage_profile, address, vendor and name are forwarded to the storage node, which applies them to new segments only, restarts only this camera's recorder and rolls back when the stream test fails (422 with the node's code). Detection settings stay on the node settings routes. A bare host (no port) is refused with 400 port_required by the storage node, and the hub passes that on. A change to address, vendor, verify or the login (username, password, use_login_of) needs a recent sign-in, otherwise the answer is 403 recent_sign_in_required. Audited.
+         * Change a camera's name, group, 24/7 profile, address, vendor or PTZ profile.
+         * @description group_id changes on the hub only. storage_profile, address, vendor, ptz_profile and name are forwarded to the storage node, which applies them to new segments only, restarts only this camera's recorder and rolls back when the stream test fails (422 with the node's code). Detection settings stay on the node settings routes. A bare host (no port) is refused with 400 port_required by the storage node, and the hub passes that on. A change to address, vendor, verify or the login (username, password, use_login_of) needs a recent sign-in, otherwise the answer is 403 recent_sign_in_required. Audited.
          */
         patch: operations["patchCamera"];
         trace?: never;
@@ -2276,7 +2276,13 @@ export interface components {
             storage_profile?: components["schemas"]["StorageProfile"];
             /** @description New ONVIF address, host:port. Write-only. A bare host is refused with 400 port_required. */
             address?: string;
+            /** @description Free-form label. It changes no behavior. */
             vendor?: string;
+            /**
+             * @description PTZ behavior profile, forwarded to the storage node. standard resets to the default behavior.
+             * @enum {string}
+             */
+            ptz_profile?: "standard" | "timed-step-ptz";
             /** @description Read the stream after applying and roll back on failure. Absent means true. */
             verify?: boolean;
             /** @description Login with password, forwarded to the node once. Write-only; never returned, logged or audited. */

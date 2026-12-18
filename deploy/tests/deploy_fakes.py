@@ -45,7 +45,7 @@ credentials = ["storage-tls-key"]
 
 [cameras.front-door]
 address = "192.0.2.50"
-vendor = "yoosee"
+vendor = "acme"
 credential = "camera-front-door"
 """
 
