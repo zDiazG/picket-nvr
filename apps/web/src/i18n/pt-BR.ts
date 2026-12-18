@@ -450,6 +450,7 @@ export const ptBR: Record<MessageKey, string> = {
   'settings.sidebar.title': 'Menu lateral',
   'settings.sidebar.note': 'Salvo neste navegador, para a sua conta. As configurações por usuário do hub ainda não têm campo para isso. O botão da barra superior também recolhe e restaura o menu.',
   'settings.sidebar.workspaceHint': 'Não se aplica ao layout Área de trabalho, em que a navegação fica na barra superior.',
+  'settings.sidebar.narrowHint': 'Abaixo de 1024 px de largura, o menu é uma gaveta, então esta opção vale só a partir de 1024 px.',
   'settings.language.title': 'Idioma',
   'settings.language.label': 'Idioma',
   'settings.language.hint': 'Salvo na sua conta, então acompanha você em outros navegadores.',

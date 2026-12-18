@@ -163,6 +163,16 @@ describe('side menu setting', () => {
     expect(screen.getByText(/Not used in the workspace layout/)).toBeInTheDocument();
   });
 
+  it('on a phone is off for the drawer, whatever the account layout, because the phone draws classic', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 639px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    hubFor('workspace');
+    mountAt('#/settings/appearance');
+    const rail = await screen.findByRole('radio', { name: /Icons only/ });
+    expect(rail).toBeDisabled();
+    expect(screen.getByText(/The menu is a drawer below 1024 px/)).toBeInTheDocument();
+    expect(screen.queryByText(/Not used in the workspace layout/)).toBeNull();
+  });
+
   it('stays editable in classic', async () => {
     hubFor('classic');
     mountAt('#/settings/appearance');

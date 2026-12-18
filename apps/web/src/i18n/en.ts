@@ -448,6 +448,7 @@ export const en = {
   'settings.sidebar.title': 'Side menu',
   'settings.sidebar.note': "Saved in this browser for your account. The hub's per-user settings have no field for it yet. The button in the top bar collapses and restores the menu too.",
   'settings.sidebar.workspaceHint': 'Not used in the workspace layout, where the navigation is the top bar.',
+  'settings.sidebar.narrowHint': 'The menu is a drawer below 1024 px wide, so this setting applies only from 1024 px.',
   'settings.language.title': 'Language',
   'settings.language.label': 'Language',
   'settings.language.hint': 'Saved to your account, so it follows you to other browsers.',
