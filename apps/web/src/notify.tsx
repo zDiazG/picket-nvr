@@ -250,7 +250,7 @@ function Toasts({ list, dismiss }: { list: Toast[]; dismiss: (id: number) => voi
   return (
     <div aria-live="polite" aria-label={tr('notify.title')} className="pointer-events-none fixed bottom-20 right-3 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2 md:bottom-3">
       {list.map((x) => (
-        <div key={x.id} className="pointer-events-auto rounded-md border border-line bg-panel p-3 text-sm shadow-lg">
+        <div key={x.id} className="pointer-events-auto rounded-md border border-line bg-panel p-3 text-sm shadow-pop">
           <p className="font-medium">{x.title}</p>
           <p className="text-muted">{x.body}</p>
           <div className="mt-2 flex gap-2">

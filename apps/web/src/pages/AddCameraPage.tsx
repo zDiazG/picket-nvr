@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { createCamera, discoverCamera, listCameras, listNodes, probeCamera, testCameraStream } from '../api/client.ts';
 import type { CameraApplyResult, CameraConnection, CameraDiscovery, CameraProbeResult, CameraTestResult } from '../api/types.ts';
 import { ApplyResult, isComplete } from '../components/ApplyResult.tsx';
-import { PageTitle } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { tp, useT, type MessageKey } from '../i18n/index.ts';
 import {
   ADDRESS,
@@ -167,7 +167,7 @@ export function AddCameraPage() {
 
   return (
     <>
-      <PageTitle
+      <PageHeader
         actions={
           <>
             {step === 0 && !saved && <Link to="/cameras/import" className="btn">{t('cameras.import')}</Link>}
@@ -176,7 +176,7 @@ export function AddCameraPage() {
         }
       >
         {t('cameras.add')}
-      </PageTitle>
+      </PageHeader>
       <ol className="mb-4 flex flex-wrap gap-2 text-xs" aria-label={t('addCamera.stepsAria')}>
         {STEPS.map((s, i) => (
           <li
@@ -189,14 +189,14 @@ export function AddCameraPage() {
         ))}
       </ol>
 
-      <div className="max-w-xl space-y-3">
+      <div className="max-w-xl stack-3">
         {step === 0 && (
           <>
-            <label className="block space-y-1">
+            <label className="block stack-1">
               <span className="text-muted">{t('cameras.col.name')}</span>
               <input className="field" value={name} maxLength={100} onChange={(e) => changeName(e.target.value)} autoComplete="off" />
             </label>
-            <label className="block space-y-1">
+            <label className="block stack-1">
               <span className="text-muted">{t('addCamera.idLabel')}</span>
               <input
                 className="field"
@@ -213,7 +213,7 @@ export function AddCameraPage() {
             {id !== '' && !idOk && (
               <p role="alert" className="text-danger">{t('addCamera.idRule')}</p>
             )}
-            <label className="block space-y-1">
+            <label className="block stack-1">
               <span className="text-muted">{t('addCamera.addressLabel')}</span>
               <input
                 className="field"
@@ -228,7 +228,7 @@ export function AddCameraPage() {
               <p role="alert" className="text-danger">{t('addCamera.addressRule')}</p>
             )}
             {recent.length > 0 && (
-              <div className="space-y-1">
+              <div className="stack-1">
                 <span className="text-xs text-muted">{t('addCamera.recent')}</span>
                 <ul aria-label={t('addCamera.recent')} className="flex flex-wrap gap-2">
                   {recent.map((r) => (
@@ -242,7 +242,7 @@ export function AddCameraPage() {
               </div>
             )}
             {canFindPorts && (
-              <div className="space-y-1">
+              <div className="stack-1">
                 <button type="button" className="btn" disabled={discovery?.status === 'busy'} onClick={() => void runDiscover()}>
                   {discovery?.status === 'busy' ? t('addCamera.findingPorts') : t('addCamera.findPorts')}
                 </button>
@@ -256,7 +256,7 @@ export function AddCameraPage() {
 
         {step === 1 && (
           <>
-            <fieldset className="space-y-2">
+            <fieldset className="stack-2">
               <legend className="mb-1 text-muted">{t('addCamera.step.login')}</legend>
               <label className="flex items-center gap-2">
                 <input type="radio" name="login-mode" checked={mode === 'enter'} onChange={() => setMode('enter')} />
@@ -269,18 +269,18 @@ export function AddCameraPage() {
             </fieldset>
             {mode === 'enter' ? (
               <>
-                <label className="block space-y-1">
+                <label className="block stack-1">
                   <span className="text-muted">{t('field.userName')}</span>
                   <input className="field" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
                 </label>
-                <label className="block space-y-1">
+                <label className="block stack-1">
                   <span className="text-muted">{t('field.password')}</span>
                   <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
                 </label>
                 <p className="text-xs text-muted">{t('addCamera.loginNote')}</p>
               </>
             ) : (
-              <label className="block space-y-1">
+              <label className="block stack-1">
                 <span className="text-muted">{t('camera.login.camera')}</span>
                 <select className="field" value={reuseId} onChange={(e) => setReuseId(e.target.value)}>
                   <option value="">{t('camera.login.choose')}</option>
@@ -394,14 +394,14 @@ function CheckStep(p: CheckProps) {
   }, [probed]);
 
   return (
-    <div className="space-y-3">
+    <div className="stack-3">
       <p className="text-muted">{t('addCamera.addressLine', { address: p.address })}</p>
       {p.nodes !== null && p.nodes.length === 0 && (
         <p role="alert" className="text-danger">{t('addCamera.noNode')}</p>
       )}
       {p.nodesError && <p role="alert" className="text-danger">{t('addCamera.nodeListFail')}</p>}
       {p.nodes && p.nodes.length > 1 && (
-        <label className="block space-y-1">
+        <label className="block stack-1">
           <span className="text-muted">{t('cameras.storageNode')}</span>
           <select className="field" value={p.nodeId} onChange={(e) => p.onNode(e.target.value)}>
             {p.nodes.map((n) => (
@@ -418,7 +418,7 @@ function CheckStep(p: CheckProps) {
       </div>
       {p.probe?.status === 'error' && <p role="alert" className="text-danger">{p.probe.message}</p>}
       {probed && (
-        <div className="space-y-2">
+        <div className="stack-2">
           <p>
             {t('addCamera.probedBy', { node: probed.probed_by_node_id })}
             {probed.device?.manufacturer || probed.device?.model
@@ -433,7 +433,7 @@ function CheckStep(p: CheckProps) {
               <li key={x.token}>{x.name}: {x.codec}, {x.width}x{x.height}</li>
             ))}
           </ul>
-          <fieldset className="space-y-1">
+          <fieldset className="stack-1">
             <legend className="mb-1 text-muted">{t('addCamera.profileLegend')}</legend>
             {(['sub', 'main'] as const).map((k) => (
               <label key={k} className="flex items-start gap-2">
@@ -485,7 +485,7 @@ function CheckStep(p: CheckProps) {
 function PortList({ host, found }: { host: string; found: CameraDiscovery }) {
   const t = useT();
   return (
-    <div className="space-y-2">
+    <div className="stack-2">
       {found.ports.length === 0 ? (
         <p className="text-muted">{t('addCamera.noPorts', { host })}</p>
       ) : (
@@ -515,7 +515,7 @@ function PortList({ host, found }: { host: string; found: CameraDiscovery }) {
 function SaveStep({ summary, save, needsLogin }: { summary: [string, string][]; save: Attempt<CameraApplyResult> | null; needsLogin: boolean }) {
   const t = useT();
   return (
-    <div className="space-y-3">
+    <div className="stack-3">
       {!(save?.status === 'ok') && (
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
           {summary.map(([k, v]) => (

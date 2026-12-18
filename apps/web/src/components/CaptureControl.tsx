@@ -252,7 +252,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
             <>
               <input
                 aria-label={tr('capture.amount')}
-                className="field !w-14 !min-h-7 !px-1.5 text-sm"
+                className="field !w-14 field-sm !px-1.5 text-sm"
                 inputMode="numeric"
                 value={custom}
                 aria-invalid={customInvalid}
@@ -280,7 +280,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
           role="status"
           aria-live="polite"
           onClick={() => setNote((n) => (n ? { ...n, pinned: true } : n))}
-          className="reveal fixed z-50 cursor-default rounded-lg border border-line bg-panel px-3 py-2 text-sm shadow-xl"
+          className="reveal fixed z-50 cursor-default rounded-card border border-line bg-panel px-3 py-2 text-sm shadow-overlay"
           style={{ left: note.x, top: note.y, width: NOTE_WIDTH }}
         >
           {note.text}

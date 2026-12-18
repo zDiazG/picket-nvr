@@ -9,6 +9,8 @@ import { EMPTY_LOGIN, LoginFields, loginBody, loginReady, type LoginInput } from
 import { Card } from './ResourceView.tsx';
 
 type Note = { kind: 'ok' | 'error'; text: string } | null;
+/** '' keeps the stored PTZ behavior. The form sends a choice only when it differs from the stored one. */
+type PtzChoice = '' | NonNullable<CameraPatch['ptz_profile']>;
 
 const PROFILE_TEXT: Record<Profile, MessageKey> = { sub: 'camera.profile.sub', main: 'camera.profile.main' };
 
@@ -30,6 +32,7 @@ function DetailsForm({ camera, others, onChanged }: { camera: Camera; others: Ca
   const [name, setName] = useState(camera.name);
   const [profile, setProfile] = useState<Profile | null>(current);
   const [address, setAddress] = useState('');
+  const [ptz, setPtz] = useState<PtzChoice>('');
   // The hub never returns the address, so the form cannot tell a host change from a port change. The hub
   // refuses a host change without a login (422 login_required) and writes nothing; then the login
   // fields appear and the next save sends them in the same PATCH as the address.
@@ -42,6 +45,8 @@ function DetailsForm({ camera, others, onChanged }: { camera: Camera; others: Ca
   if (name.trim() !== camera.name) patch.name = name.trim();
   if (profile && profile !== current) patch.storage_profile = profile;
   if (address.trim() !== '') patch.address = address.trim();
+  const storedPtz = camera.ptz_profile;
+  if (ptz && ptz !== storedPtz) patch.ptz_profile = ptz;
   const changed = Object.keys(patch).length > 0;
   const missingLogin = needsLogin && !loginReady(login);
 
@@ -54,6 +59,7 @@ function DetailsForm({ camera, others, onChanged }: { camera: Camera; others: Ca
       await patchCamera(camera.id, needsLogin ? { ...patch, ...loginBody(login) } : patch);
       setNote({ kind: 'ok', text: t('camera.saved') });
       setAddress('');
+      setPtz('');
       setNeedsLogin(false);
       onChanged();
     } catch (err) {
@@ -73,25 +79,25 @@ function DetailsForm({ camera, others, onChanged }: { camera: Camera; others: Ca
 
   return (
     <Card title={tr('camera.settings.title')}>
-      <form onSubmit={(e) => void submit(e)} className="space-y-3">
-        <label className="block space-y-1">
+      <form onSubmit={(e) => void submit(e)} className="stack-3">
+        <label className="block stack-1">
           <span className="text-muted">{tr('camera.field.name')}</span>
           <input className="field" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} autoComplete="off" />
         </label>
-        <div className="space-y-1">
-          <label className="block space-y-1">
+        <div className="stack-1">
+          <label className="block stack-1">
             <span className="text-muted">{tr('addCamera.addressLabel')}</span>
             <input className="field" value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="off" />
           </label>
           <p className="text-xs text-muted">{tr('camera.address.hint')}</p>
         </div>
         {needsLogin && (
-          <fieldset className="space-y-2">
+          <fieldset className="stack-2">
             <legend className="mb-1 text-muted">{tr('camera.login.title')}</legend>
             <LoginFields name="address-login-mode" value={login} onChange={setLogin} others={others} />
           </fieldset>
         )}
-        <fieldset className="space-y-1">
+        <fieldset className="stack-1">
           <legend className="mb-1 text-muted">{tr('camera.profile.legend')}</legend>
           {(['sub', 'main'] as const).map((k) => (
             <label key={k} className="flex items-center gap-2">
@@ -101,6 +107,16 @@ function DetailsForm({ camera, others, onChanged }: { camera: Camera; others: Ca
           ))}
           <p className="text-xs text-muted">{tr('camera.profile.hint')}</p>
         </fieldset>
+        <label className="block stack-1">
+          <span className="text-muted">{tr('camera.ptz.legend')}</span>
+          {/* The stored behavior is the selected option when the node reports one; "No change" is offered only without it. */}
+          <select className="field" value={ptz || storedPtz || ''} onChange={(e) => setPtz(e.target.value as PtzChoice)}>
+            {!storedPtz && <option value="">{tr('camera.ptz.keep')}</option>}
+            <option value="standard">{tr('camera.ptz.standard')}</option>
+            <option value="timed-step-ptz">{tr('camera.ptz.timed')}</option>
+          </select>
+          <span className="text-xs text-muted">{tr('camera.ptz.hint')}</span>
+        </label>
         <button type="submit" className="btn btn-primary" disabled={busy || !changed || name.trim() === '' || missingLogin}>
           {busy ? tr('camera.save.busy') : tr('camera.save')}
         </button>
@@ -140,7 +156,7 @@ function LoginForm({ camera, others, onChanged }: { camera: Camera; others: Came
 
   return (
     <Card title={tr('camera.login.title')}>
-      <form onSubmit={(e) => void submit(e)} className="space-y-3">
+      <form onSubmit={(e) => void submit(e)} className="stack-3">
         <p className="text-xs text-muted">{tr('camera.login.note')}</p>
         <LoginFields name="cred-mode" value={login} onChange={setLogin} others={others} />
         <button type="submit" className="btn btn-primary" disabled={busy || !ready}>

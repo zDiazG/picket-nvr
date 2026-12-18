@@ -1,7 +1,8 @@
 import { exportDownloadUrl, listCameras, listExports } from '../api/client.ts';
 import { formatBytes, formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
-import { PageTitle, ResourceView } from '../components/ResourceView.tsx';
+import { ResourceView } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { useT } from '../i18n/index.ts';
 import { EXPORT_FAILURE, EXPORT_STATE, labelFor } from '../i18n/labels.ts';
 
@@ -12,17 +13,17 @@ export function ExportsPage() {
   const names = new Map(cameras.status === 'ready' ? cameras.data.map((c) => [c.id, c.name]) : []);
   return (
     <>
-      <PageTitle>{t('nav.exports')}</PageTitle>
+      <PageHeader>{t('nav.exports')}</PageHeader>
       <ResourceView resource={exports} title={t('exports.resourceTitle')} what={t('exports.what')}>
         {({ jobs, quota }) => (
-          <div className="space-y-3">
+          <div className="stack-3">
             <p className="text-muted">
               {t('exports.quota', { used: formatBytes(quota.used_bytes), max: formatBytes(quota.max_bytes) })}
             </p>
             {jobs.length === 0 ? (
               <p className="text-muted">{t('exports.none')}</p>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-line bg-panel">
+              <div className="overflow-x-auto rounded-card border border-line bg-panel">
                 <table className="w-full text-left table-stack">
                   <caption className="sr-only">{t('exports.jobsCaption')}</caption>
                   <thead className="text-xs uppercase text-muted">

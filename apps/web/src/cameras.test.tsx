@@ -344,6 +344,40 @@ describe('camera settings', () => {
     await waitFor(() => expect(screen.getByRole('radio', { name: /Main, the full profile/ })).toBeChecked());
   });
 
+  it('sends a PTZ behavior only when one is chosen, and clears the choice after saving', async () => {
+    const u = userEvent.setup();
+    const h = hub(['admin'], {
+      'GET /cameras/cam01': () => json(200, detail()),
+      'PATCH /cameras/cam01': () => json(200, detail()),
+    });
+    mount('#/cameras/cam01');
+    const select = await screen.findByRole('combobox', { name: /PTZ behavior/ });
+    expect(select).toHaveValue('');
+    await u.selectOptions(select, 'timed-step-ptz');
+    await u.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(h.find('PATCH', '/cameras/cam01')[0]?.body).toEqual({ ptz_profile: 'timed-step-ptz' });
+    expect(select).toHaveValue('');
+  });
+
+  it('shows the stored PTZ behavior and sends nothing until a different one is chosen', async () => {
+    const u = userEvent.setup();
+    const h = hub(['admin'], {
+      'GET /cameras/cam01': () => json(200, detail({ ptz_profile: 'timed-step-ptz' })),
+      'PATCH /cameras/cam01': () => json(200, detail({ ptz_profile: 'timed-step-ptz' })),
+    });
+    mount('#/cameras/cam01');
+    const select = await screen.findByRole('combobox', { name: /PTZ behavior/ });
+    expect(select).toHaveValue('timed-step-ptz');
+    expect(screen.queryByRole('option', { name: 'No change' })).toBeNull();
+    await u.selectOptions(select, 'standard');
+    await u.selectOptions(select, 'timed-step-ptz');
+    expect(select).toHaveValue('timed-step-ptz');
+    // Nothing differs from the stored behavior, so the form has nothing to save.
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(h.find('PATCH', '/cameras/cam01')).toHaveLength(0);
+  });
+
   it('shows the node refusal of a profile change in plain words', async () => {
     const u = userEvent.setup();
     hub(['admin'], {
@@ -448,7 +482,7 @@ describe('camera settings', () => {
     await screen.findByRole('alert');
     const form = detailsForm();
     await u.click(within(form).getByRole('radio', { name: 'Use the login of another camera' }));
-    await u.selectOptions(within(form).getByRole('combobox'), 'cam02');
+    await u.selectOptions(within(form).getByRole('combobox', { name: 'Camera' }), 'cam02');
     await u.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(h.find('PATCH', '/cameras/cam01').map((c) => c.body)).toEqual([

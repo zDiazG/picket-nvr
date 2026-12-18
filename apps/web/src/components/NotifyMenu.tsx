@@ -63,7 +63,7 @@ export function NotifyControls({ compact = false }: { compact?: boolean }) {
   const on = n.device === 'on' || n.device === 'blocked';
 
   return (
-    <div className="space-y-3">
+    <div className="stack-3">
       <div className="flex items-start justify-between gap-3">
         <label htmlFor={switchId} className="font-medium">{t('notify.deviceSwitch')}</label>
         <input
@@ -78,7 +78,7 @@ export function NotifyControls({ compact = false }: { compact?: boolean }) {
       </div>
       <p className={`text-xs ${n.device === 'blocked' ? 'text-danger' : 'text-muted'}`}>{t(STATUS[n.device])}</p>
       {message && <p role="alert" className="text-xs text-danger">{t(message)}</p>}
-      <fieldset className="space-y-2" disabled={!editable}>
+      <fieldset className="stack-2" disabled={!editable}>
         <legend className="text-xs font-medium uppercase tracking-wide text-muted">{t('notify.categories')}</legend>
         {shown.map((c) => (
           <label key={c.key} className="flex items-start gap-2">
@@ -143,7 +143,7 @@ export function NotifyMenu() {
           id={panelId}
           role="dialog"
           aria-label={t('notify.title')}
-          className="absolute right-0 top-10 z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-md border border-line bg-panel p-3 text-sm shadow-lg"
+          className="absolute right-0 top-10 z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-md border border-line bg-panel p-3 text-sm shadow-pop"
         >
           <p className="mb-2 font-medium">{t('notify.title')}</p>
           <NotifyControls compact />

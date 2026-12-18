@@ -86,7 +86,7 @@ def test_the_default_appearance_is_graphite_unlocked_without_palettes(admin, vie
     expected = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False, "palettes": [],
                 "motion": preferences.DEFAULT_MOTION, "time_zone": "UTC",
                 "capture": {"default_part_seconds": 900, "default_duration_seconds": 1800}, "default_language": None,
-                "default_density": "comfortable"}
+                "default_density": "comfortable", "default_layout": "classic"}
     assert admin.get(f"{API}/settings/appearance").json() == expected
     assert viewer.get(f"{API}/settings/appearance").json() == expected          # any signed-in user reads it
     assert Browser(TestClient(admin.app, base_url=ORIGIN)).get(f"{API}/settings/appearance").status_code == 401
@@ -178,10 +178,10 @@ def test_only_an_admin_writes_the_appearance(admin, viewer):
 
 def test_user_settings_start_empty_and_persist_per_user(admin, viewer):
     empty = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None,
-             "language": None, "density": None}
+             "language": None, "density": None, "layout": None}
     assert admin.get(f"{API}/me/settings").json() == empty
     chosen = {"theme": "amoled", "scale": 115, "camera_layout": {"group_id": None, "columns": 4}, "motion": None,
-              "language": None, "density": None}
+              "language": None, "density": None, "layout": None}
     assert put_me(admin, theme="amoled", scale=115, camera_layout=chosen["camera_layout"]).json() == chosen
     assert admin.get(f"{API}/me/settings").json() == chosen
     assert viewer.get(f"{API}/me/settings").json() == empty                      # another user is untouched
@@ -591,3 +591,58 @@ def test_documents_stored_before_density_read_as_comfortable_and_null(admin, vie
     assert admin.get(f"{API}/settings/appearance").json()["default_density"] == "comfortable"
     assert viewer.get(f"{API}/me/settings").json()["density"] is None
     assert put_me(viewer, scale=100).status_code == 200                           # an old row still saves
+
+
+def test_the_instance_layout_starts_classic_and_an_omitted_value_keeps_it(admin, viewer):
+    assert admin.get(f"{API}/settings/appearance").json()["default_layout"] == "classic"
+    assert viewer.get(f"{API}/settings/appearance").json()["default_layout"] == "classic"
+    assert put(admin, appearance(default_layout="wall")).json()["default_layout"] == "wall"
+    assert put(admin, appearance(default_scale=110)).json()["default_layout"] == "wall"   # not in the body
+    assert stored_document(admin, "appearance", "SELECT value FROM settings WHERE key='appearance'")["default_layout"] == "wall"
+    assert put(admin, appearance(default_layout="workspace")).json()["default_layout"] == "workspace"
+
+
+def test_a_user_layout_is_null_until_chosen_and_an_omitted_layout_keeps_it(admin, viewer):
+    assert admin.get(f"{API}/me/settings").json()["layout"] is None
+    assert put_me(admin, layout="workspace").json()["layout"] == "workspace"
+    assert put_me(admin, scale=95).json()["layout"] == "workspace"                  # layout not in the body
+    assert viewer.get(f"{API}/me/settings").json()["layout"] is None                # another user is untouched
+    assert put_me(admin, layout=None).json()["layout"] is None                      # null follows the instance
+
+
+@pytest.mark.parametrize("layout", ["Wall", "grid", "", 1, True])
+def test_a_layout_outside_the_list_is_a_400_and_nothing_changes(admin, layout):
+    response = put_me(admin, layout=layout)
+    assert response.status_code == 400 and response.json()["code"] == "invalid_request", layout
+    assert admin.get(f"{API}/me/settings").json()["layout"] is None
+    instance = put(admin, appearance(default_layout=layout))
+    assert instance.status_code == 400 and instance.json()["code"] == "invalid_request", layout
+    assert admin.get(f"{API}/settings/appearance").json()["default_layout"] == "classic"
+
+
+def test_a_locked_instance_refuses_a_user_layout_and_keeps_the_stored_one(admin, viewer):
+    assert put_me(viewer, layout="wall").status_code == 200
+    assert put(admin, appearance(locked=True, default_layout="workspace")).status_code == 200
+    refused = put_me(viewer, layout="classic")
+    assert refused.status_code == 403 and refused.json()["code"] == "appearance_locked"
+    assert put_me(viewer, camera_layout={"group_id": None, "columns": 2}).status_code == 200  # camera grid is never locked
+    assert viewer.get(f"{API}/me/settings").json()["layout"] == "wall"             # stored value kept, not applied
+    assert viewer.get(f"{API}/settings/appearance").json()["default_layout"] == "workspace"
+    assert put_me(viewer, layout=None).status_code == 200                           # null follows the instance, so it is not refused
+    assert viewer.get(f"{API}/me/settings").json()["layout"] is None
+
+
+def test_documents_stored_before_layout_read_as_classic_and_null(admin, viewer):
+    assert put(admin, appearance(default_layout="wall")).status_code == 200
+    assert put_me(viewer, layout="wall").status_code == 200
+    with closing(sqlite3.connect(admin.config.data_dir / "hub.sqlite3")) as raw:
+        appearance_doc = json.loads(raw.execute("SELECT value FROM settings WHERE key='appearance'").fetchone()[0])
+        user_doc = json.loads(raw.execute("SELECT value FROM user_settings").fetchone()[0])
+        del appearance_doc["default_layout"], user_doc["layout"]
+        raw.execute("UPDATE settings SET value=? WHERE key='appearance'", (json.dumps(appearance_doc),))
+        raw.execute("UPDATE user_settings SET value=?", (json.dumps(user_doc),))
+        raw.commit()
+    assert admin.get(f"{API}/settings/appearance").json()["default_layout"] == "classic"
+    assert viewer.get(f"{API}/me/settings").json()["layout"] is None
+    assert put_me(viewer, scale=100).status_code == 200                             # an old row still saves
+

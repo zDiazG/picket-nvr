@@ -66,23 +66,23 @@ function InstanceAnimations() {
   const set = (change: Partial<Motion>) => void run({ ...instance, ...change });
   return (
     <Card title={t('anim.everyone')}>
-      <fieldset className="space-y-2" disabled={busy}>
+      <fieldset className="stack-2" disabled={busy}>
         <legend className="sr-only">{t('anim.everyone')}</legend>
         <Check label={t('anim.animations')} checked={instance.enabled} onChange={(v) => set({ enabled: v })} hint={t('anim.offHint')} />
-        <div className="space-y-2 pl-6">
+        <div className="stack-2 pl-6">
           {CATEGORIES.map((c) => (
             <Check key={c} label={t(CATEGORY_LABEL[c])} checked={instance.categories[c]} onChange={(v) => set({ categories: { ...instance.categories, [c]: v } })} />
           ))}
-          <div className="space-y-2 pl-6">
+          <div className="stack-2 pl-6">
             {BRAND_ACTIONS.map((a) => (
               <Check key={a} label={t(ACTION_LABEL[a])} checked={instance.brand[a]} onChange={(v) => set({ brand: { ...instance.brand, [a]: v } })} />
             ))}
           </div>
-          <div className="space-y-1 pl-6">
+          <div className="stack-1 pl-6">
             <label className="flex max-w-md items-center justify-between gap-3">
               <span>{t('animations.pace.label')}</span>
               <select
-                className="rounded border border-line bg-panel px-2 py-1"
+                className="rounded-control border border-line bg-panel px-2 py-1"
                 value={paceOf(instance.brand_pace)}
                 onChange={(e) => set({ brand_pace: paceOf(e.target.value) })}
               >
@@ -96,7 +96,7 @@ function InstanceAnimations() {
             <p className="text-xs text-muted">{t('animations.pace.help')}</p>
           </div>
         </div>
-        <fieldset className="space-y-2">
+        <fieldset className="stack-2">
           <legend className="text-xs text-muted">{t('anim.followLegend')}</legend>
           {CATEGORIES.map((c) => (
             <Check
@@ -128,7 +128,7 @@ function Tri({ label, value, inherited, onChange }: { label: string; value: bool
   return (
     <label className="flex items-center justify-between gap-3">
       <span>{label}</span>
-      <select className="rounded border border-line bg-panel px-2 py-1" value={toChoice(value)} onChange={(e) => onChange(fromChoice(e.target.value))}>
+      <select className="rounded-control border border-line bg-panel px-2 py-1" value={toChoice(value)} onChange={(e) => onChange(fromChoice(e.target.value))}>
         <option value="follow">{t('anim.default', { state: inherited ? t('common.on') : t('common.off') })}</option>
         <option value="on">{t('anim.on')}</option>
         <option value="off">{t('anim.off')}</option>
@@ -156,7 +156,7 @@ function UserAnimations() {
   const on = (c: MotionCategory) => instance.enabled && instance.categories[c];
   return (
     <Card title={t('anim.yourTitle')}>
-      <fieldset className="max-w-md space-y-2" disabled={busy}>
+      <fieldset className="max-w-md stack-2" disabled={busy}>
         <legend className="sr-only">{t('anim.yourTitle')}</legend>
         <Tri label={t('anim.allAnimations')} value={own.enabled} inherited onChange={(v) => set({ enabled: v })} />
         {CATEGORIES.filter(on).map((c) => (
@@ -170,7 +170,7 @@ function UserAnimations() {
       <label className="mt-3 flex max-w-md items-center justify-between gap-3">
         <span>{t('anim.followMySystem')}</span>
         <select
-          className="rounded border border-line bg-panel px-2 py-1"
+          className="rounded-control border border-line bg-panel px-2 py-1"
           disabled={busy}
           value={toChoice(own.follow_system ?? null)}
           onChange={(e) => set({ follow_system: fromChoice(e.target.value) })}
@@ -205,19 +205,19 @@ function AnimationTest() {
   const force = test.force;
   return (
     <Card title={t('anim.testTitle')}>
-      <div className="space-y-3">
+      <div className="stack-3">
         <Check
           label={t('anim.testMode')}
           checked={test.active}
           onChange={(v) => setTest({ ...test, active: v })}
           hint={t('anim.testHint')}
         />
-        <fieldset className="space-y-2" disabled={!test.active}>
+        <fieldset className="stack-2" disabled={!test.active}>
           <legend className="text-xs text-muted">{t('anim.forceOn')}</legend>
           {CATEGORIES.map((c) => (
             <Check key={c} label={t(CATEGORY_LABEL[c])} checked={force.categories[c]} onChange={(v) => setTest({ ...test, force: { ...force, categories: { ...force.categories, [c]: v } } })} />
           ))}
-          <div className="space-y-2 pl-6">
+          <div className="stack-2 pl-6">
             {BRAND_ACTIONS.map((a) => (
               <Check key={a} label={t(ACTION_LABEL[a])} checked={force.brand[a]} onChange={(v) => setTest({ ...test, force: { ...force, brand: { ...force.brand, [a]: v } } })} />
             ))}

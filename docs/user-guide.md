@@ -31,6 +31,8 @@
 - [Sign-up and approval](#sign-up-and-approval)
 - [Settings](#settings)
   - [Appearance](#appearance)
+    - [Layouts](#layouts)
+    - [Text size](#text-size)
   - [Animations](#animations)
   - [Language](#language)
   - [Time zone](#time-zone)
@@ -77,9 +79,8 @@ The menu only lists pages your role can use.
 If you do not have an account and the hub accepts sign-up requests, select **Sign up** on the
 sign-in page. See [Sign-up and approval](#sign-up-and-approval).
 
-If your account needs a one-time code, the page says so and offers **Sign out**. The hub does
-not offer one-time codes yet, so you cannot finish sign-in with that account in the web
-interface. Ask an admin for help.
+If your account needs a one-time code, the page says so. The web interface does not support that
+step yet, so you cannot finish sign-in with that account there. Ask an admin for help.
 
 If an admin set a temporary password for your account, the hub asks you to choose a new password
 before anything else. Enter the current password, then the new password twice, and select
@@ -111,7 +112,7 @@ The **Live** page is the start page. It shows one picture for each camera you ma
 1. Wait a moment. The picture starts after the browser connects to the camera.
 2. Read the badge on the camera. The badge shows the camera state. See
    [When a camera is offline](#when-a-camera-is-offline).
-3. Select a camera name to open its camera page.
+3. Select a camera name to open its camera page. Recordings open from there too.
 4. Select **Move** to open the pan and tilt pad, if the camera supports it and you may move it.
    See [PTZ controls and presets](#ptz-controls-and-presets).
 
@@ -129,13 +130,15 @@ Recordings are the footage the storage node keeps for each camera, around the cl
 
 ### Open a camera's recordings
 
-1. Select **Recordings** in the menu.
-2. Select the camera.
-3. The camera page opens. It shows the live picture at first.
+1. Open the **Live** page.
+2. Select the camera name. The camera page opens and plays the live picture.
+3. Pick a day in the date box, or select a point on the timeline. The player then plays the recording
+   from that time.
+4. Select **Go live** to return to the live picture.
 
 ### The camera page
 
-The camera page has these parts, from top to bottom:
+The camera page has these parts, from top to bottom, in the Classic layout:
 
 - The camera name and its state.
 - The player. A **LIVE** label means the live picture. A **PLAYBACK** label means a recording.
@@ -144,18 +147,26 @@ The camera page has these parts, from top to bottom:
 - The playback controls.
 - **Recent clips**.
 
+Workspace puts **Clips**, **PTZ** and **Details** in a panel beside the player. Wall shows the video
+full screen and opens the same panel from **Clips and PTZ**. See [Layouts](#layouts).
+
 ### Use the timeline
 
-Yesterday and the day before always show in full. Today shows up to now. The right edge of the bar
-moves forward with the present. The hatched part on the right is the future. It cannot be played.
+The bar always shows the two days before today in full, and today up to the present. Its right edge
+runs about four hours past the present. The hatched part on the right is the future. It cannot be
+played.
 
 - Select a point on the bar to play from that time.
 - Drag the bar to move through time. You can go back 60 days at most.
 - Pick a day in the date box to jump to that day.
 - Select **Go live** to return to the live picture.
 
-Small squares above the bar mark clips and events. Hover a square to see its time range and what
-it is. A square with a number groups several items.
+Markers above the bar show clips and events. Hover a marker to see its time range and what it is. A
+marker with a number groups several items.
+
+Below the bar, a thin muted line marks recorded time without audio. A small crossed speaker marks where
+each such stretch starts. The legend under the bar names the lanes: recorded, no audio, uncertain and
+gap.
 
 Times use the instance time zone. An admin sets it in **Settings**, **General**, **Instance time**.
 The default is UTC. Requests to the hub use UTC.
@@ -166,7 +177,7 @@ The default is UTC. Requests to the hub use UTC.
   1 h. Choose **Custom** to type a length, such as `45s`, `5m` or `2h`. A custom step is 1 second
   to 24 hours.
 - Choose a speed of 0.5x, 1x, 1.5x, 2x or 4x for recordings. The live picture always plays at 1x.
-- Type a time, such as `14:05` or `14:05:30`, in the **Go to** box, then select **Go**.
+- Type a time, such as `14:05` or `14:05:30`, in the **Go to** box beside **Speed**, then select **Go**.
 - Select **?** to see the keyboard shortcuts for this page.
 
 Keyboard shortcuts on the page:
@@ -179,7 +190,10 @@ Keyboard shortcuts on the page:
 | `g` | Go live |
 | `f` | Full screen |
 
-The shortcuts do not work while a form field or the timeline has keyboard focus.
+The shortcuts do not work while a form field, a button or the timeline has keyboard focus.
+
+On the timeline, press Tab to reach it. The arrow keys move one minute, with Shift ten minutes. Page Up
+and Page Down move one hour. Enter plays from that point.
 
 ## Manual recording
 
@@ -285,12 +299,12 @@ Only one user can control a camera at a time. If another user controls it, the p
 with the number of seconds to wait.
 
 Presets: the **Presets** list shows the presets of the camera. Select a preset name to move the
-camera to that position. To save the current position, type a name in the **Save current position** field and select
+camera to that position. To save the current position, type a name in the **Preset name** field and select
 **Save current position**. To remove a preset, select its delete control (its title is
 **Delete preset**). Changing the position of an existing preset is **not available yet**.
 
 Viewers cannot receive the PTZ permission in the web interface yet. The **Users** page offers only
-the **Live** and **Recordings** grants. Grant management for PTZ is **not available yet**.
+the **View live** and **View recordings** grants. Grant management for PTZ is **not available yet**.
 
 ## Cameras
 
@@ -355,9 +369,13 @@ To add several cameras from a file, select **Import configuration**. This is for
 
 Admins can change a camera on its page under **Cameras**:
 
-- **Settings**: change the name, the address or the 24/7 recording profile, then select **Save changes**.
+- **Settings**: change the name, the 24/7 recording profile or the PTZ behavior, then select **Save changes**.
   A new profile applies to new recordings only. The storage node tests the stream and keeps the old
   profile if the test fails.
+  - **PTZ behavior** offers **Standard (ONVIF)**, where a move runs for the time requested, and **Timed
+    steps**. The select shows the stored behavior when the storage node reports one. Without one, it
+    starts at **No change**. Choose timed steps only for a camera that drops or ignores PTZ commands sent
+    in quick succession. Timed steps cut each move to one second and space the commands apart.
 - **Address**: a change of port or path keeps the stored login. A change of host needs the camera
   login, and the page asks for it when the save is refused. The stored login is never sent to a new host.
 - **Camera login**: type a new user name and password, then select **Change login**. The stored
@@ -419,7 +437,7 @@ A viewer sees no camera until you give access under **Manage**. An admin sees ev
 
 1. Select **Review** next to the pending user.
 2. Choose the **Role**.
-3. For a viewer, tick **Live**, **Recordings**, or both, for each camera the viewer may use.
+3. For a viewer, tick **View live**, **View recordings**, or both, for each camera the viewer may use.
 4. Select **Approve**, or select **Reject**.
 
 Rejecting deletes the request. The user may ask again with the same name.
@@ -429,7 +447,7 @@ Rejecting deletes the request. The user may ask again with the same name.
 On the **Manage** panel:
 
 - **Role**: choose a role and select **Change role**.
-- **Camera access**: tick **Live** or **Recordings** for each camera, then select **Save camera access**.
+- **Camera access**: tick **View live** or **View recordings** for each camera, then select **Save camera access**.
   Admins see every camera without grants, so grants matter only for viewers.
 - **Reset password**: type a **New temporary password**, then select **Reset password**. The user must
   choose a new password at the next sign-in.
@@ -471,13 +489,49 @@ Open **Settings** in the menu. The page has a list of sections. The list depends
 
 ### Appearance
 
-- **Theme on this device**: choose **Light** or **Dark**. The choice is saved in this browser only.
-  The top bar also has **Switch theme**.
-- **Side menu**: choose **Full**, **Icons only** or **Hidden**. The choice is saved for your account in
-  this browser. The button at the top left of the page collapses the menu too.
-- **Instance default**: shows the default theme and scale the admin chose, and whether the admin
-  locked them.
-- **Animations** (see below).
+The Appearance page holds these settings. Each one saves to your account unless the text says otherwise.
+
+- **Language**: see [Language](#language).
+- **Theme**: choose **Instance default**, **graphite**, **amoled**, **light** or a palette the admin added.
+  The button at the top right of the page switches between **light** and **graphite**.
+- **Density**: **Comfortable** or **Compact**. The wall layout uses compact spacing when you choose no
+  density.
+- **Layout**: see [Layouts](#layouts).
+- **Text size**: see [Text size](#text-size).
+- **Side menu**: choose **Full**, **Icons only** or **Hidden**. This choice is saved in this browser for
+  your account, and the button at the top left of the page collapses the menu too. The setting is
+  disabled in the Workspace layout, which shows the navigation as a top bar.
+- **Instance default**: shows the default theme and text size the admin chose, and whether the admin
+  locked them. Admins also choose the instance theme, text size, density and layout here, and set the
+  lock.
+
+### Layouts
+
+A layout changes how the pages are arranged. It does not change what the hub stores or the requests the
+page sends. Choose a layout in **Settings**, **Appearance**, under **Layout**. Choose **Instance default**
+to follow the layout the admin set. Admins set that layout under **Instance default**, in **Instance
+layout**.
+
+- **Classic**: the pages stacked one below the other, as before.
+- **Workspace**: the navigation is a top bar. On the **Live** page with two or more cameras, the first
+  camera is large and the other cameras form a strip below it. Select **Focus** on a strip camera to make it the large one. On a
+  camera page, **Clips**, **PTZ** and **Details** sit in a panel beside the player.
+- **Wall**: the tiles fill the screen, with the camera name at the bottom of each tile. The header and the
+  controls hide after about three seconds without pointer movement or key presses. Move the pointer or
+  press a key to show them again. On a camera page the video fills the screen, and **Clips and PTZ** opens
+  the panel as a drawer. Escape hides the controls, or closes the drawer first. From 1024 px wide, the menu
+  is a narrow icon rail at the right edge. It opens when you point at it or focus it.
+
+Below 640 px wide, every layout shows the classic pages.
+
+When the admin locks the appearance, users see the instance values. The theme, text size, density and
+layout are then read only for users.
+
+### Text size
+
+Choose a text size from 85% to 130%, in steps of 5%, in **Settings**, **Appearance**, under **Text size**.
+It scales the text and the controls. **Instance default** follows the size the admin set. Admins set the
+instance text size in the **Instance default** card.
 
 ### Animations
 
@@ -494,8 +548,8 @@ does by default. The option **Users may change their own animations** lets each 
 
 Users see **Your animations**, when the admin allows it. For each setting, choose **Default**, **On**
 or **Off**. **Follow my system's reduced-motion setting** decides whether a reduced-motion request
-from your system turns off the animations you left on **Default**: **Yes**, **No**, or **Default**
-to follow the hub. **On** and **Off** always apply. When your browser reports a reduced-motion
+from your system turns off the animations you left on **Default**: **Yes**, **No**, or **as the hub
+sets it**. **On** and **Off** always apply. When your browser reports a reduced-motion
 request, the card says so.
 
 Admins also see **Animation test**. It applies only in this browser, until you turn it off or sign
@@ -561,12 +615,14 @@ not support yet. Phone push through ntfy is **not available yet**.
 
 ### General (admin and operator)
 
-Shows the version of the hub, its license, and a link to the corresponding source.
+Shows your account. It also shows the instance time zone and recording defaults, and the default language
+for users who have not chosen one. Admins change those settings. The page ends with the hub version, its
+license and a link to the source.
 
 ### Storage and retention (admin and operator)
 
-Shows the free space of each storage node against its reserve. Changing retention and the reserve
-is **not available yet**.
+Shows the free space of each storage node against its reserve. Retention settings, including how long
+recordings are kept and the reserve, are **not available yet**.
 
 ### Sign-up (admin)
 

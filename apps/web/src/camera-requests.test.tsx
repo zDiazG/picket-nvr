@@ -98,13 +98,14 @@ describe('camera page requests', () => {
       });
     }
     const after = counts(hub);
+    // The hub answers 501 for events and exports: each was asked once, then remembered for the session.
     expect({
       coverage: after.coverage - before.coverage,
       events: after.events - before.events,
       exports: after.exports - before.exports,
       clips: after.clips - before.clips,
       capture: after.capture - before.capture,
-    }).toEqual({ coverage: 2, events: 2, exports: 2, clips: 2, capture: 0 });
+    }).toEqual({ coverage: 2, events: 0, exports: 0, clips: 2, capture: 0 });
   });
 
   it('keeps the recent clip row on screen through a refresh', async () => {

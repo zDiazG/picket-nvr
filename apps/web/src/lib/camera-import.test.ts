@@ -30,7 +30,7 @@ port = 8790
 [[camera]]
 id = "cam01"
 name = "Front door"
-vendor = "yoosee"
+vendor = "acme"
 onvif = "192.0.2.21:5000"
 profile = "secondary"
 credential = "camera-cam01"
@@ -54,7 +54,7 @@ describe('parseImport', () => {
     expect(r.syntax).toBeNull();
     expect(r.ignoredSections).toEqual(['schema', 'instance_id', 'media', 'listen']);
     expect(r.cameras.map((c) => [c.id, c.name, c.address, c.profile, c.vendor])).toEqual([
-      ['cam01', 'Front door', '192.0.2.21:5000', 'sub', 'yoosee'],
+      ['cam01', 'Front door', '192.0.2.21:5000', 'sub', 'acme'],
       ['cam02', 'Yard', '192.0.2.22:80', 'main', 'generic'],
     ]);
     const warn = r.cameras[0]?.warnings.join('|') ?? '';

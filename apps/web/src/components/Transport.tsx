@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type R
 import { formatDuration, parseDuration } from '../lib/time.ts';
 import { useT, type MessageKey } from '../i18n/index.ts';
 import { MiniSelect } from './MiniSelect.tsx';
+import { Icon } from './Icon.tsx';
 
 export const STEP_PRESETS = [10, 60, 600, 3600] as const;
 export const SPEEDS = [0.5, 1, 1.5, 2, 4] as const;
@@ -56,15 +57,6 @@ interface Props {
   extra?: ReactNode;
 }
 
-const Glyph = ({ d }: { d: string }) => (
-  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-    <path d={d} />
-  </svg>
-);
-const BACK = 'M19 5v14L9 12z M6 5v14';
-const FORWARD = 'M5 5v14l10-7z M18 5v14';
-const PLAY = 'M7 4v16l13-8z';
-const PAUSE = 'M7 4h3.500v16H7z M13.500 4H17v16h-3.500z';
 
 /** Keyboard help rows: the key names and what they do, as catalog keys. */
 const KEYS: [MessageKey, MessageKey][] = [
@@ -144,28 +136,28 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
     <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2" role="group" aria-label={t('transport.group')}>
       {badge}
       <div className="flex items-center gap-0.5">
-        <button type="button" className="btn hit !min-h-7 !px-1.5" onClick={() => onStep(-1)} aria-label={t('transport.backAria', { step })} title={t('transport.backTitle', { step })}>
-          <Glyph d={BACK} />
+        <button type="button" className="btn hit btn-sm !px-1.5" onClick={() => onStep(-1)} aria-label={t('transport.backAria', { step })} title={t('transport.backTitle', { step })}>
+          <Icon name="step-back" size={20} />
         </button>
         <button
           type="button"
-          className="btn hit !min-h-7 !px-2"
+          className="btn hit btn-sm !px-2"
           onClick={() => togglePlayback(video)}
           disabled={!video}
           aria-label={paused ? t('transport.play') : t('transport.pause')}
           title={paused ? t('transport.playTitle') : t('transport.pauseTitle')}
         >
-          <Glyph d={paused ? PLAY : PAUSE} />
+          <Icon name={paused ? 'play' : 'pause'} size={20} fill />
         </button>
         <button
           type="button"
-          className="btn hit !min-h-7 !px-1.5"
+          className="btn hit btn-sm !px-1.5"
           onClick={() => onStep(1)}
           disabled={live}
           aria-label={t('transport.forwardAria', { step })}
           title={live ? t('transport.alreadyLive') : t('transport.forwardTitle', { step })}
         >
-          <Glyph d={FORWARD} />
+          <Icon name="step-forward" size={20} />
         </button>
       </div>
 
@@ -180,7 +172,7 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
       </label>
       {custom && (
         <input
-          className="field hit !w-20 !min-h-7 !px-1.5 text-sm"
+          className="field hit !w-20 field-sm !px-1.5 text-sm"
           value={customText}
           onChange={(e) => setCustomText(e.target.value)}
           onBlur={commitCustom}
@@ -223,19 +215,21 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
             setTimeError(null);
           }}
           aria-invalid={timeError !== null}
-          className="field hit !min-h-7 !px-1 text-center text-sm tabular-nums"
+          className="field hit field-sm !px-1 text-center text-sm tabular-nums"
         />
-        <button type="submit" className="btn hit !min-h-7 !px-2 text-sm" disabled={time === ''}>{t('transport.go')}</button>
+        <button type="submit" className="btn hit btn-sm !px-2 text-sm" disabled={time === ''}>{t('transport.go')}</button>
       </form>
       {timeError && <span role="alert" className="text-sm text-danger">{timeError}</span>}
 
       <div className="flex flex-1 justify-center">{extra}</div>
 
       <div className="flex items-center gap-2">
-        <button type="button" className="btn hit !min-h-7 text-sm" onClick={onLive} disabled={live} title={t('transport.goLiveTitle')}>{t('transport.goLive')}</button>
+        <button type="button" className="btn hit btn-sm text-sm" onClick={onLive} disabled={live} title={t('transport.goLiveTitle')}>{t('transport.goLive')}</button>
         <details ref={shortcutsRef} className="relative" onKeyDown={closeOnEscape}>
-          <summary className="btn hit !min-h-7 cursor-pointer list-none !px-2 text-sm" aria-label={t('transport.shortcuts')} title={t('transport.shortcuts')}>?</summary>
-          <div className="absolute bottom-full right-0 z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-panel p-3 text-xs shadow-lg">
+          <summary className="btn hit btn-sm cursor-pointer list-none !px-2 text-sm" aria-label={t('transport.shortcuts')} title={t('transport.shortcuts')}>
+            <Icon name="help" size={16} />
+          </summary>
+          <div className="absolute bottom-full right-0 z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-panel p-3 text-xs shadow-pop">
             <p className="mb-1 font-semibold">{t('transport.keysTitle')}</p>
             <dl className="grid grid-cols-[7.5rem_1fr] gap-y-1">
               {KEYS.map(([k, d]) => (

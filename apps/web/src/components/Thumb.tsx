@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cachedPicture, pictureOf } from '../lib/thumbs.ts';
+import { Icon } from './Icon.tsx';
 
 /** A clip's still picture, taken once the box is near the screen. Until then, or when it cannot be read, a plain dark box. */
 export function Thumb({ url, className = '', children }: { url: string; className?: string; children?: ReactNode }) {
@@ -30,9 +31,7 @@ export function Thumb({ url, className = '', children }: { url: string; classNam
         <img src={picture} alt="" className="absolute inset-0 h-full w-full object-cover" />
       ) : (
         <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-white/15">
-          <svg viewBox="0 0 24 24" width="32%" height="32%" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-            <path d="M3 6h18v12H3z M3 10h18 M7 6l2 4 M12 6l2 4 M17 6l2 4" />
-          </svg>
+          <Icon name="thumb-placeholder" size={24} className="h-[32%] w-[32%]" />
         </span>
       )}
       {children}

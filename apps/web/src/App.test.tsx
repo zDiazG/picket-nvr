@@ -158,7 +158,7 @@ describe('session flow', () => {
 });
 
 describe('live grid', () => {
-  it('lists only cameras with live access and ends sessions when leaving', async () => {
+  it('lists cameras the viewer may watch live, and only starts live sessions for those', async () => {
     const view = camera('cam02', 'Hidden archive only');
     view.actions = ['view_archive'];
     const hub = stubHub({
@@ -169,8 +169,11 @@ describe('live grid', () => {
     });
     const { unmount } = mount();
     expect(await screen.findByText('Front door')).toBeInTheDocument();
-    expect(screen.queryByText('Hidden archive only')).not.toBeInTheDocument();
+    // A camera with recordings only is listed, with no player and no live session of its own.
+    expect(await screen.findByText('Hidden archive only')).toBeInTheDocument();
+    expect(screen.getByText('Recordings only')).toBeInTheDocument();
     await waitFor(() => expect(loaded).toHaveLength(1));
+    expect(hub.calls.filter((c) => c.method === 'POST' && c.path === '/cameras/cam02/live')).toHaveLength(0);
     unmount();
     await waitFor(() => expect(hub.calls.some((c) => c.method === 'DELETE' && c.path.startsWith('/live-sessions/'))).toBe(true));
   });

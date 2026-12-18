@@ -1,7 +1,8 @@
 import { getAbout, getHealthOverview, getServiceHealth } from '../api/client.ts';
 import { formatBytes, formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
-import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
+import { Card, ResourceView } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { ReserveBar, StatusBadge } from '../components/StatusBadge.tsx';
 import { useT } from '../i18n/index.ts';
 import { NODE_ROLE, labelFor } from '../i18n/labels.ts';
@@ -14,7 +15,7 @@ export function SystemPage() {
 
   return (
     <>
-      <PageTitle actions={<button type="button" className="btn" onClick={overview.reload}>{t('system.refresh')}</button>}>{t('nav.system')}</PageTitle>
+      <PageHeader actions={<button type="button" className="btn" onClick={overview.reload}>{t('system.refresh')}</button>}>{t('nav.system')}</PageHeader>
       <div className="mb-3">
         <Card title={t('system.hub')}>
           <ResourceView resource={health} title={t('system.health.title')} what={t('system.health.what')}>
@@ -38,7 +39,7 @@ export function SystemPage() {
 
       <ResourceView resource={overview} title={t('system.overview.title')} what={t('system.overview.what')}>
         {(o) => (
-          <div className="space-y-3">
+          <div className="stack-3">
             <p className="text-xs text-muted">{t('system.generated', { time: formatDateTime(o.generated_utc) })}</p>
             <Card title={t('system.nodesStorage')}>
               <div className="overflow-x-auto">
@@ -57,7 +58,7 @@ export function SystemPage() {
                         <td data-label={t('system.alerts')} className="p-2">{n.open_alerts}</td>
                         <td data-label={t('settings.freeSpace')} className="p-2">
                           {n.reserve ? (
-                            <div className="space-y-1">
+                            <div className="stack-1">
                               <ReserveBar free={n.reserve.free_bytes} reserve={n.reserve.reserve_bytes} />
                               <span className="text-xs text-muted">{t('system.freeReserve', { free: formatBytes(n.reserve.free_bytes), reserve: formatBytes(n.reserve.reserve_bytes) })}</span>
                             </div>
@@ -70,9 +71,9 @@ export function SystemPage() {
               </div>
             </Card>
             <Card title={t('nav.cameras')}>
-              <ul className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]" aria-label={t('system.cameraHealth')}>
+              <ul className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card-min)),1fr))]" aria-label={t('system.cameraHealth')}>
                 {o.cameras.map((c) => (
-                  <li key={c.camera_id} className="flex items-center justify-between gap-2 rounded border border-line px-3 py-2">
+                  <li key={c.camera_id} className="flex items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
                     <span className="truncate">{c.name}</span>
                     <span className="flex gap-3">
                       <StatusBadge value={c.state.node_reachable ? c.state.capture : 'offline'} />

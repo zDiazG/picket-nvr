@@ -1,4 +1,5 @@
 import { useT } from '../i18n/index.ts';
+import { Icon } from './Icon.tsx';
 interface Props {
   /** Sound is audible on this player. The slider shows only then. */
   on: boolean;
@@ -13,9 +14,6 @@ interface Props {
   onVolume: (volume: number) => void;
 }
 
-const SPEAKER = 'M4 9h4l5-4v14l-5-4H4z';
-const WAVES = 'M16 9a4 4 0 0 1 0 6 M18.5 6.5a8 8 0 0 1 0 11';
-const CROSS = 'M16.5 9.5l5 5 M21.5 9.5l-5 5';
 
 /**
  * Sound icon for a video player, drawn straight on the picture: a white outline with a faint
@@ -39,22 +37,9 @@ export function AudioControl({ on, blocked = false, awake, silent = false, volum
         disabled={silent}
         title={title}
         onClick={onToggle}
-        className="hit flex h-6 w-6 items-center justify-center rounded transition-transform duration-150 hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        className="hit flex h-6 w-6 items-center justify-center rounded-control transition-transform duration-150 hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
       >
-        <svg
-          viewBox="0 0 24 24"
-          width="22"
-          height="22"
-          aria-hidden="true"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="drop-shadow-[0_0_2px_rgba(0,0,0,0.8)]"
-        >
-          <path d={SPEAKER} fill="rgba(0,0,0,0.4)" />
-          <path d={active ? WAVES : CROSS} fill="none" />
-        </svg>
+        <Icon name={active ? 'speaker-on' : 'speaker-off'} size={20} className="drop-shadow-[0_0_2px_rgba(0,0,0,0.8)]" />
       </button>
       {active && (
         <span className="reveal flex items-center gap-1.5">

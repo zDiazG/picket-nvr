@@ -6,8 +6,9 @@ import { useRoles } from '../lib/access.ts';
 import { useResource } from '../lib/resource.ts';
 import { CameraSettings } from '../components/CameraSettings.tsx';
 import { RemoveCamera } from '../components/RemoveCamera.tsx';
-import { Card, PageTitle, ResourceView } from '../components/ResourceView.tsx';
-import { CaptureBadge } from './LivePage.tsx';
+import { Card, ResourceView } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
+import { CaptureBadge } from '../components/CaptureBadge.tsx';
 import { useT } from '../i18n/index.ts';
 import { DETECTION, DETECTION_REASON, GRANT_ACTION, RECORDING, labelFor } from '../i18n/labels.ts';
 
@@ -17,7 +18,7 @@ export function CamerasPage() {
   const isAdmin = useRoles().includes('admin');
   return (
     <>
-      <PageTitle
+      <PageHeader
         actions={
           isAdmin ? (
             <>
@@ -28,13 +29,13 @@ export function CamerasPage() {
         }
       >
         {t('nav.cameras')}
-      </PageTitle>
+      </PageHeader>
       <ResourceView resource={cameras} title={t('nav.cameras')} what={t('cameras.unavailableWhat')}>
         {(list) =>
           list.length === 0 ? (
             <p className="text-muted">{t('cameras.empty')}{isAdmin && ` ${t('cameras.emptyAdmin')}`}</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-line bg-panel">
+            <div className="overflow-x-auto rounded-card border border-line bg-panel">
               <table className="w-full text-left table-stack">
                 <caption className="sr-only">{t('nav.cameras')}</caption>
                 <thead className="text-xs uppercase text-muted">
@@ -82,7 +83,7 @@ function CameraDetail({ id }: { id: string }) {
   const [removed, setRemoved] = useState<string | null>(null);
   if (removed !== null) {
     return (
-      <div className="space-y-2" role="status">
+      <div className="stack-2" role="status">
         <h1 className="text-lg font-semibold">{t('cameras.removed')}</h1>
         <p>{t('cameras.removedBody', { name: removed })}</p>
         <Link to="/cameras" className="btn">{t('camera.backToCameras')}</Link>
@@ -93,16 +94,16 @@ function CameraDetail({ id }: { id: string }) {
     <ResourceView resource={camera} title={t('cameras.detailsTitle')} what={t('cameras.detailsWhat')}>
       {(c) => (
         <>
-          <PageTitle
+          <PageHeader
             actions={
               <>
                 {c.actions.includes('view_live') && <Link to="/" className="btn">{t('nav.live')}</Link>}
-                {c.actions.includes('view_archive') && <Link to={`/camera/${q}`} className="btn">{t('nav.recordings')}</Link>}
+                {c.actions.includes('view_archive') && <Link to={`/camera/${q}`} className="btn">{t('cameras.open')}</Link>}
               </>
             }
           >
             {c.name}
-          </PageTitle>
+          </PageHeader>
           <div className="grid gap-3 md:grid-cols-2">
             <Card title={t('cameras.state')}>
               <dl className="grid grid-cols-[8rem_1fr] gap-y-1">

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Interval } from '../api/types.ts';
 import { clipDetail, clusterMarkers, type ClipItem, type MarkerGroup } from '../lib/clips.ts';
-import { HOUR, MINUTE, buildBar, fitTickLabels, fractionAt, formatClock, timeAtFraction, timelineTicks } from '../lib/time.ts';
+import { HOUR, MINUTE, buildBar, type BarSegment, fitTickLabels, fractionAt, formatClock, timeAtFraction, timelineTicks } from '../lib/time.ts';
 import { ClipIcon } from './ClipIcon.tsx';
 import { useT, tp } from '../i18n/index.ts';
+import { Icon } from './Icon.tsx';
 
 interface Props {
   intervals: readonly Interval[];
@@ -61,6 +62,39 @@ function spanText(g: MarkerGroup, timeZone: string): string {
   const from = formatClock(Math.min(...starts), timeZone, false);
   const to = formatClock(Math.max(...ends), timeZone, false);
   return from === to ? from : `${from}–${to}`;
+}
+
+/** Bars narrower than this show the lane alone; the speaker marks need the room. */
+const MARK_MIN_WIDTH = 640;
+const MARK_GAP_PX = 28;
+
+/**
+ * Recorded time whose audio is missing: a thin muted lane directly under the bar, where the bar has
+ * such spans. A small crossed speaker hangs below the lane where each stretch starts, when the bar is
+ * wide enough to fit it. The row keeps its height either way, so the bar does not move when a lane
+ * appears.
+ */
+function NoAudioLane({ segments, width }: { segments: readonly BarSegment[]; width: number }) {
+  const runs = segments.filter((s) => s.silent);
+  const starts = segments.filter((s, i) => s.silent && !segments[i - 1]?.silent);
+  const marks: BarSegment[] = [];
+  if (width >= MARK_MIN_WIDTH) {
+    let last = -Infinity;
+    for (const s of starts) {
+      const px = (s.leftPct / 100) * width;
+      if (px - last >= MARK_GAP_PX) { marks.push(s); last = px; }
+    }
+  }
+  return (
+    <div className="relative mb-1 mt-1 h-[14px]" aria-hidden="true" data-testid="no-audio-lane">
+      {runs.map((s) => (
+        <i key={s.startMs} className="absolute left-0 top-0 block h-[3px] bg-muted" style={{ left: `${s.leftPct}%`, width: `${s.widthPct}%` }} />
+      ))}
+      {marks.map((s) => (
+        <Icon key={`mark-${s.startMs}`} name="speaker-off" size={16} className="absolute top-[4px] h-2.5 w-2.5 text-muted" style={{ left: `${s.leftPct}%` }} />
+      ))}
+    </div>
+  );
 }
 
 export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, positionMs, onPick, items = [], onPan }: Props) {
@@ -151,28 +185,28 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
                 data-testid="marker"
               >
                 <span
-                  className={`grid h-6 w-6 place-items-center rounded border bg-panel2 text-fg group-hover:border-accent group-focus-visible:border-accent ${
+                  className={`grid h-6 w-6 place-items-center rounded-control border bg-panel2 text-fg group-hover:border-accent group-focus-visible:border-accent ${
                     first.kind === 'manual' ? 'border-accent' : 'border-line'
                   }`}
                 >
-                  <ClipIcon kind={first.kind} label={first.label} size={14} />
+                  <ClipIcon kind={first.kind} label={first.label} size={16} />
                 </span>
                 {g.items.length > 1 && (
                   <span
-                    className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-0.5 text-[9px] font-semibold leading-none text-accent-fg"
+                    className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-0.5 text-1 font-semibold leading-none text-accent-fg"
                     data-testid="marker-count"
                   >
                     {g.items.length}
                   </span>
                 )}
                 {roomPx >= 44 && (
-                  <span className="mt-0.5 text-[10px] leading-none tabular-nums text-muted" aria-hidden="true">
+                  <span className="mt-0.5 text-1 leading-none tabular-nums text-muted" aria-hidden="true">
                     {formatClock(g.ms, timeZone, false)}
                   </span>
                 )}
                 <span
                   role="tooltip"
-                  className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded border border-line bg-panel px-2 py-1 text-xs text-fg shadow-lg group-hover:block group-focus-visible:block"
+                  className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-control border border-line bg-panel px-2 py-1 text-xs text-fg shadow-pop group-hover:block group-focus-visible:block"
                 >
                   {spanText(g, timeZone)} · {text.replace(/, [\d:]+$/, '')}
                 </span>
@@ -190,7 +224,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
         aria-valuemax={Math.floor(Math.max(fromMs, latest) / 1000)}
         aria-valuenow={Math.floor(valueMs / 1000)}
         aria-valuetext={formatClock(valueMs, timeZone)}
-        className="relative cursor-pointer touch-pan-y overflow-hidden rounded border border-line bg-panel2"
+        className="relative cursor-pointer touch-pan-y overflow-hidden rounded-control border border-line bg-panel2"
         style={{ height: BAR_HEIGHT }}
         onPointerDown={(e) => {
           if (e.button === 0) press.current = { x: e.clientX, moved: false };
@@ -231,7 +265,8 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
           <div
             key={s.startMs}
             data-state={s.state}
-            className={`absolute inset-y-0 ${s.silent ? 'coverage-no-audio' : COLOR[s.state]}`}
+            data-silent={s.silent ? 'true' : undefined}
+            className={`absolute inset-y-0 ${COLOR[s.state]}`}
             style={{ left: `${s.leftPct}%`, width: `${s.widthPct}%` }}
           />
         ))}
@@ -257,12 +292,13 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
           />
         )}
       </div>
+      <NoAudioLane segments={segments} width={width} />
       <div className="relative h-3" aria-hidden="true" data-testid="ticks">
         {ticks.map((t) => (
           <i key={`${t.kind}-${t.ms}`} data-kind={t.kind} className={`absolute top-0 block ${TICK_CLASS[t.kind]}`} style={{ left: `${t.leftPct}%` }} />
         ))}
       </div>
-      <div className="relative h-4 text-[11px] text-muted" aria-hidden="true">
+      <div className="relative h-4 text-1 text-muted" aria-hidden="true">
         {labelled.map((t) =>
           t.label ? (
             <span
@@ -276,7 +312,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
         )}
         {shown !== null && readoutLeft !== null && (
           <span
-            className="absolute -top-0.5 z-10 -translate-x-1/2 rounded border border-line bg-panel px-1.5 py-0.5 font-medium tabular-nums text-fg shadow"
+            className="absolute -top-0.5 z-10 -translate-x-1/2 rounded-control border border-line bg-panel px-1.5 py-0.5 font-medium tabular-nums text-fg shadow"
             style={{ left: `${Math.min(94, Math.max(6, readoutLeft))}%` }}
             data-testid="readout"
           >
@@ -286,7 +322,7 @@ export function CoverageBar({ intervals, fromMs, toMs, nowMs, timeZone, position
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
         <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-rec" /> {tr('coverage.recorded')}</span>
-        <span className="inline-flex items-center gap-1"><i className="coverage-no-audio h-2 w-3 rounded-sm" /> {tr('coverage.noAudio')}</span>
+        <span className="inline-flex items-center gap-1"><i className="block h-[3px] w-3 bg-muted" /> {tr('coverage.noAudio')}</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-unc" /> {tr('coverage.uncertain')}</span>
         <span className="inline-flex items-center gap-1"><i className="h-2 w-3 rounded-sm bg-gap" /> {tr('coverage.gap')}</span>
       </div>

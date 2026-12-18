@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { HubError, changePassword, getMe, getSetupState, setupAdmin, signIn, signOut } from './api/client.ts';
+import { HubError, changePassword, forgetNotBuilt, getMe, getSetupState, setupAdmin, signIn, signOut } from './api/client.ts';
 import type { Me, Registration, SetupAdmin } from './api/types.ts';
 import { clearAudioPreference } from './lib/audio.ts';
 import { clearMotionTest } from './lib/motion.ts';
@@ -90,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setState(fromMe(await getMe()));
       },
       signOut: async () => {
+        forgetNotBuilt();
         clearAudioPreference();
         clearMotionTest();
         try {

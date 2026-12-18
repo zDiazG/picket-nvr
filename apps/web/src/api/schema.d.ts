@@ -164,7 +164,7 @@ export interface paths {
         get: operations["getMySettings"];
         /**
          * Replace the signed-in user's preferences.
-         * @description Refused with 403 and code appearance_locked when the instance appearance is locked and the request sets a theme, scale or density. The layout can always be set. A theme naming a palette that does not exist is refused with 422. motion is stored as given, also while the instance does not let users change animations; the browser then ignores it. Omitted, the stored motion is kept.
+         * @description Refused with 403 and code appearance_locked when the instance appearance is locked and the request sets a theme, scale, density or layout. camera_layout can always be set. A theme naming a palette that does not exist is refused with 422. motion is stored as given, also while the instance does not let users change animations; the browser then ignores it. Omitted, the stored motion is kept.
          */
         put: operations["putMySettings"];
         post?: never;
@@ -1823,6 +1823,11 @@ export interface components {
          */
         Density: "comfortable" | "compact";
         /**
+         * @description The page layout. classic is the stacked layout the interface has always had. workspace puts navigation on top and gives the camera page a side panel. wall is for a shared monitor: minimal chrome and full-bleed tiles. Each name selects the browser's layout; the hub stores the name only.
+         * @enum {string}
+         */
+        Layout: "classic" | "workspace" | "wall";
+        /**
          * @description The languages the web interface ships. English is the source of every message.
          * @enum {string}
          */
@@ -1832,6 +1837,8 @@ export interface components {
             scale: components["schemas"]["Scale"] | null;
             /** @description The user's layout density. Null follows the instance (Appearance.default_density). Omitted in a write, the stored value is kept. Refused with 403 appearance_locked while the instance is locked. */
             density?: components["schemas"]["Density"] | null;
+            /** @description The user's page layout. Null follows the instance (Appearance.default_layout). Omitted in a write, the stored value is kept. Refused with 403 appearance_locked while the instance is locked. */
+            layout?: components["schemas"]["Layout"] | null;
             camera_layout: {
                 group_id: components["schemas"]["Identifier"] | null;
                 columns: number | null;
@@ -2128,6 +2135,11 @@ export interface components {
             actions: components["schemas"]["GrantAction"][];
             /** @description The storage node's 24/7 profile as it last reported it. Present for admins only. */
             storage_profile?: components["schemas"]["StorageProfile"];
+            /**
+             * @description The PTZ behavior profile the storage node stores for the camera. Present for admins only, when the node reports one.
+             * @enum {string}
+             */
+            ptz_profile?: "standard" | "timed-step-ptz";
             /** @description Node assignment. Present for admins only. */
             nodes?: {
                 vision_node_id: components["schemas"]["Identifier"] | null;
@@ -2646,6 +2658,8 @@ export interface components {
             default_language?: components["schemas"]["Language"] | null;
             /** @description The density for a user who has not chosen one. Default comfortable. */
             default_density?: components["schemas"]["Density"];
+            /** @description The layout for a user who has not chosen one. Default classic. */
+            default_layout?: components["schemas"]["Layout"];
         };
         /** @description The same document without the contrast metadata, which the hub computes. An omitted motion, time_zone, capture, default_language or default_density keeps the stored one. */
         AppearanceWrite: {
@@ -2667,6 +2681,8 @@ export interface components {
             default_language?: components["schemas"]["Language"] | null;
             /** @description The instance density. An omitted value keeps the stored one (comfortable for a document stored without it). */
             default_density?: components["schemas"]["Density"];
+            /** @description The instance layout. An omitted value keeps the stored one (classic for a document stored without it). */
+            default_layout?: components["schemas"]["Layout"];
         };
         About: {
             /** @constant */

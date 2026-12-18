@@ -4,7 +4,8 @@ import { listCameras, listNodes } from '../api/client.ts';
 import type { CameraCredentials } from '../api/types.ts';
 import { ApplyResult } from '../components/ApplyResult.tsx';
 import { EMPTY_LOGIN, LoginFields, loginBody, loginReady, type LoginInput } from '../components/LoginFields.tsx';
-import { Card, PageTitle } from '../components/ResourceView.tsx';
+import { Card } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { tp, useT, type MessageKey } from '../i18n/index.ts';
 import { canonicalProfile } from '../lib/camera-admin.ts';
 import {
@@ -169,12 +170,12 @@ export function ImportCamerasPage() {
 
   return (
     <>
-      <PageTitle actions={<Link to="/cameras" className="btn">{outcomes ? t('import.backToCameras') : t('common.cancel')}</Link>}>{t('cameras.import')}</PageTitle>
+      <PageHeader actions={<Link to="/cameras" className="btn">{outcomes ? t('import.backToCameras') : t('common.cancel')}</Link>}>{t('cameras.import')}</PageHeader>
 
-      <div className="max-w-4xl space-y-3">
+      <div className="max-w-4xl stack-3">
         <Card title={t('import.step1')}>
-          <div className="space-y-2">
-            <label className="block space-y-1">
+          <div className="stack-2">
+            <label className="block stack-1">
               <span className="text-muted">{t('import.paste')}</span>
               <textarea
                 className="field !h-auto font-mono text-xs"
@@ -203,7 +204,7 @@ export function ImportCamerasPage() {
             </div>
             <details>
               <summary className="cursor-pointer text-accent">{t('import.example')}</summary>
-              <pre className="mt-1 overflow-x-auto rounded border border-line bg-panel2 p-2 text-xs">{EXAMPLE}</pre>
+              <pre className="mt-1 overflow-x-auto rounded-control border border-line bg-panel2 p-2 text-xs">{EXAMPLE}</pre>
             </details>
             <p className="text-xs text-muted">
               {t('import.passwordNote')}
@@ -232,18 +233,18 @@ export function ImportCamerasPage() {
         {parsed.cameras.length > 0 && (
           <>
             <Card title={t('import.step2')}>
-              <div className="space-y-3">
+              <div className="stack-3">
                 {cameras.status === 'loading' && <p className="text-muted">{t('import.loadingCameras')}</p>}
                 {cameras.status !== 'ready' && cameras.status !== 'loading' && (
                   <p role="alert" className="text-danger">{t('import.cameraReadFail')}</p>
                 )}
                 {hasExisting && (
-                  <fieldset className="space-y-2">
+                  <fieldset className="stack-2">
                     <legend className="mb-1 text-muted">{tp('import.hubHas', existing.length)}</legend>
                     <label className="flex items-start gap-2">
                       <input type="radio" name="import-mode" checked={mode === 'merge'} onChange={() => setMode('merge')} />
                       <span>
-                        {t('import.merge')} <span className="rounded bg-panel2 px-1.5 py-0.5 text-xs">{t('import.recommended')}</span>
+                        {t('import.merge')} <span className="rounded-control bg-panel2 px-1.5 py-0.5 text-xs">{t('import.recommended')}</span>
                         <span className="block text-xs text-muted">{t('import.mergeHint')}</span>
                       </span>
                     </label>
@@ -255,7 +256,7 @@ export function ImportCamerasPage() {
                       </span>
                     </label>
                     {mode === 'replace' && (
-                      <div role="alert" className="space-y-2 rounded border border-danger p-2">
+                      <div role="alert" className="stack-2 rounded-control border border-danger p-2">
                         <p className="font-semibold text-danger">{t('import.removes', { what: removals.length === 0 ? t('import.noCamera') : tp('import.removeCount', removals.length) })}</p>
                         {removals.length > 0 && (
                           <>
@@ -273,7 +274,7 @@ export function ImportCamerasPage() {
                 )}
 
                 {needsNode && (
-                  <label className="block space-y-1">
+                  <label className="block stack-1">
                     <span className="text-muted">{t('import.storageNode')}</span>
                     <select className="field" value={defaultNode} onChange={(e) => setNodeChoice(e.target.value)}>
                       {storageNodes.length === 0 && <option value="">{t('import.noStorageNode')}</option>}
@@ -283,16 +284,16 @@ export function ImportCamerasPage() {
                 )}
 
                 {needsLogin && (
-                  <fieldset className="space-y-2">
+                  <fieldset className="stack-2">
                     <legend className="mb-1 text-muted">{t('import.loginNew')}</legend>
                     <label className="flex items-center gap-2"><input type="radio" name="shared" checked={sharedMode === 'none'} onChange={() => setSharedMode('none')} />{t('import.loginNone')}</label>
                     <label className="flex items-center gap-2"><input type="radio" name="shared" checked={sharedMode === 'enter'} onChange={() => setSharedMode('enter')} />{t('import.loginEnter')}</label>
                     <label className="flex items-center gap-2"><input type="radio" name="shared" checked={sharedMode === 'reuse'} onChange={() => setSharedMode('reuse')} />{t('import.loginReuse')}</label>
                     {sharedMode === 'enter' && (
                       <div className="grid gap-2 sm:grid-cols-2">
-                        <label className="block space-y-1"><span className="text-muted">{t('field.userName')}</span>
+                        <label className="block stack-1"><span className="text-muted">{t('field.userName')}</span>
                           <input className="field" value={sharedUser} onChange={(e) => setSharedUser(e.target.value)} autoComplete="off" /></label>
-                        <label className="block space-y-1"><span className="text-muted">{t('field.password')}</span>
+                        <label className="block stack-1"><span className="text-muted">{t('field.password')}</span>
                           <input className="field" type="password" value={sharedPass} onChange={(e) => setSharedPass(e.target.value)} autoComplete="new-password" /></label>
                       </div>
                     )}
@@ -321,7 +322,7 @@ export function ImportCamerasPage() {
               <p className="mb-2 text-xs text-muted">
                 {t('import.previewNote')}
               </p>
-              <div className="overflow-x-auto rounded-lg border border-line">
+              <div className="overflow-x-auto rounded-card border border-line">
                 <table className="w-full text-left table-stack">
                   <caption className="sr-only">{t('import.previewCaption')}</caption>
                   <thead className="text-xs uppercase text-muted">
@@ -353,9 +354,9 @@ export function ImportCamerasPage() {
 
         {outcomes && outcomes.length > 0 && (
           <Card title={t('import.result')}>
-            <ul aria-label={t('import.resultsAria')} className="space-y-2">
+            <ul aria-label={t('import.resultsAria')} className="stack-2">
               {outcomes.map((r) => (
-                <li key={`${r.action}-${r.id}`} className="rounded border border-line p-2">
+                <li key={`${r.action}-${r.id}`} className="rounded-control border border-line p-2">
                   <p>
                     <span className="font-medium">{r.name || r.id}</span> <span className="text-muted">({t(ACTION_TEXT[r.action])})</span>:{' '}
                     <span className={r.status === 'done' ? 'text-ok' : 'text-danger'}>{t(STATUS_TEXT[r.status])}</span>
@@ -366,9 +367,9 @@ export function ImportCamerasPage() {
               ))}
             </ul>
             {needLogin.length > 0 && !busy && (
-              <div className="mt-3 space-y-3">
+              <div className="mt-3 stack-3">
                 {needLogin.map((r) => (
-                  <fieldset key={r.id} className="space-y-2 rounded border border-line p-2">
+                  <fieldset key={r.id} className="stack-2 rounded-control border border-line p-2">
                     <legend className="px-1 text-muted">{r.name || r.id}</legend>
                     <LoginFields
                       name={`retry-${r.id}`}
@@ -429,7 +430,7 @@ function PreviewRow({ item, sharedLogin }: { item: PlanItem; sharedLogin: boolea
         {item.errors.length + item.warnings.length === 0 ? (
           <span className="text-muted">-</span>
         ) : (
-          <ul className="space-y-1 text-xs">
+          <ul className="stack-1 text-xs">
             {item.errors.map((m) => <li key={m} className="text-danger"><strong>{t('import.error')}</strong> {m}</li>)}
             {item.warnings.map((m) => <li key={m} className="text-muted"><strong>{t('import.warning')}</strong> {m}</li>)}
           </ul>

@@ -69,9 +69,12 @@ the ones the hub accepts today. An admin sees every camera without grants.
   when an ONVIF port answers. A save without a port is refused with a plain sentence, and the
   wizard stays open so the address can be fixed. The stream test is kept per profile: a failed
   main test does not block saving with the sub profile.
-- On the camera page: edit the name, profile and address, replace the login, and remove the camera. The
+- On the camera page: edit the name, profile, PTZ behavior and address, replace the login, and remove the camera. The
   page does not know the stored address, so a host change shows the login fields only after the hub
-  refuses the save with `login_required`; a port or path change needs no login.
+  refuses the save with `login_required`; a port or path change needs no login. The hub does not return
+  the stored `ptz_profile` (admins get it when the storage node reports one). The select shows that value;
+  without one it starts at "No change". The form sends `ptz_profile` only when the choice differs from the
+  stored value.
   Removal keeps the footage under retention, and the confirmation says so.
 - Import from TOML (see "Import configuration").
 - The login is write-only. It goes with the probe, the test and the save, is shown nowhere,
@@ -190,8 +193,9 @@ start the next run at that wall-clock time, and the playback state (playing or p
 The tag is read from the playlist text in `LEVEL_LOADED` (`src/lib/archiveRun.ts`, `parseNextTag`);
 a playlist without it ends as before, and a NEXT that is not after the run's start is ignored so
 the player cannot loop. Live streams never continue this way. The timeline draws recorded time whose
-interval has `audio_complete: false` with a striped fill and a legend entry; a missing flag counts as
-complete audio, and `null` (no audio track, played video-only by the hub) counts as incomplete.
+interval has `audio_complete: false` as a thin muted lane under the bar, with a crossed speaker mark where
+each stretch starts, and a "no audio" legend entry (`src/components/CoverageBar.tsx`); a missing flag
+counts as complete audio, and `null` (no audio track, played video-only by the hub) counts as incomplete.
 
 **Playing a clip.** A marker or a click on a clip plays the clip file itself, the main stream
 in full HD (FHD), with its sound and the browser's controls. Stepping inside the clip stays on
@@ -342,7 +346,18 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
   `--control-h`, `--radius`, `--btn-px`, `--btn-gap`, `--field-px`) and the shared classes (`.btn`,
   `.field`, `.tile-grid`, the shell header and side menu) read them; components do not fork by density.
   `public/appearance-boot.js` applies the cached density before the bundle loads.
-- Settings > Appearance, admin: the instance theme, text size, density, a custom accent, the lock, and up
+- Layout: `classic` (the stacked pages the interface has always had), `workspace` or `wall`. The user's choice
+  is `layout` in `PUT /me/settings` (null follows the instance); the instance default is `default_layout`.
+  `resolve.ts` picks the value and the provider sets `data-layout` on `<html>`. The layouts are CSS-first
+  (`src/styles/layouts.css`) and share the same data and requests as classic; only the camera page and the
+  live grid have their own view components. `workspace` keeps the navigation in a top bar, promotes the first
+  live tile on the live page (focus wall, no remount), and puts clips, PTZ and details in a side panel on the
+  camera page. `wall` runs the video full screen with the header and controls hidden until pointer or focus
+  activity (Escape hides them, or closes the clips and PTZ drawer first). Phones (below 640px) always use classic. The workspace layout uses a top bar, so the Side menu
+  setting is disabled there.
+  The wall layout implies compact spacing when the user has no density of their own. A locked instance applies
+  the instance layout.
+- Settings > Appearance, admin: the instance theme, text size, density, page layout, a custom accent, the lock, and up
   to 8 palettes with 10 colors each (`src/pages/InstanceAppearanceSettings.tsx`). The palette editor
   saves the whole list with `PUT /settings/appearance`. When the hub refuses a color for contrast, the
   message appears next to the token it names; the form keeps the draft so the color can be corrected.
@@ -382,7 +397,7 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
 | Route | Page | Roles | Hub routes it reads |
 | --- | --- | --- | --- |
 | `/` | Live grid | all | `GET /cameras`, `POST /cameras/{id}/live`, `DELETE /live-sessions/{id}` |
-| `/recordings` | Camera picker | all | `GET /cameras` |
+| `/recordings`, `/recordings/*` | Redirect to `/` (Live); the camera page holds the recordings | all | none |
 | `/camera/{id}` | Camera page: player, timeline, transport, recording, PTZ, Recent clips | all | `GET /cameras/{id}`, `/coverage`, `/playlist`, `/live`, `GET /cameras/{id}/clips`, `POST`, `GET`, `DELETE /cameras/{id}/capture`, `GET /events`, `GET /exports`, `POST /cameras/{id}/ptz/control`, `POST /cameras/{id}/ptz`, `GET /cameras/{id}/presets` |
 | `/media` | Clip files of every camera you may open, newest first, by day. A card plays in place | all | `GET /cameras`, `GET /cameras/{id}/clips`, `GET /media/{id}` |
 | `/events` | Events with camera and severity filters | all | `GET /events` |

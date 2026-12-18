@@ -447,7 +447,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
         </div>
       )}
       {silentRun && (
-        <p className="pointer-events-none absolute bottom-2 left-2 z-10 rounded bg-black/60 px-2 py-1 text-xs text-white" role="note">
+        <p className="pointer-events-none absolute bottom-2 left-2 z-10 rounded-control bg-black/60 px-2 py-1 text-xs text-white" role="note">
           {tr('player.noAudio')}
         </p>
       )}

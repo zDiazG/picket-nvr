@@ -23,6 +23,9 @@
     if (c.density === 'comfortable' || c.density === 'compact') {
       root.dataset.density = c.density;
     }
+    if (c.layout === 'classic' || c.layout === 'workspace' || c.layout === 'wall') {
+      root.dataset.layout = c.layout;
+    }
     if (typeof c.scale === 'number' && c.scale >= 85 && c.scale <= 130) {
       root.style.setProperty('font-size', c.scale + '%');
     }

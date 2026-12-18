@@ -28,29 +28,31 @@ afterEach(() => {
   root.removeAttribute('style');
   delete root.dataset.themeBase;
   delete root.dataset.density;
+  delete root.dataset.layout;
 });
 
 describe('applyAppearance', () => {
   it('writes the token variables, base, scale and color scheme', () => {
-    applyAppearance({ base: 'amoled', tokens: BUILTIN_TOKENS.amoled, scale: 110, density: 'compact' });
+    applyAppearance({ base: 'amoled', tokens: BUILTIN_TOKENS.amoled, scale: 110, density: 'compact', layout: 'classic' });
     expect(root.style.getPropertyValue('--tok-bg')).toBe('#000000');
     expect(root.style.getPropertyValue('--tok-accent-text')).toBe(BUILTIN_TOKENS.amoled.accent_text);
     expect(root.dataset.themeBase).toBe('amoled');
     expect(root.style.getPropertyValue('font-size')).toBe('110%');
     expect(root.style.getPropertyValue('color-scheme')).toBe('dark');
     expect(root.dataset.density).toBe('compact');
+    expect(root.dataset.layout).toBe('classic');
     expect(tokenVar('accent_text')).toBe('--tok-accent-text');
   });
 
   it('ignores a token that is not a six-digit hex color', () => {
-    applyAppearance({ base: 'graphite', tokens: { ...BUILTIN_TOKENS.graphite, bg: 'red; x:y' }, scale: 100, density: 'comfortable' });
+    applyAppearance({ base: 'graphite', tokens: { ...BUILTIN_TOKENS.graphite, bg: 'red; x:y' }, scale: 100, density: 'comfortable', layout: 'classic' });
     expect(root.style.getPropertyValue('--tok-bg')).toBe('');
   });
 });
 
 describe('appearance cache', () => {
   it('round-trips the resolved tokens and ignores a damaged entry', () => {
-    writeCache({ base: 'light', tokens: BUILTIN_TOKENS.light, scale: 95, density: 'compact' });
+    writeCache({ base: 'light', tokens: BUILTIN_TOKENS.light, scale: 95, density: 'compact', layout: 'classic' });
     expect(readCache()).toMatchObject({ v: 1, base: 'light', scale: 95, density: 'compact', tokens: BUILTIN_TOKENS.light });
     localStorage.setItem(CACHE_KEY, '{not json');
     expect(readCache()).toBeNull();
@@ -59,12 +61,24 @@ describe('appearance cache', () => {
 
 describe('first-paint script', () => {
   it('applies the cached appearance before the bundle runs', () => {
-    writeCache({ base: 'graphite', tokens: { ...BUILTIN_TOKENS.graphite, accent: '#123456' }, scale: 120, density: 'compact' });
+    writeCache({ base: 'graphite', tokens: { ...BUILTIN_TOKENS.graphite, accent: '#123456' }, scale: 120, density: 'compact', layout: 'classic' });
     new Function(BOOT)();
     expect(root.dataset.themeBase).toBe('graphite');
     expect(root.dataset.density).toBe('compact');
     expect(root.style.getPropertyValue('--tok-accent')).toBe('#123456');
     expect(root.style.getPropertyValue('font-size')).toBe('120%');
+  });
+
+  it('sets the cached layout, and leaves the layout unset for an entry written before layouts', () => {
+    writeCache({ base: 'graphite', tokens: BUILTIN_TOKENS.graphite, scale: 100, density: 'compact', layout: 'wall' });
+    new Function(BOOT)();
+    expect(root.dataset.layout).toBe('wall');
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ v: 1, base: 'light', tokens: BUILTIN_TOKENS.light, scale: 100 }));
+    new Function(BOOT)();
+    expect(root.dataset.layout).toBe('wall');
+    delete root.dataset.layout;
+    new Function(BOOT)();
+    expect(root.dataset.layout).toBeUndefined();
   });
 
   it('treats an entry without density as comfortable and ignores an unknown density', () => {

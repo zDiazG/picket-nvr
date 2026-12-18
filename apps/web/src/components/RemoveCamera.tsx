@@ -45,16 +45,16 @@ export function RemoveCamera({ camera, onRemoved }: { camera: Camera; onRemoved:
     <div className="mt-3">
       <Card title={t('remove.title')}>
         {!asking ? (
-          <div className="space-y-2">
+          <div className="stack-2">
             <p className="text-muted">{t('remove.body')}</p>
             <button ref={opener} type="button" className="btn" onClick={() => setAsking(true)}>
               {t('remove.open')}
             </button>
           </div>
         ) : (
-          <div role="group" aria-labelledby="remove-title" className="space-y-3">
+          <div role="group" aria-labelledby="remove-title" className="stack-3">
             <h3 id="remove-title" className="font-semibold">{t('remove.question', { name: camera.name })}</h3>
-            <ul className="list-disc space-y-1 pl-5">
+            <ul className="list-disc stack-1 pl-5">
               <li>{t('remove.item1')}</li>
               <li>{t('remove.item2')}</li>
               <li><strong>{t('remove.footageStays')}</strong> {t('remove.item3')}</li>

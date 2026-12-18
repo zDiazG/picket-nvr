@@ -4,6 +4,7 @@ import { useT } from '../i18n/index.ts';
 import { ClipIcon } from './ClipIcon.tsx';
 import { Thumb } from './Thumb.tsx';
 import { HlsPlayer } from './HlsPlayer.tsx';
+import { Icon } from './Icon.tsx';
 
 interface Props {
   clip: ClipItem;
@@ -30,7 +31,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
   return (
     <article
       data-kind={clip.kind}
-      className={`overflow-hidden rounded-lg border bg-panel transition-colors hover:border-accent/60 ${continuous ? 'border-line border-l-4 border-l-cont' : 'border-line'}`}
+      className={`overflow-hidden rounded-card border bg-panel transition-colors hover:border-accent/60 ${continuous ? 'border-line border-l-4 border-l-cont' : 'border-line'}`}
     >
       <div className="relative aspect-video">
         {active && clip.playUrl && clip.playsAs === 'hls' ? (
@@ -41,17 +42,17 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
           <Thumb url={clip.thumbUrl ?? clip.playUrl} className="absolute inset-0 h-full w-full">
             <button type="button" onClick={onToggle} className="group absolute inset-0 grid place-items-center text-white" aria-label={t('clip.playAria', { heading })}>
               <span className="grid h-12 w-12 place-items-center rounded-full bg-black/45 ring-1 ring-white/50 backdrop-blur-sm transition-transform duration-150 group-hover:scale-110 group-hover:bg-black/60">
-                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M8 5l11 7-11 7z" /></svg>
+                <Icon name="play" size={24} fill />
               </span>
             </button>
             {continuous && (
-              <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded bg-cont px-1.5 py-0.5 text-[11px] font-semibold text-on-status" data-testid="badge-247">
-                <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" fill="currentColor" /></svg>
+              <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-control bg-cont px-1.5 py-0.5 text-1 font-semibold text-on-status" data-testid="badge-247">
+                <Icon name="dot" size={16} fill />
                 {t('clip.continuousSd')}
               </span>
             )}
             {lengthText && (
-              <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white">
+              <span className="pointer-events-none absolute bottom-2 right-2 rounded-control bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-white">
                 {lengthText}
               </span>
             )}
@@ -68,7 +69,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
         </div>
         {continuous && (
           <Link
-            className="btn !min-h-7 !px-2 text-xs"
+            className="btn btn-sm !px-2 text-xs"
             to={`/camera/${encodeURIComponent(clip.cameraId)}?at=${encodeURIComponent(new Date(clip.startMs).toISOString())}`}
             aria-label={t('clip.timelineAria', { heading })}
           >
@@ -76,7 +77,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
           </Link>
         )}
         {clip.downloadUrl && (
-          <a className="btn !min-h-7 !px-2 text-xs" href={clip.downloadUrl} download aria-label={t('clip.downloadAria', { heading })}>
+          <a className="btn btn-sm !px-2 text-xs" href={clip.downloadUrl} download aria-label={t('clip.downloadAria', { heading })}>
             {t('clip.download')}
           </a>
         )}

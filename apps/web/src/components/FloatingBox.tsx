@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
 import { anchors, clampBox, defaultBox, edgeOf, nearestAnchor, resizeSide, snapBox, type Area, type Box, type Edge } from '../lib/float.ts';
+import { Icon, type IconName } from './Icon.tsx';
 
 interface Props {
   /** Where the panel was left. Null: the middle of the bottom of the page at the default width. */
@@ -49,7 +50,7 @@ function useArea(): Area {
 }
 
 const AWAY: Record<Edge, string> = { bottom: 'translate-y-3', top: '-translate-y-3', left: '-translate-x-3', right: 'translate-x-3' };
-const CHEVRON: Record<Edge, string> = { bottom: 'M6 15l6-6 6 6', top: 'M6 9l6 6 6-6', left: 'M9 6l6 6-6 6', right: 'M15 6l-6 6 6 6' };
+const CHEVRON: Record<Edge, IconName> = { bottom: 'chevron-up', top: 'chevron-down', left: 'chevron-right', right: 'chevron-left' };
 
 /**
  * A panel that floats over the page. It moves freely by its header and drops on a snap point
@@ -124,7 +125,7 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
           {anchors(live.w, h, area).map((p) => (
             <div
               key={p.id}
-              className={`absolute rounded-lg border border-dashed transition-colors duration-150 ${near?.id === p.id ? 'border-accent bg-accent/15' : 'border-white/30'}`}
+              className={`absolute rounded-card border border-dashed transition-colors duration-150 ${near?.id === p.id ? 'border-accent bg-accent/15' : 'border-white/30'}`}
               style={{ left: p.x, top: p.y, width: live.w, height: h }}
             />
           ))}
@@ -139,7 +140,7 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
         onPointerLeave={() => onHold?.(false)}
         onFocus={() => onHold?.(true)}
         onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && onHold?.(false)}
-        className={`fixed z-40 select-none space-y-2 rounded-lg border border-line bg-panel p-2 shadow-xl ${
+        className={`fixed z-40 select-none stack-2 rounded-card border border-line bg-panel p-2 shadow-overlay ${
           dragging ? '' : 'transition-[left,top,width,opacity,translate] duration-200'
         } ${open ? 'opacity-100' : `pointer-events-none opacity-0 ${AWAY[edge]}`}`}
       >
@@ -154,16 +155,14 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
         <div className="fixed z-40" style={tabPlace}>
           <button
             type="button"
-            className={`reveal flex items-center gap-1 border border-line bg-panel/90 px-2 py-1 text-xs font-semibold text-muted shadow-lg backdrop-blur hover:text-fg ${tabShape} ${
+            className={`reveal flex items-center gap-1 border border-line bg-panel/90 px-2 py-1 text-xs font-semibold text-muted shadow-pop backdrop-blur hover:text-fg ${tabShape} ${
               edge === 'left' || edge === 'right' ? 'flex-col' : ''
             }`}
             onClick={onOpen}
             aria-label={t('floating.show', { label: label.toLowerCase() })}
             title={t('floating.show', { label: label.toLowerCase() })}
           >
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d={CHEVRON[edge]} />
-            </svg>
+            <Icon name={CHEVRON[edge]} size={16} />
             <span className={edge === 'left' || edge === 'right' ? '[writing-mode:vertical-rl]' : ''}>{tab}</span>
           </button>
         </div>

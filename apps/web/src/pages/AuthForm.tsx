@@ -83,8 +83,8 @@ export function Field({ label, name, value, onChange, type = 'text', required = 
   const hintId = useId();
   const lower = type === 'email' || (type === 'text' && (name === 'user_name' || name === 'setup_token'));
   return (
-    <div className="space-y-1">
-      <label className="block space-y-1">
+    <div className="stack-1">
+      <label className="block stack-1">
         <span className="text-muted">{label}</span>
         <input
           className="field"
@@ -124,8 +124,8 @@ export function AuthLayout({ title, intro, submitLabel, busy, error, onSubmit, c
   }
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-8">
-      <div className="w-full max-w-sm space-y-3">
-        <form onSubmit={submit} className="space-y-4 rounded-lg border border-line bg-panel p-5" aria-labelledby="auth-title">
+      <div className="w-full max-w-sm stack-3">
+        <form onSubmit={submit} className="stack-4 rounded-card border border-line bg-panel p-5" aria-labelledby="auth-title">
           <div className="text-lg">
             <Brand />
           </div>
@@ -153,7 +153,7 @@ export function AuthLayout({ title, intro, submitLabel, busy, error, onSubmit, c
 export function AuthMessage({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-8">
-      <section className="w-full max-w-sm space-y-4 rounded-lg border border-line bg-panel p-5" aria-labelledby="auth-title">
+      <section className="w-full max-w-sm stack-4 rounded-card border border-line bg-panel p-5" aria-labelledby="auth-title">
         <div className="text-lg">
           <Brand />
         </div>

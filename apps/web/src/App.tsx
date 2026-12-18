@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { HashRouter, Route, Routes } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth.tsx';
 import { Shell } from './components/Shell.tsx';
 import { Guard } from './components/Guard.tsx';
@@ -23,7 +23,6 @@ const CameraDetailRoute = lazy(() => import('./pages/CamerasPage.tsx').then((m) 
 const ImportCamerasPage = lazy(() => import('./pages/ImportCamerasPage.tsx').then((m) => ({ default: m.ImportCamerasPage })));
 const EventsPage = lazy(() => import('./pages/EventsPage.tsx').then((m) => ({ default: m.EventsPage })));
 const ExportsPage = lazy(() => import('./pages/ExportsPage.tsx').then((m) => ({ default: m.ExportsPage })));
-const RecordingsPage = lazy(() => import('./pages/RecordingsPage.tsx').then((m) => ({ default: m.RecordingsPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage.tsx').then((m) => ({ default: m.SettingsPage })));
 const SystemPage = lazy(() => import('./pages/SystemPage.tsx').then((m) => ({ default: m.SystemPage })));
 const UsersPage = lazy(() => import('./pages/UsersPage.tsx').then((m) => ({ default: m.UsersPage })));
@@ -55,7 +54,7 @@ function Screens() {
     case 'error':
       return (
         <Centered>
-          <div className="space-y-3">
+          <div className="stack-3">
             <p role="alert" className="text-danger">{state.message}</p>
             <button type="button" className="btn" onClick={() => void refresh()}>{t('common.tryAgain')}</button>
           </div>
@@ -69,7 +68,7 @@ function Screens() {
       if (state.me.session.state === 'password_change_required') return <ChangePasswordPage />;
       return (
         <Centered>
-          <div className="space-y-3">
+          <div className="stack-3">
             <p>{t('app.oneTimeCode')}</p>
             <button type="button" className="btn" onClick={() => void signOut()}>{t('common.signOut')}</button>
           </div>
@@ -83,7 +82,9 @@ function Screens() {
             <Suspense fallback={<p className="text-muted">{t('common.loading')}</p>}>
             <Routes>
               <Route path="/" element={<LivePage />} />
-              <Route path="/recordings" element={<RecordingsPage />} />
+              {/* Recordings moved under Live: the old entry point redirects, replacing its history entry. */}
+              <Route path="/recordings" element={<Navigate to="/" replace />} />
+              <Route path="/recordings/*" element={<Navigate to="/" replace />} />
               <Route path="/camera/:id" element={<CameraRoute />} />
               <Route path="/media" element={<MediaPage />} />
               <Route path="/events" element={<EventsPage />} />

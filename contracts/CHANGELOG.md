@@ -41,6 +41,11 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub layout: `Layout` (`classic`, `workspace` or `wall`). `Appearance.default_layout` and its write field
+  (default `classic`) set the instance layout; `UserSettings.layout` (null follows the instance) is the
+  user's choice. Both are optional in writes, and an omitted value keeps the stored one. `locked` covers
+  layout too: `PUT /me/settings` refuses a layout with 403 `appearance_locked` while the instance is
+  locked. `camera_layout` is unchanged and can always be set.
 - Storage OpenAPI, hub OpenAPI and the storage configuration schema: an optional camera setting
   `ptz_profile` (`PtzProfile`: `standard` or `timed-step-ptz`) names the PTZ behavior of a camera.
   `standard` is the default when the setting is absent. Storage `Camera` returns it, `CameraCreate`,

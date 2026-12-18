@@ -28,13 +28,13 @@ export function ApplyResult({ result, doing }: { result: CameraApplyResult; doin
         ? t('apply.partial', { doing })
         : t('apply.none', { doing });
   return (
-    <div role={result.status === 'complete' ? 'status' : 'alert'} className="space-y-2">
+    <div role={result.status === 'complete' ? 'status' : 'alert'} className="stack-2">
       <p className={tone}>{headline}</p>
-      <ul aria-label={tr('apply.nodesAria')} className="space-y-1">
+      <ul aria-label={tr('apply.nodesAria')} className="stack-1">
         {result.nodes.map((n) => {
           const detail = describeNodeResult(n.code, n.message);
           return (
-            <li key={`${n.role}-${n.node_id}`} className="rounded border border-line px-2 py-1">
+            <li key={`${n.role}-${n.node_id}`} className="rounded-control border border-line px-2 py-1">
               <span className="font-medium">{n.node_id}</span> <span className="text-muted">({labelFor(tr, NODE_ROLE, n.role)})</span>:{' '}
               <span className={n.outcome === 'accepted' ? 'text-ok' : 'text-danger'}>{tr(OUTCOME[n.outcome])}</span>
               {n.code && <span className="text-muted"> [{n.code}]</span>}

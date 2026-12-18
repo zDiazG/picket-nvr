@@ -4,7 +4,8 @@ import { eventThumbnailUrl, listCameras, listEvents } from '../api/client.ts';
 import type { Severity } from '../api/types.ts';
 import { formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
-import { PageTitle, ResourceView } from '../components/ResourceView.tsx';
+import { ResourceView } from '../components/ResourceView.tsx';
+import { PageHeader } from '../components/PageHeader.tsx';
 import { useT, type MessageKey } from '../i18n/index.ts';
 import { DETECT_CLASS, labelFor } from '../i18n/labels.ts';
 
@@ -31,7 +32,7 @@ export function EventsPage() {
 
   return (
     <>
-      <PageTitle>{t('nav.events')}</PageTitle>
+      <PageHeader>{t('nav.events')}</PageHeader>
       <div className="mb-3 flex flex-wrap gap-2">
         <label className="flex items-center gap-2 text-muted">
           {t('camera.login.camera')}
@@ -58,15 +59,15 @@ export function EventsPage() {
             <p className="text-muted">{t('events.none')}</p>
           ) : (
             <>
-              <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]" aria-label={t('nav.events')}>
+              <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card-min)),1fr))]" aria-label={t('nav.events')}>
                 {page.events.map((e) => (
-                  <li key={e.id} className={`overflow-hidden rounded-lg border border-line bg-panel ${e.reviewed ? 'opacity-60' : ''}`}>
+                  <li key={e.id} className={`overflow-hidden rounded-card border border-line bg-panel ${e.reviewed ? 'opacity-60' : ''}`}>
                     {e.has_thumbnail ? (
                       <img src={eventThumbnailUrl(e.id)} alt="" loading="lazy" className="aspect-video w-full bg-panel2 object-cover" />
                     ) : (
                       <div className="aspect-video w-full bg-panel2" aria-hidden="true" />
                     )}
-                    <div className="space-y-0.5 px-3 py-2">
+                    <div className="stack-half px-3 py-2">
                       <p className="font-medium">
                         <span className={e.severity === 'alert' ? 'text-unc' : 'text-muted'}>{t(SEVERITY_LABEL[e.severity])}</span> · {labelFor(t, DETECT_CLASS, e.label)}
                       </p>

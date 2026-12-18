@@ -50,7 +50,7 @@ export function ReserveBar({ free, reserve }: { free: number; reserve: number })
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct}
-      className="h-2 w-full overflow-hidden rounded bg-panel2"
+      className="h-2 w-full overflow-hidden rounded-control bg-panel2"
     >
       <div className={`h-full ${low ? 'bg-danger' : 'bg-ok'}`} style={{ width: `${pct}%` }} />
     </div>
