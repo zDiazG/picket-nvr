@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import media, recovery, root as root_checks
+from . import fmp4, media, recovery, root as root_checks
 from .ids import valid_camera_id
 from .publish import FAILPOINTS, publish_segment
 
@@ -50,6 +50,12 @@ AUDIO_SILENT_SEGMENTS = 2      # this many segments without sound from an audio 
 AUDIO_RECHECK_S = 300.0        # a run without audio asks again this often whether the main stream has it
 AUDIO_PROBE_S = 20             # how long the audio probe may take; a main stream nobody reads takes about 8 s to open
 
+
+# The picture of the segment being written must advance within this time, or the child is
+# restarted. A camera's keyframes come every few tens of seconds and the picture advances on each,
+# so this is about twice the longest interval seen. Sound that keeps arriving does not count.
+VIDEO_STALL_S = 90.0
+VIDEO_STALLS_BEFORE_VIDEO_ONLY = 2   # restarts in a row, with sound, before the next run goes without it
 
 SUPERVISE_RESET_S = 60.0   # a recorder that ran this long before failing starts its backoff over
 AUDIO_STALL_RESTARTS = 3   # restarts in a row for sound that does not arrive; a segment with sound resets the count
@@ -133,6 +139,8 @@ class CameraRecorder:
         self.stats = Stats()
         # No new segment bytes for this long: the child is alive but the source is dead.
         self.stall_seconds = stall_seconds if stall_seconds is not None else 2 * segment_seconds + STALL_MARGIN_S
+        self.video_stall_seconds = VIDEO_STALL_S
+        self.video_stalls = 0       # picture stalls in a row that ended a run
         self.terminate_grace = TERMINATE_GRACE_S
         # Per-camera staging, so one camera's reconcile never touches another's work.
         self.staging = root / ".staging" / camera_id
@@ -308,6 +316,8 @@ class CameraRecorder:
         offset = 0
         try:
             last_progress, last_change = self._progress(run_id), time.monotonic()
+            last_picture = self._picture(run_id)
+            last_picture_change = last_change
             while proc.poll() is None and not halted():
                 offset = self._publish_listed(listing, offset)
                 time.sleep(0.2)
@@ -317,6 +327,14 @@ class CameraRecorder:
                     last_progress, last_change = current, now
                 elif now - last_change > self.stall_seconds:
                     why = "stalled"
+                    break
+                # Bytes grow with the sound too, so a picture that stopped while the sound went on
+                # passes the check above. The picture has its own clock.
+                picture = self._picture(run_id)
+                if picture is not None and picture != last_picture:
+                    last_picture, last_picture_change = picture, now
+                elif picture is not None and now - last_picture_change > self.video_stall_seconds:
+                    why = "video stalled"
                     break
                 if self._sound_changed():
                     why = "sound changed"
@@ -333,6 +351,7 @@ class CameraRecorder:
                 why = "stopped"
             self._terminate(proc)
             offset = self._publish_listed(listing, offset)
+            self._note_picture_stall(why)
         finally:
             self._terminate(proc)   # any exit path, including an exception from publication
             reader.join(timeout=5)
@@ -341,6 +360,39 @@ class CameraRecorder:
             if errors:
                 self.stats.last_error = errors[-1][:200]
         return proc.returncode, why
+
+    def _picture(self, run_id: str) -> tuple[str, float | None] | None:
+        """The newest segment file of this run and how far its picture reaches, in seconds. None when
+        there is no file yet or its boxes cannot be read right now (no verdict on this poll)."""
+        newest = None
+        try:
+            with os.scandir(self.staging) as entries:
+                for entry in entries:
+                    if entry.name.startswith(run_id) and entry.name.endswith(".mp4"):
+                        if newest is None or entry.name > newest:
+                            newest = entry.name
+        except OSError:
+            return None
+        if newest is None:
+            return None
+        try:
+            reached = fmp4.written_seconds(self.staging / newest).get("video")
+        except media.MediaError:
+            return None
+        return newest, None if reached is None else round(reached, 3)
+
+    def _note_picture_stall(self, why: str) -> None:
+        """A picture stall with sound running is retried without sound after a few in a row: the
+        picture never waits for the sound source."""
+        if why != "video stalled":
+            self.video_stalls = 0
+            return
+        self.video_stalls += 1
+        self.stats.events.append(f"picture stalled while recording; restart {self.video_stalls}")
+        if self.audio_on_run and self.video_stalls >= VIDEO_STALLS_BEFORE_VIDEO_ONLY:
+            self.audio_hold_until = self.clock() + AUDIO_RECHECK_S
+            self.video_stalls = 0
+            self.stats.events.append("picture stalled with sound; next run without sound")
 
     def _want_audio(self) -> bool:
         """Read the sound from the audio source when it has any; the picture never waits for it."""
