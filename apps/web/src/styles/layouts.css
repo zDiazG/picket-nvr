@@ -56,7 +56,9 @@
     order: -1;
   }
   :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] > li[data-focused] .tile-media {
-    width: min(100%, calc((100dvh - 13rem) * 16 / 9));
+    /* The width sets the height (16:9), and the height leaves room for the header, the top bar,
+       the tile's name row and one row of the strip, so the strip stays on screen without scrolling. */
+    width: min(100%, calc((100dvh - 24rem) * 16 / 9));
     margin-inline: auto;
   }
 
@@ -124,14 +126,29 @@
   :root[data-layout='wall'] main {
     padding: 3rem 0 0;
   }
-  :root[data-layout='wall'] main:has(.tile-grid),
   :root[data-layout='wall'] main:has(.wall-camera) {
     padding-top: 0;
   }
-  /* auto-fit, not auto-fill: a short row of tiles stretches across the screen instead of leaving empty tracks. */
+  /* The tiles fill the screen below the header: the rows share the height, so two cameras fill
+     it, and more cameras split it. auto-fit, not auto-fill: a short row stretches across the screen. */
   :root[data-layout='wall'] ul.tile-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    height: calc(100dvh - 3rem);
     gap: 0;
+  }
+  :root[data-layout='wall'] .tile-item {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  :root[data-layout='wall'] .tile-media {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    aspect-ratio: auto;
   }
   /* Name overlay at the bottom. The right padding keeps it clear of the picture's audio control. */
   :root[data-layout='wall'] .tile-info {
