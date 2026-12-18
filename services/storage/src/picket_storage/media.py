@@ -19,16 +19,17 @@ class MediaError(RuntimeError):
 
 @dataclass(frozen=True)
 class Probe:
-    duration_s: float
+    duration_s: float          # the container: the longer of its tracks
     video_codec: str
     audio_codec: str | None
+    video_duration_s: float    # the picture: when the video track ends; the container's when unknown
 
 
 def probe(path: Path, timeout: float = 60.0) -> Probe:
     """Container duration and codecs from ffprobe. Raises MediaError on any failure."""
     try:
         out = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name",
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,duration",
              "-of", "json", str(path)],
             capture_output=True, text=True, timeout=timeout, check=True,
         ).stdout
@@ -46,10 +47,18 @@ def probe(path: Path, timeout: float = 60.0) -> Probe:
         raise MediaError("no duration") from exc
     if duration <= 0:
         raise MediaError("non-positive duration")
+    picture = duration
+    try:
+        picture = float(video[0]["duration"])
+    except (KeyError, TypeError, ValueError):
+        pass
+    if not picture > 0:
+        picture = duration
     return Probe(
         duration_s=duration,
         video_codec=str(video[0].get("codec_name", "")),
         audio_codec=str(audio[0]["codec_name"]) if audio else None,
+        video_duration_s=min(picture, duration),
     )
 
 

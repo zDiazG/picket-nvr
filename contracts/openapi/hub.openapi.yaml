@@ -5319,6 +5319,10 @@ components:
         storage_profile:
           description: The storage node's 24/7 profile as it last reported it. Present for admins only.
           $ref: "#/components/schemas/StorageProfile"
+        ptz_profile:
+          description: The PTZ behavior profile the storage node stores for the camera. Present for admins only, when the node reports one.
+          type: string
+          enum: [standard, timed-step-ptz]
         nodes:
           description: Node assignment. Present for admins only.
           type: object

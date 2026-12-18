@@ -447,6 +447,9 @@ def create_app(config: Config) -> FastAPI:
                 "capabilities": await hub.ptz.capabilities(camera_id), "state": state, "actions": actions}
         if session.user.is_admin and row and row["storage_profile"]:
             body["storage_profile"] = row["storage_profile"]
+        profile = hub.ptz.profile_of(camera_id)   # read after capabilities() refreshed the node's list
+        if session.user.is_admin and profile:
+            body["ptz_profile"] = profile
         return body
 
     @api.get("/cameras")

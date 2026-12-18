@@ -2135,6 +2135,11 @@ export interface components {
             actions: components["schemas"]["GrantAction"][];
             /** @description The storage node's 24/7 profile as it last reported it. Present for admins only. */
             storage_profile?: components["schemas"]["StorageProfile"];
+            /**
+             * @description The PTZ behavior profile the storage node stores for the camera. Present for admins only, when the node reports one.
+             * @enum {string}
+             */
+            ptz_profile?: "standard" | "timed-step-ptz";
             /** @description Node assignment. Present for admins only. */
             nodes?: {
                 vision_node_id: components["schemas"]["Identifier"] | null;

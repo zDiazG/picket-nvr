@@ -161,7 +161,10 @@ every tick (60 seconds by default). Recording continues in the meantime.
   to three; a segment with sound resets the count. The check counts packets with ffprobe
   after each publication.
 - A child is restarted when no new bytes arrive for two segment lengths plus 30
-  seconds. The RTSP socket timeout is 15 seconds. A child that exits is restarted after
+  seconds. The picture has its own clock: when the picture of the segment being written
+  does not advance for 90 seconds, the child is restarted even if sound keeps the file
+  growing. Two such restarts in a row with sound run the next child without sound. The
+  RTSP socket timeout is 15 seconds. A child that exits is restarted after
   a wait that starts at 1 second and doubles up to 30 seconds. A child that ran for 60
   seconds or more resets the wait to 1 second.
 - Stopping sends SIGINT, so FFmpeg closes the open segment. SIGKILL follows after 30
@@ -184,8 +187,10 @@ only when its sidecar exists and matches its media.
 <media-root>/clips/<camera>/YYYY/MM/DD/<clip-id>.mp4
 ```
 
-Each file has its sidecar `.json` beside it. The day folders come from the start time
-of the item. Staging is in `<media-root>/.staging/<camera>/`. Items that fail
+Each file has its sidecar `.json` beside it. The window of a continuous segment is its
+picture: it starts where the file starts (the sound's length counted back from the close)
+and lasts as long as the video track. Sound that runs past the picture stays in the file
+but outside the window. The day folders come from the start time of the item. Staging is in `<media-root>/.staging/<camera>/`. Items that fail
 verification move to `<media-root>/.quarantine/` with a `.reason.txt` file. Nothing is
 deleted there. The quarantine is bounded by `media.quarantine_max_bytes`, 1 GiB by
 default.

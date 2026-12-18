@@ -194,6 +194,8 @@ whole; each schema also carries its major version in its `$id`.
   segment has no audio track; true when the audio covers the picture with no gap or shortfall longer than
   0.5 s; false when the track falls short or is not measured yet. Absent in answers of older nodes, which
   clients read as true. Additive.
+- Hub OpenAPI: `Camera` carries `ptz_profile` for admins, the PTZ profile the storage node stores for
+  the camera, when the node reports one. Additive.
 
 ### Changed
 
