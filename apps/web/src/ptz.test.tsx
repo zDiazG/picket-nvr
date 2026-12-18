@@ -447,6 +447,47 @@ describe('where the pad appears', () => {
     return h;
   }
 
+  const workspace: Record<string, Handler> = {
+    'GET /me/settings': () => json(200, { theme: null, scale: null, density: null, layout: 'workspace' }),
+  };
+
+  it('workspace: a floating pad that was hidden comes back when its PTZ tab is chosen', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('picket.ptz.view', JSON.stringify({ floating: true, box: null, pinned: false }));
+    mountApp('#/camera/cam02', ptzCamera(), workspace);
+    await user.click(await screen.findByRole('tab', { name: 'PTZ' }));
+    const region = screen.getByRole('region', { name: 'Camera movement' });
+    expect(region).not.toHaveAttribute('inert');
+    await user.click(within(region).getByRole('button', { name: 'Hide' }));
+    expect(region).toHaveAttribute('inert');
+    await user.click(screen.getByRole('tab', { name: 'Clips' }));
+    await user.click(screen.getByRole('tab', { name: 'PTZ' }));
+    expect(region).not.toHaveAttribute('inert');
+    expect(screen.getByText('The pad floats over the page.')).toBeInTheDocument();
+  });
+
+  it('workspace: a docked pad is shown inside the PTZ tab, and a floating pad can be docked from there', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('picket.ptz.view', JSON.stringify({ floating: false, box: null, pinned: false }));
+    mountApp('#/camera/cam02', ptzCamera(), workspace);
+    await user.click(await screen.findByRole('tab', { name: 'PTZ' }));
+    const tabPanel = document.getElementById('cam-panel-ptz')!;
+    expect(tabPanel.contains(screen.getByRole('region', { name: 'Camera movement' }))).toBe(true);
+    expect(tabPanel).not.toHaveAttribute('hidden');
+  });
+
+  it('workspace: a floating pad leaves a Dock button in its tab, and Dock moves the pad into the tab', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('picket.ptz.view', JSON.stringify({ floating: true, box: null, pinned: false }));
+    mountApp('#/camera/cam02', ptzCamera(), workspace);
+    await user.click(await screen.findByRole('tab', { name: 'PTZ' }));
+    const note = screen.getByText('The pad floats over the page.').parentElement!;
+    await user.click(within(note).getByRole('button', { name: 'Dock' }));
+    const tabPanel = document.getElementById('cam-panel-ptz')!;
+    expect(tabPanel.contains(screen.getByRole('region', { name: 'Camera movement' }))).toBe(true);
+    expect(screen.queryByText('The pad floats over the page.')).not.toBeInTheDocument();
+  });
+
   it('is under the video on the camera page for a camera with PTZ and the ptz action', async () => {
     mountApp('#/camera/cam02', ptzCamera());
     expect(await screen.findByRole('region', { name: 'Camera movement' })).toBeInTheDocument();

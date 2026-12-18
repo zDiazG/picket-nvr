@@ -353,6 +353,8 @@ export const en = {
   'ptz.dock': 'Dock',
   'ptz.float': 'Float',
   'ptz.hide': 'Hide',
+  'ptz.floatingHere': 'The pad floats over the page.',
+  'ptz.showPad': 'Show pad',
   'ptz.padGroup': 'Direction pad',
   'ptz.zoom': 'Zoom',
   'ptz.speed': 'Speed: {percent}%',

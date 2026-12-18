@@ -105,7 +105,7 @@ export function WorkspaceCameraLayout(page: CameraPageModel) {
             </div>
             {hasPtz && camera && (
               <div role="tabpanel" id="cam-panel-ptz" aria-labelledby="cam-tab-ptz" hidden={tab !== 'ptz'} className="p-2">
-                <PtzControl camera={camera} />
+                <PtzControl camera={camera} active={tab === 'ptz'} inPanel />
               </div>
             )}
             <div role="tabpanel" id="cam-panel-details" aria-labelledby="cam-tab-details" hidden={tab !== 'details'} className="p-3">

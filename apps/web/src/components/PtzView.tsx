@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { FloatingBox } from './FloatingBox.tsx';
 import { Unavailable } from './ResourceView.tsx';
 import { useT } from '../i18n/index.ts';
@@ -12,11 +13,27 @@ const SPEED_CONTROL = false;
 
 const ARROW: Record<Dir, IconName> = { up: 'arrow-up', down: 'arrow-down', left: 'arrow-left', right: 'arrow-right', in: 'zoom-in', out: 'zoom-out' };
 
+interface ViewProps {
+  /** The tab that holds this pad is showing. */
+  active?: boolean;
+  /** The pad sits in a tab of the side panel, not in a tile or under the timeline. */
+  inPanel?: boolean;
+}
+
 /** The pad, presets and notes of one camera. Floating or docked; the hook decides the state. */
-export function PtzView(m: PtzModel) {
+export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & ViewProps) {
   const tr = useT();
   const { camera, view, changeView, floating, canFloat, speed, setSpeed, unavailable, error, note, open, setOpen, setHeld, setUses, presetName, setPresetName, presetBusy, presets, canManage, press, halt, recall, savePreset, removePreset } = m;
   const onOpen = () => { setHeld(false); setUses(0); setOpen(true); };
+
+  // Choosing the tab of a floating pad shows the pad again: a hidden pad would leave the tab empty.
+  useEffect(() => {
+    if (active && floating) {
+      setHeld(false);
+      setUses(0);
+      setOpen(true);
+    }
+  }, [active, floating, setHeld, setUses, setOpen]);
 
   if (unavailable) return <Unavailable title={tr('ptz.title')} what={tr('ptz.unavailableWhat')} />;
 
@@ -173,18 +190,35 @@ export function PtzView(m: PtzModel) {
 
   if (floating) {
     return (
-      <FloatingBox
-        label={tr('ptz.title')}
-        tab="PTZ"
-        box={view.box}
-        onCommit={(box) => changeView({ ...view, box })}
-        header={header}
-        open={open}
-        onOpen={onOpen}
-        onHold={setHeld}
-      >
-        {body}
-      </FloatingBox>
+      <>
+        {inPanel && (
+          <div className="stack-2 text-sm text-muted">
+            <p>{tr('ptz.floatingHere')}</p>
+            <div className="flex flex-wrap gap-2">
+              {!open && (
+                <button type="button" className="btn btn-sm" onClick={onOpen}>
+                  {tr('ptz.showPad')}
+                </button>
+              )}
+              <button type="button" className="btn btn-sm" title={tr('ptz.dockTitle')} onClick={() => changeView({ ...view, floating: false })}>
+                {tr('ptz.dock')}
+              </button>
+            </div>
+          </div>
+        )}
+        <FloatingBox
+          label={tr('ptz.title')}
+          tab="PTZ"
+          box={view.box}
+          onCommit={(box) => changeView({ ...view, box })}
+          header={header}
+          open={open}
+          onOpen={onOpen}
+          onHold={setHeld}
+        >
+          {body}
+        </FloatingBox>
+      </>
     );
   }
   return (

@@ -355,6 +355,8 @@ export const ptBR: Record<MessageKey, string> = {
   'ptz.dock': 'Encaixar',
   'ptz.float': 'Flutuar',
   'ptz.hide': 'Ocultar',
+  'ptz.floatingHere': 'Os controles flutuam sobre a página.',
+  'ptz.showPad': 'Mostrar controles',
   'ptz.padGroup': 'Direções',
   'ptz.zoom': 'Zoom',
   'ptz.speed': 'Velocidade: {percent}%',
