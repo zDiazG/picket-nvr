@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useChromeReveal } from '../hooks/useChromeReveal.ts';
 import { useShell } from '../hooks/useShell.ts';
 import { ShellView } from '../views/ShellView.tsx';
 
@@ -8,5 +9,6 @@ import { ShellView } from '../views/ShellView.tsx';
  * it, Tab stays inside it, focus returns to the button, and a page change closes it.
  */
 export function Shell({ children }: { children: ReactNode }) {
+  useChromeReveal();
   return <ShellView {...useShell()}>{children}</ShellView>;
 }

@@ -1,6 +1,9 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useCameraPage } from '../hooks/useCameraPage.ts';
+import { useVariant } from '../hooks/useVariant.ts';
 import { ClassicCameraLayout } from '../views/ClassicCameraLayout.tsx';
+import { WallCameraLayout } from '../views/WallCameraLayout.tsx';
+import { WorkspaceCameraLayout } from '../views/WorkspaceCameraLayout.tsx';
 import { useT } from '../i18n/index.ts';
 
 export function CameraRoute() {
@@ -14,6 +17,7 @@ export function CameraRoute() {
 function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
   const tr = useT();
   const page = useCameraPage(id, startAt);
+  const variant = useVariant();
   if (page.cameraError) {
     return (
       <div className="stack-2">
@@ -22,5 +26,7 @@ function CameraPage({ id, startAt }: { id: string; startAt: number | null }) {
       </div>
     );
   }
+  if (variant === 'workspace') return <WorkspaceCameraLayout {...page} />;
+  if (variant === 'wall') return <WallCameraLayout {...page} />;
   return <ClassicCameraLayout {...page} />;
 }

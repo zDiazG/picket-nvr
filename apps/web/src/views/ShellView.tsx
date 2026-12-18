@@ -14,11 +14,11 @@ export function ShellView({ children, ...s }: ShellModel & { children: ReactNode
   const { me, light, resolved, drawerOpen, closeDrawer, menuButton, nav, wide, mode, menuLabel, rail, hiddenMenu, pathname, items, pending, testActive, onMenuClick, onNavKeyDown, toggleTheme, signOut } = s;
   return (
     <div className="flex min-h-screen flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-      <header className="sticky top-0 z-10 flex h-12 items-center gap-(--space-2) border-b border-line bg-panel px-(--space-3) pt-[env(safe-area-inset-top)] sm:gap-(--space-3)">
+      <header className="app-header sticky top-0 z-10 flex h-12 items-center gap-(--space-2) border-b border-line bg-panel px-(--space-3) pt-[env(safe-area-inset-top)] sm:gap-(--space-3)">
         <button
           ref={menuButton}
           type="button"
-          className="btn !px-2"
+          className="btn menu-toggle !px-2"
           onClick={onMenuClick}
           aria-label={menuLabel}
           aria-expanded={wide ? mode === 'expanded' : drawerOpen}
@@ -67,9 +67,9 @@ export function ShellView({ children, ...s }: ShellModel & { children: ReactNode
         </div>
       )}
       {drawerOpen && (
-        <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/50" onClick={closeDrawer} />
+        <div aria-hidden="true" className="drawer-backdrop fixed inset-0 z-30 bg-black/50" onClick={closeDrawer} />
       )}
-      <div className="flex flex-1">
+      <div className="shell-body flex flex-1">
         <nav
           ref={nav}
           id="main-nav"
@@ -100,7 +100,7 @@ export function ShellView({ children, ...s }: ShellModel & { children: ReactNode
                 } ${n.id === 'settings' ? 'lg:mt-auto' : ''}`}
               >
                 <Icon name={n.id as IconName} />
-                <span className={rail ? 'lg:sr-only' : ''}>{label}</span>
+                <span className={`nav-label ${rail ? 'lg:sr-only' : ''}`}>{label}</span>
                 {n.id === 'users' && pending > 0 && (
                   <span className={`badge ml-auto ${rail ? 'lg:ml-0' : ''}`} title={tp('shell.pendingBadge', pending)}>
                     <span aria-hidden="true">{pending}</span>

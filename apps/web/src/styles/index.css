@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./layouts.css";
 
 /* Theme tokens. appearance/apply.ts writes --tok-* on <html> from the resolved appearance
    (built-in, palette and accent) and data-theme-base. The blocks below carry the built-in
@@ -448,6 +449,11 @@ body {
   opacity: 0;
 }
 :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Native date fields have their own picker button, which takes focus on its own; it needs the same ring. */
+input[type='date']::-webkit-calendar-picker-indicator:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

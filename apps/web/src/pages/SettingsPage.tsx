@@ -21,8 +21,8 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader>{t('nav.settings')}</PageHeader>
-      <div className="grid gap-4 md:grid-cols-[13rem_1fr]">
-        <nav aria-label={t('nav.settings')} className="flex flex-wrap gap-1 md:flex-col">
+      <div className="settings-grid grid gap-4 md:grid-cols-[13rem_1fr]">
+        <nav aria-label={t('nav.settings')} className="settings-nav flex flex-wrap gap-1 md:flex-col">
           {sections.map((s) => (
             <NavLink
               key={s.id}
@@ -33,7 +33,7 @@ export function SettingsPage() {
             </NavLink>
           ))}
         </nav>
-        <div className="min-w-0">
+        <div className="settings-body min-w-0">
           <Routes>
             <Route index element={first ? <Navigate to={first.id} replace /> : <NotFoundPage />} />
             <Route path="general" element={<Guard access={['admin', 'operator']}><GeneralSettings /></Guard>} />

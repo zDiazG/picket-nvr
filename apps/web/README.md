@@ -346,9 +346,14 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
   `public/appearance-boot.js` applies the cached density before the bundle loads.
 - Layout: `classic` (the stacked pages the interface has always had), `workspace` or `wall`. The user's choice
   is `layout` in `PUT /me/settings` (null follows the instance); the instance default is `default_layout`.
-  `resolve.ts` picks the value and the provider sets `data-layout` on `<html>`. Classic is the only layout
-  built so far: workspace and wall currently look the same. The wall layout implies compact spacing when the
-  user has no density of their own. A locked instance applies the instance layout.
+  `resolve.ts` picks the value and the provider sets `data-layout` on `<html>`. The layouts are CSS-first
+  (`src/styles/layouts.css`) and share the same data and requests as classic; only the camera page and the
+  live grid have their own view components. `workspace` keeps the navigation in a top bar, promotes the first
+  live tile on the live page (focus wall, no remount), and puts clips, PTZ and details in a side panel on the
+  camera page. `wall` runs the video full screen with the header and controls hidden until pointer or focus
+  activity (Escape hides them, or closes the clips and PTZ drawer first). Phones (below 640px) always use classic.
+  The wall layout implies compact spacing when the user has no density of their own. A locked instance applies
+  the instance layout.
 - Settings > Appearance, admin: the instance theme, text size, density, page layout, a custom accent, the lock, and up
   to 8 palettes with 10 colors each (`src/pages/InstanceAppearanceSettings.tsx`). The palette editor
   saves the whole list with `PUT /settings/appearance`. When the hub refuses a color for contrast, the

@@ -1,0 +1,280 @@
+/*
+ * Page layouts. data-layout on <html> picks the structure: classic (the default, no rules here),
+ * workspace and wall. Below 640 px every layout keeps the classic structure: the screens choose the
+ * classic view there, and the rules below start at 640 px. These rules are unlayered, so they win
+ * over the Tailwind utilities the components use.
+ */
+
+/* Workspace: a top navigation bar, the camera page side panel, the live focus wall and the settings tabs. */
+@media (min-width: 640px) {
+  :root[data-layout='workspace'] .menu-toggle,
+  :root[data-layout='workspace'] .drawer-backdrop {
+    display: none;
+  }
+  :root[data-layout='workspace'] .shell-body {
+    flex-direction: column;
+  }
+  :root[data-layout='workspace'] #main-nav,
+  :root[data-layout='workspace'] #main-nav[hidden] {
+    display: flex;
+    position: static;
+    inset: auto;
+    width: auto;
+    max-width: none;
+    height: auto;
+    overflow: visible;
+    visibility: visible;
+    transform: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  :root[data-layout='workspace'] #main-nav > a {
+    min-height: var(--control-md);
+  }
+  :root[data-layout='workspace'] .nav-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: nowrap;
+  }
+
+  :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  }
+  :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] .tile-info {
+    flex-wrap: wrap;
+  }
+  :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] > li[data-focused] {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] > li[data-focused] .tile-media {
+    width: min(100%, calc((100dvh - 13rem) * 16 / 9));
+    margin-inline: auto;
+  }
+
+  :root[data-layout='workspace'] .workspace-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 23rem);
+    grid-template-areas:
+      'main side'
+      'time time';
+    gap: var(--space-3);
+    align-items: start;
+  }
+  :root[data-layout='workspace'] .workspace-main {
+    grid-area: main;
+    min-width: 0;
+  }
+  :root[data-layout='workspace'] .workspace-side {
+    grid-area: side;
+    position: sticky;
+    top: 3.5rem;
+    max-height: calc(100dvh - 4.5rem);
+    overflow: auto;
+  }
+  :root[data-layout='workspace'] .workspace-time {
+    grid-area: time;
+    min-width: 0;
+  }
+
+  :root[data-layout='workspace'] .settings-grid {
+    display: block;
+  }
+  :root[data-layout='workspace'] .settings-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: 48rem;
+    margin: 0 auto var(--space-3);
+  }
+  :root[data-layout='workspace'] .settings-body {
+    max-width: 48rem;
+    margin-inline: auto;
+  }
+}
+
+/* Wall: edge-to-edge tiles with name overlays, a collapsed icon rail at the right, a header that
+   slides away until the pointer, touch or keyboard shows it, and a full-bleed camera page whose
+   controls fade out. The rail is a desktop control, so it starts at 1024 px. */
+@media (min-width: 640px) {
+  :root[data-layout='wall'] {
+    --tile-min: 16rem;
+  }
+  :root[data-layout='wall'] .shell-body {
+    padding-top: 0;
+  }
+  :root[data-layout='wall'] .app-header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    transition: transform 200ms ease;
+  }
+  :root[data-layout='wall'][data-chrome='hidden'] .app-header {
+    transform: translateY(-100%);
+  }
+  :root[data-layout='wall'] main {
+    padding: 3rem 0 0;
+  }
+  :root[data-layout='wall'] main:has(.tile-grid),
+  :root[data-layout='wall'] main:has(.wall-camera) {
+    padding-top: 0;
+  }
+  /* auto-fit, not auto-fill: a short row of tiles stretches across the screen instead of leaving empty tracks. */
+  :root[data-layout='wall'] ul.tile-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr));
+    gap: 0;
+  }
+  /* Name overlay at the bottom. The right padding keeps it clear of the picture's audio control. */
+  :root[data-layout='wall'] .tile-info {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    padding-right: 2.5rem;
+    border: 0;
+    color: #fff;
+    background: linear-gradient(to top, rgb(0 0 0 / 0.75), rgb(0 0 0 / 0));
+  }
+  :root[data-layout='wall'] .tile-info a:hover {
+    text-decoration: underline;
+  }
+
+  :root[data-layout='wall'] .wall-camera {
+    position: relative;
+    height: 100dvh;
+    overflow: hidden;
+    background: #000;
+  }
+  :root[data-layout='wall'] .wall-video {
+    position: absolute;
+    inset: 0;
+  }
+  :root[data-layout='wall'] .wall-video .aspect-video {
+    aspect-ratio: auto;
+    height: 100%;
+  }
+  :root[data-layout='wall'] .wall-video video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  :root[data-layout='wall'] .wall-top,
+  :root[data-layout='wall'] .wall-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    transition: opacity 300ms ease;
+  }
+  :root[data-layout='wall'] .wall-top {
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: calc(3rem + var(--space-2)) var(--space-3) var(--space-3);
+    background: linear-gradient(to bottom, rgb(0 0 0 / 0.7), rgb(0 0 0 / 0));
+    color: #fff;
+  }
+  :root[data-layout='wall'] .wall-name {
+    color: #fff;
+  }
+  :root[data-layout='wall'] .wall-bar {
+    bottom: 0;
+    padding: var(--space-3);
+    background: linear-gradient(to top, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0));
+  }
+  :root[data-layout='wall'] .wall-camera[data-controls='hidden'] .wall-top,
+  :root[data-layout='wall'] .wall-camera[data-controls='hidden'] .wall-bar {
+    opacity: 0;
+    pointer-events: none;
+  }
+  :root[data-layout='wall'] .wall-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: min(24rem, 90%);
+    overflow: auto;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    transform: translateX(100%);
+    visibility: hidden;
+    transition:
+      transform 200ms ease,
+      visibility 200ms;
+  }
+  :root[data-layout='wall'] .wall-camera[data-panels='open'] .wall-drawer {
+    transform: none;
+    visibility: visible;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root[data-layout='wall'] .menu-toggle {
+    display: none;
+  }
+  /* The header stops at the rail, so its right end (sign out) stays clickable. */
+  :root[data-layout='wall'] .app-header {
+    right: 3.5rem;
+  }
+  :root[data-layout='wall'] main {
+    padding-right: 3.5rem;
+  }
+  :root[data-layout='wall'] #main-nav {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: auto;
+    bottom: 0;
+    width: 3.5rem;
+    height: 100dvh;
+    z-index: 40;
+    overflow: hidden;
+    visibility: visible;
+    transform: none;
+    padding-top: 3.5rem;
+    border-right: 0;
+    border-left: 1px solid var(--line);
+    transition: width 150ms ease;
+  }
+  :root[data-layout='wall'] #main-nav:hover,
+  :root[data-layout='wall'] #main-nav:focus-within {
+    width: 12rem;
+  }
+  /* Labels stay for screen readers when collapsed; they show when the rail widens. */
+  :root[data-layout='wall'] .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  :root[data-layout='wall'] #main-nav:hover .nav-label,
+  :root[data-layout='wall'] #main-nav:focus-within .nav-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-layout='wall'] .app-header,
+  :root[data-layout='wall'] .wall-top,
+  :root[data-layout='wall'] .wall-bar,
+  :root[data-layout='wall'] .wall-drawer,
+  :root[data-layout='wall'] #main-nav {
+    transition: none;
+  }
+}
