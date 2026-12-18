@@ -351,7 +351,8 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
   live grid have their own view components. `workspace` keeps the navigation in a top bar, promotes the first
   live tile on the live page (focus wall, no remount), and puts clips, PTZ and details in a side panel on the
   camera page. `wall` runs the video full screen with the header and controls hidden until pointer or focus
-  activity (Escape hides them, or closes the clips and PTZ drawer first). Phones (below 640px) always use classic.
+  activity (Escape hides them, or closes the clips and PTZ drawer first). Phones (below 640px) always use classic. The workspace layout uses a top bar, so the Side menu
+  setting is disabled there.
   The wall layout implies compact spacing when the user has no density of their own. A locked instance applies
   the instance layout.
 - Settings > Appearance, admin: the instance theme, text size, density, page layout, a custom accent, the lock, and up

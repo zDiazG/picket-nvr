@@ -21,9 +21,12 @@ export function SidebarSetting() {
   const t = useT();
   const { state } = useAuth();
   const sidebar = useSidebar(state.status === 'ready' ? state.me.id : null);
+  const { resolved } = useAppearance();
+  // The workspace layout puts the navigation in a top bar, so the side menu setting has no effect there.
+  const inWorkspace = resolved.layout === 'workspace';
   return (
     <Card title={t('settings.sidebar.title')}>
-      <fieldset className="stack-2">
+      <fieldset className="stack-2" disabled={inWorkspace}>
         <legend className="sr-only">{t('settings.sidebar.title')}</legend>
         {SIDEBAR_CHOICES.map((c) => (
           <label key={c.mode} className="flex items-start gap-2">
@@ -35,6 +38,7 @@ export function SidebarSetting() {
           </label>
         ))}
       </fieldset>
+      {inWorkspace && <p className="mt-2 text-xs text-muted">{t('settings.sidebar.workspaceHint')}</p>}
       <p className="mt-2 text-xs text-muted">{t('settings.sidebar.note')}</p>
     </Card>
   );

@@ -133,3 +133,21 @@ async function waitForWall(): Promise<HTMLElement> {
   expect(page).not.toBeNull();
   return page!;
 }
+
+describe('side menu setting', () => {
+  it('is disabled with a hint in the workspace layout, and enabled in classic', async () => {
+    hubFor('workspace');
+    mountAt('#/settings/appearance');
+    const rail = await screen.findByRole('radio', { name: /Icons only/ });
+    expect(rail).toBeDisabled();
+    expect(screen.getByText(/Not used in the workspace layout/)).toBeInTheDocument();
+  });
+
+  it('stays editable in classic', async () => {
+    hubFor('classic');
+    mountAt('#/settings/appearance');
+    const rail = await screen.findByRole('radio', { name: /Icons only/ });
+    expect(rail).toBeEnabled();
+    expect(screen.queryByText(/Not used in the workspace layout/)).toBeNull();
+  });
+});

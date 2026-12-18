@@ -445,6 +445,7 @@ export const en = {
   'settings.sidebar.hiddenHint': 'No menu. The button at the top left brings it back.',
   'settings.sidebar.title': 'Side menu',
   'settings.sidebar.note': "Saved in this browser for your account. The hub's per-user settings have no field for it yet. The button in the top bar collapses and restores the menu too.",
+  'settings.sidebar.workspaceHint': 'Not used in the workspace layout, where the navigation is the top bar.',
   'settings.language.title': 'Language',
   'settings.language.label': 'Language',
   'settings.language.hint': 'Saved to your account, so it follows you to other browsers.',

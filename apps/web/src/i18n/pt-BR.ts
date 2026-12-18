@@ -447,6 +447,7 @@ export const ptBR: Record<MessageKey, string> = {
   'settings.sidebar.hiddenHint': 'Sem menu. O botão no canto superior esquerdo o traz de volta.',
   'settings.sidebar.title': 'Menu lateral',
   'settings.sidebar.note': 'Salvo neste navegador, para a sua conta. As configurações por usuário do hub ainda não têm campo para isso. O botão da barra superior também recolhe e restaura o menu.',
+  'settings.sidebar.workspaceHint': 'Não se aplica ao layout Área de trabalho, em que a navegação fica na barra superior.',
   'settings.language.title': 'Idioma',
   'settings.language.label': 'Idioma',
   'settings.language.hint': 'Salvo na sua conta, então acompanha você em outros navegadores.',
