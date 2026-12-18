@@ -195,6 +195,12 @@ verification move to `<media-root>/.quarantine/` with a `.reason.txt` file. Noth
 deleted there. The quarantine is bounded by `media.quarantine_max_bytes`, 1 GiB by
 default.
 
+Sidecars written before the window followed the picture can carry a window longer than
+their picture. `python3 -m picket_storage.windows --root DIR check` lists them and writes
+nothing. `python3 -m picket_storage.windows --root DIR apply --yes` sets `end_utc` and
+`duration_ms` to the picture length and changes nothing else. Restart the service afterwards
+so the index is rebuilt from the corrected sidecars.
+
 The index is `<state-dir>/index.sqlite3`. The service rebuilds it from the sidecars at
 each start. It trusts the sidecar and the file size at that point. It answers the
 coverage and gap queries and records the integrity state.
