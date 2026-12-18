@@ -680,9 +680,13 @@ class Delete(CameraApiFixture):
     recorded media stays."""
 
     def publish_media(self, camera_id: str) -> Path:
+        from datetime import datetime, timedelta, timezone
         from harness.node import sidecar
-        row = sidecar(camera_id, "7c0a8e1e-2f5a-4b49-9a1b-5d1e0c3f6a21", "2026-11-14T10:00:00Z",
-                      "2026-11-14T10:05:00Z")
+        # Recent media: retention removes continuous footage older than its limit, and this test
+        # checks that DELETE keeps the footage, not what retention does with old footage.
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=1)
+        row = sidecar(camera_id, "7c0a8e1e-2f5a-4b49-9a1b-5d1e0c3f6a21", start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                      (start + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ"))
         path = self.node.media / row["relative_path"]
         path.parent.mkdir(parents=True)
         path.write_bytes(b"x" * 10)
