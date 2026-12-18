@@ -33,11 +33,12 @@ args = sys.argv[1:]
 listing = args[args.index("-segment_list") + 1]
 pattern = args[-1]
 
-def emit() -> None:
+def emit(source=None, listed=True) -> None:
     name = os.path.basename(pattern) % 0
-    shutil.copy(os.environ["FAKE_SEGMENT"], os.path.join(os.path.dirname(pattern), name))
-    with open(listing, "a") as out:
-        out.write(name + ",0,1\\n")
+    shutil.copy(source or os.environ["FAKE_SEGMENT"], os.path.join(os.path.dirname(pattern), name))
+    if listed:
+        with open(listing, "a") as out:
+            out.write(name + ",0,1\\n")
 
 if mode == "flood":
     line = ("x" * 200 + "\\n").encode()
@@ -48,6 +49,9 @@ elif mode == "stall":
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 elif mode == "segment":
     emit()
+elif mode == "picture_stall":
+    # The picture of this file ends after 2 s; the file stays and is not closed while the child runs.
+    emit(os.environ["FAKE_STALLED"], listed=False)   # an open segment is not listed until it closes
 while True:
     time.sleep(0.2)
 '''
@@ -76,7 +80,8 @@ class FakeFfmpeg(unittest.TestCase):
         self.fake.chmod(self.fake.stat().st_mode | stat.S_IXUSR)
         self.pidfile = self.base / "pids"
         segment = synthetic.make_fragmented_mp4(self.base / "segment.mp4", seconds=2.0)
-        env = {"FAKE_PIDFILE": str(self.pidfile), "FAKE_SEGMENT": str(segment)}
+        stalled = synthetic.make_stalled_picture_mp4(self.base / "stalled.mp4")
+        env = {"FAKE_PIDFILE": str(self.pidfile), "FAKE_SEGMENT": str(segment), "FAKE_STALLED": str(stalled)}
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -125,6 +130,28 @@ class FakeFfmpeg(unittest.TestCase):
         self.assertTrue(any("stalled" in event for event in rec.stats.events), list(rec.stats.events))
         self.assertGreaterEqual(len(self.pids()), 2, "a new child must replace the stalled one")
         self.assert_no_survivors()
+
+    def test_a_picture_that_stops_while_the_sound_goes_on_is_restarted(self) -> None:
+        # The file keeps growing with sound (its bytes change), so only the picture's clock can see it.
+        rec = self.recorder("picture_stall", stall_seconds=60)
+        rec.video_stall_seconds = 1.5
+        rec.run(6.0)
+        self.assertGreaterEqual(rec.stats.restarts, 1)
+        self.assertTrue(any("video stalled" in event for event in rec.stats.events), list(rec.stats.events))
+        self.assertGreaterEqual(len(self.pids()), 2, "a new child must replace the one whose picture stopped")
+        self.assert_no_survivors()
+
+    def test_repeated_picture_stalls_with_sound_hold_the_sound_back_for_the_next_run(self) -> None:
+        rec = self.recorder("segment", stall_seconds=60)
+        rec.clock = lambda: 100.0
+        rec.audio_on_run = True
+        rec._note_picture_stall("video stalled")
+        self.assertEqual(rec.audio_hold_until, 0.0, "one stall restarts with sound as before")
+        rec._note_picture_stall("video stalled")
+        self.assertGreater(rec.audio_hold_until, 100.0)
+        self.assertEqual(rec.video_stalls, 0)
+        rec._note_picture_stall("stalled")
+        self.assertEqual(rec.video_stalls, 0, "other reasons end the count")
 
     def test_a_growing_segment_is_not_a_stall(self) -> None:
         rec = self.recorder("segment", stall_seconds=60)

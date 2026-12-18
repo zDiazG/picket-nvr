@@ -159,8 +159,11 @@ def _fragment(moof: bytes, scan: Scan) -> None:
             scan.samples[track] = scan.samples.get(track, 0) + count
 
 
-def scan(path: Path) -> Scan:
-    """The timing of a finished segment. Raises MediaError when the file is not a fragmented MP4."""
+def scan(path: Path, partial: bool = False) -> Scan:
+    """The timing of a finished segment. Raises MediaError when the file is not a fragmented MP4.
+
+    With ``partial`` the file may still be written: only its complete boxes count, a box cut short
+    at the end ends the reading, and a file without an initialization part yields no tracks."""
     result = Scan()
     try:
         total = path.stat().st_size
@@ -171,16 +174,22 @@ def scan(path: Path) -> Scan:
                 stream.seek(data_at)
                 head = stream.read(16)
                 if len(head) < 8:
+                    if partial:
+                        break
                     raise _corrupt("a box header is cut short")
                 size, kind = struct.unpack(">I4s", head[:8])
                 header = 8
                 if size == 1:
                     if len(head) < 16:
+                        if partial:
+                            break
                         raise _corrupt("a box header is cut short")
                     size = struct.unpack(">Q", head[8:16])[0]
                     header = 16
                 elif size == 0:
                     size = total - data_at
+                if partial and data_at + size > total:
+                    break   # still being written
                 if size < header or data_at + size > total:
                     raise _corrupt("a box size is impossible")
                 if kind == b"moov":
@@ -189,6 +198,8 @@ def scan(path: Path) -> Scan:
                     seen_moov = True
                 elif kind == b"moof":
                     if not seen_moov:
+                        if partial:
+                            break
                         raise _corrupt("a fragment comes before the initialization")
                     if size > MAX_MOOF_BYTES:
                         raise _corrupt("a fragment header is too large")
@@ -197,9 +208,24 @@ def scan(path: Path) -> Scan:
                 data_at += size
     except (OSError, struct.error, IndexError) as exc:
         raise _corrupt(type(exc).__name__) from exc
-    if not seen_moov:
+    if not seen_moov and not partial:
         raise _corrupt("there is no initialization part")
     return result
+
+
+def written_seconds(path: Path) -> dict[str, float]:
+    """Seconds of each kind of track that the complete boxes of a file being written reach, for
+    example {"video": 113.0, "audio": 711.3}. A kind without samples yet is absent. Raises
+    MediaError when the file cannot be read as a fragmented MP4."""
+    found = scan(path, partial=True)
+    reached: dict[str, float] = {}
+    for track, info in found.tracks.items():
+        if info.kind not in ("video", "audio"):
+            continue
+        ends = [end for _, end in found.spans.get(track, [])]
+        if ends:
+            reached[info.kind] = max(reached.get(info.kind, 0.0), max(ends) / info.timescale)
+    return reached
 
 
 def audio_complete(found: Scan) -> bool | None:
