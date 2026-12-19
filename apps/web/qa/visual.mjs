@@ -326,12 +326,53 @@ const expectSingleTileFits = async (page) => {
   if (r.right > r.innerWidth) throw new ExpectFailed(`the tile ends at ${r.right} px, past the ${r.innerWidth} px window`);
 };
 
+/** The docked pad on a phone: its position, the toggle that moves it, and the 44 px target of that toggle. The pad
+ *  must sit at the edge or in the centre of its row, the toggle must name the next position, and the case is skipped
+ *  where the pad is not docked (at 640 px and wider). */
+const DEMO_USER_ID = '00000000-0000-4000-8000-000000000001';
+const DOCK_NEXT = { right: 'Move the pad to the centre', centre: 'Move the pad to the left', left: 'Move the pad to the right' };
+const expectDockAt = (side) => async (page) => {
+  if (await page.evaluate(() => innerWidth >= 640)) throw new NotApplicable('a docked pad below 640 px wide');
+  const r = await page.evaluate(() => {
+    const row = document.querySelector('.ptz-row[data-side]');
+    const pad = row?.querySelector(':scope > .ptz-pad');
+    const toggle = row?.closest('section')?.querySelector('.ptz-dock-toggle');
+    if (!row || !pad) return null;
+    const a = row.getBoundingClientRect();
+    const b = pad.getBoundingClientRect();
+    const t = toggle?.getBoundingClientRect();
+    return {
+      side: row.getAttribute('data-side'),
+      rowLeft: a.left, rowRight: a.right, padLeft: b.left, padRight: b.right,
+      toggleLabel: toggle?.getAttribute('aria-label') ?? null,
+      toggleW: t ? Math.round(t.width) : 0,
+      toggleH: t ? Math.round(t.height) : 0,
+    };
+  });
+  if (!r) throw new ExpectFailed('the live tile shows no docked pad after Move');
+  if (r.side !== side) throw new ExpectFailed(`the pad is stored at ${r.side}, not ${side}`);
+  const off = side === 'right' ? Math.abs(r.padRight - r.rowRight)
+    : side === 'left' ? Math.abs(r.padLeft - r.rowLeft)
+    : Math.abs((r.padLeft + r.padRight) / 2 - (r.rowLeft + r.rowRight) / 2);
+  if (off > 1) throw new ExpectFailed(`the pad sits ${Math.round(off)} px off its ${side} position`);
+  if (r.toggleLabel !== DOCK_NEXT[side]) throw new ExpectFailed(`the toggle is named "${r.toggleLabel}", not "${DOCK_NEXT[side]}"`);
+  if (r.toggleW < 44 || r.toggleH < 44) throw new ExpectFailed(`the pad toggle is ${r.toggleW} by ${r.toggleH} px, under 44 px`);
+};
+const openMoveThenToggle = async (page) => {
+  must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button');
+  must(await clickIfPresent(page, page.getByRole('button', { name: 'Move the pad to the centre', exact: true })), 'the pad toggle at the right position');
+};
+
 const SCENARIOS = [
   { id: 'live', group: 'live', route: '/' },
   { id: 'live-empty', group: 'live', route: '/', centred: true, answers: [{ method: 'GET', path: '/api/v1/cameras', body: { cameras: [], next_cursor: null } }], expect: expectEmptyLive },
   { id: 'live-hub-503', group: 'live', route: '/', centred: true, allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', status: 503, body: HUB_503 }], expect: expectHub503 },
   { id: 'live-offline-camera', group: 'live', route: '/', allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', edit: offline(CAM_GARAGE) }, nodeDownLive(CAM_GARAGE)] },
   { id: 'live-one-camera', group: 'live', route: '/', layouts: ['classic', 'workspace'], answers: [ONE_CAMERA], expect: expectSingleTileFits },
+  { id: 'live-dock-right', group: 'live', route: '/', layouts: ['classic'], init: { [`picket.ptz.dock.${DEMO_USER_ID}`]: 'right' }, setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button'), expect: expectDockAt('right') },
+  { id: 'live-dock-centre', group: 'live', route: '/', layouts: ['classic'], init: { [`picket.ptz.dock.${DEMO_USER_ID}`]: 'centre' }, setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button'), expect: expectDockAt('centre') },
+  { id: 'live-dock-left', group: 'live', route: '/', layouts: ['classic'], init: { [`picket.ptz.dock.${DEMO_USER_ID}`]: 'left' }, setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button'), expect: expectDockAt('left') },
+  { id: 'live-dock-toggle', group: 'live', route: '/', layouts: ['classic'], init: { [`picket.ptz.dock.${DEMO_USER_ID}`]: 'right' }, setup: openMoveThenToggle, expect: expectDockAt('centre') },
   { id: 'live-move', group: 'live', route: '/', layouts: ['classic', 'workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button') },
   { id: 'live-focus', group: 'live', route: '/', layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /large$/ })), 'the large-focus button of a live tile') },
   { id: 'live-keyboard', group: 'a11y', route: '/', setup: async (page) => { for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); } },
