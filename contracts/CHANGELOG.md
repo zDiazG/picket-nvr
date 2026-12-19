@@ -41,6 +41,12 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Account avatars: `GET`, `PUT` and `DELETE /me/avatar` hold the signed-in user's uploaded picture (a square
+  WebP or JPEG, at most 512 px and 256 KB; 415, 422 and 413 refuse the others), and `GET /users/{user_id}/avatar`
+  returns it to an administrator. `UserSettings.avatar` (optional in writes, null by default) is the avatar: null
+  for the default generated design, `generated:<style>:<seed>` for a chosen design (style `mosaic`, `shapes`,
+  `rings` or `orb`), or `image` for the uploaded picture, which needs one stored (422 `avatar_missing` otherwise).
+  A design or a removal deletes the stored picture.
 - Hub layout: `Layout` (`classic`, `workspace` or `wall`). `Appearance.default_layout` and its write field
   (default `classic`) set the instance layout; `UserSettings.layout` (null follows the instance) is the
   user's choice. Both are optional in writes, and an omitted value keeps the stored one. `locked` covers
