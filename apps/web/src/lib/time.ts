@@ -363,7 +363,7 @@ export interface TimelineTick {
 
 /** Narrowest gap between two labels, and between two minor ticks, in CSS pixels. */
 const LABEL_GAP_PX = 34;
-const MINOR_GAP_PX = 7;
+const MINOR_GAP_PX = 12;
 /** Hour labels stay this far from an edge, where the date labels sit. */
 const EDGE_CLEAR_PX = 48;
 const LABEL_EVERY_HOURS = [1, 2, 3, 4, 6, 12] as const;

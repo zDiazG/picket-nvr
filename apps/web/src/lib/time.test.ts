@@ -326,9 +326,9 @@ describe('timelineTicks', () => {
   it('adds lighter ticks inside the hour only when each division is wide enough', () => {
     expect(of('minor', 1200).length).toBeGreaterThan(0);
     expect(of('minor', 240)).toHaveLength(0);
-    // 1200 px: 50 px an hour, so 10 minute divisions are 8.3 px and 5 minute ones 4.2 px.
+    // 1200 px: 50 px an hour, so 10 minute divisions are 8.3 px, under the 12 px minimum; 15 minute ones are 12.5 px.
     const m = of('minor', 1200);
-    expect(m.every((t) => new Date(t.ms).getUTCMinutes() % 10 === 0)).toBe(true);
+    expect(m.every((t) => new Date(t.ms).getUTCMinutes() % 15 === 0)).toBe(true);
     expect(m.some((t) => new Date(t.ms).getUTCMinutes() === 0)).toBe(false);
   });
 

@@ -246,7 +246,8 @@ export function closeInTime(group: { items: readonly ClipItem[] }, item: ClipIte
   return gap <= SHORT_CHAIN_GAP_MS && isShort(item) && group.items.every(isShort);
 }
 
-export function clusterMarkers(items: readonly ClipItem[], fromMs: number, toMs: number, widthPx: number, minGapPx = 26): MarkerGroup[] {
+/** Markers closer than the icon plus room for the count badge (about 32 px) are one group. */
+export function clusterMarkers(items: readonly ClipItem[], fromMs: number, toMs: number, widthPx: number, minGapPx = 32): MarkerGroup[] {
   const span = toMs - fromMs;
   if (!(span > 0) || widthPx <= 0) return [];
   const inRange = items
