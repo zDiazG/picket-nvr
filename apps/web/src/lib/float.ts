@@ -5,12 +5,22 @@ export interface Box {
   w: number;
 }
 
+/** A rectangle in viewport pixels. */
+export interface Frame {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 /** The page area beside the side menu and under the top bar, inside the viewport. */
 export interface Area {
   left: number;
   top: number;
   vw: number;
   vh: number;
+  /** The picture of the camera page, when there is one. A panel that was never moved starts inside it. */
+  frame?: Frame | null;
 }
 
 export const FLOAT = { minW: 140, maxW: 360, defaultW: 180, margin: 16, snap: 36 } as const;
@@ -56,8 +66,15 @@ export function anchors(w: number, h: number, a: Area): Anchor[] {
   return list.filter((p, i) => list.findIndex((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1) === i);
 }
 
-/** Where the panel goes when it has never been moved: the middle of the bottom of the page area. */
+/**
+ * Where the panel goes when it has never been moved: inside the top right corner of the picture, so it
+ * covers the picture and not the controls under it. Without a picture, the middle of the bottom of the page area.
+ */
 export function defaultBox(h: number, a: Area): Box {
+  if (a.frame) {
+    const f = a.frame;
+    return clampBox({ x: f.right - FLOAT.defaultW - FLOAT.margin, y: f.top + FLOAT.margin, w: FLOAT.defaultW }, h, a);
+  }
   const p = anchors(FLOAT.defaultW, h, a)[0] ?? { x: 0, y: 0 };
   return clampBox({ x: p.x, y: p.y, w: FLOAT.defaultW }, h, a);
 }

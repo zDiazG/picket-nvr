@@ -18,7 +18,7 @@ type Props = Pick<CameraPageModel, 'id' | 'clip' | 'archive' | 'src' | 'opening'
 export function CameraVideoPanel({ id, clip, archive, src, opening, recording, setVideo, showPosition, play, setPlayError }: Props) {
   const tr = useT();
   return (
-    <div className="relative">
+    <div className="relative" data-video-frame>
       {clip ? (
         <ClipPlayer
           key={`${clip.url}@${clip.at}`}

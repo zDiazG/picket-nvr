@@ -10,7 +10,7 @@ type Props = Pick<CameraPageModel, 'video' | 'camera' | 'archive' | 'positionMs'
 export function TransportPanel({ video, camera, archive, positionMs, playError, timeZone, stepSeconds, setStepSeconds, doJump, goTo, speed, setSpeed, goLive, setRecording }: Props) {
   const tr = useT();
   return (
-    <div className="border-t border-line">
+    <div className="border-t border-line" data-player-controls>
       <Transport
         video={video}
         live={!archive}

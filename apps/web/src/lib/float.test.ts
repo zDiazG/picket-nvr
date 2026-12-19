@@ -55,6 +55,22 @@ describe('snap points', () => {
     const c = point('bottom-center');
     expect(defaultBox(H, A)).toEqual({ w: FLOAT.defaultW, x: c.x, y: c.y });
   });
+
+  it('start a panel that was never moved inside the top right of the picture, clear of its controls', () => {
+    const frame = { left: 300, top: 110, right: 1100, bottom: 690 };
+    const b = defaultBox(H, { ...A, frame });
+    expect(b).toEqual({ w: FLOAT.defaultW, x: frame.right - FLOAT.defaultW - m, y: frame.top + m });
+    // The panel sits wholly inside the picture's horizontal span, so the transport row below is never covered.
+    expect(b.x).toBeGreaterThanOrEqual(frame.left);
+    expect(b.x + b.w).toBeLessThanOrEqual(frame.right);
+  });
+
+  it('keeps a picture-anchored default inside the window when the window narrows', () => {
+    const narrow: Area = { left: 0, top: 48, vw: 390, vh: 740, frame: { left: 0, top: 110, right: 390, bottom: 400 } };
+    const b = defaultBox(H, narrow);
+    expect(b.x + b.w).toBeLessThanOrEqual(narrow.vw);
+    expect(b.x).toBeGreaterThanOrEqual(0);
+  });
 });
 
 describe('edgeOf', () => {

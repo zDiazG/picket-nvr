@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
-import { anchors, clampBox, defaultBox, edgeOf, nearestAnchor, resizeSide, snapBox, type Area, type Box, type Edge } from '../lib/float.ts';
+import { anchors, clampBox, defaultBox, edgeOf, nearestAnchor, resizeSide, snapBox, type Area, type Box, type Edge, type Frame } from '../lib/float.ts';
 import { Icon, type IconName } from './Icon.tsx';
 
 interface Props {
@@ -22,25 +22,35 @@ interface Props {
 
 type Drag = { kind: 'move' | 'left' | 'right'; startX: number; startY: number; from: Box };
 
-/** The page area beside the side menu and under the top bar. It follows the window and the menu. */
+const sameFrame = (a: Frame | null | undefined, b: Frame | null | undefined) =>
+  a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom);
+
+/**
+ * The page area beside the side menu and under the top bar. It follows the window, the menu and the
+ * picture of the camera page (the element marked `data-video-frame`), so a default position stays on it.
+ */
 function useArea(): Area {
-  const read = (): Area => ({
-    left: Math.max(0, document.querySelector('main')?.getBoundingClientRect().left ?? 0),
-    top: Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0),
-    vw: window.innerWidth,
-    vh: window.innerHeight,
-  });
+  const read = (): Area => {
+    const r = document.querySelector('[data-video-frame]')?.getBoundingClientRect();
+    return {
+      left: Math.max(0, document.querySelector('main')?.getBoundingClientRect().left ?? 0),
+      top: Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0),
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      frame: r && r.width > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null,
+    };
+  };
   const [area, setArea] = useState(read);
   useEffect(() => {
     const update = () =>
       setArea((old) => {
         const next = read();
-        return next.left === old.left && next.top === old.top && next.vw === old.vw && next.vh === old.vh ? old : next;
+        return next.left === old.left && next.top === old.top && next.vw === old.vw && next.vh === old.vh && sameFrame(next.frame, old.frame) ? old : next;
       });
     window.addEventListener('resize', update);
-    const main = document.querySelector('main');
-    const watch = main && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
-    if (main) watch?.observe(main);
+    const watched = [document.querySelector('main'), document.querySelector('[data-video-frame]')].filter((el): el is Element => el !== null);
+    const watch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    for (const el of watched) watch?.observe(el);
     return () => {
       window.removeEventListener('resize', update);
       watch?.disconnect();
