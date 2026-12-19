@@ -96,6 +96,19 @@ describe('add camera wizard', () => {
     expect(next).toBeDisabled();
   });
 
+  it('says what is missing while Next is disabled, and drops the reason once it can be pressed', async () => {
+    const u = userEvent.setup();
+    hub(['admin']);
+    mount('#/cameras/new');
+    const next = await screen.findByRole('button', { name: 'Next' });
+    expect(next).toHaveAccessibleDescription('Enter a name, an ID and an address to continue.');
+    await u.type(screen.getByLabelText('Name'), 'Back Garden');
+    await u.type(screen.getByLabelText(/Address/), '192.0.2.10:554');
+    expect(next).toBeEnabled();
+    expect(next).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByText('Enter a name, an ID and an address to continue.')).toBeNull();
+  });
+
   it('probes, tests the sub profile by default, then saves with the login sent once and cleared', async () => {
     const u = userEvent.setup();
     const h = hub(['admin'], {
