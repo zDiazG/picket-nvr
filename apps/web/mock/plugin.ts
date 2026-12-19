@@ -553,6 +553,8 @@ export function mockHub(): Plugin {
             recheck_seconds: 30,
           });
         }
+        // The mock keeps no clips, so the list is empty (the state of a hub with none), not a 501.
+        if (sub === '/clips' && method === 'GET') return send(res, 200, { clips: [], next_cursor: null });
         if (sub === '/coverage' && method === 'GET') {
           const from = Date.parse(url.searchParams.get('from') ?? '');
           const to = Date.parse(url.searchParams.get('to') ?? '');
