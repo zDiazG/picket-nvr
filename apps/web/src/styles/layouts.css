@@ -51,6 +51,11 @@
   :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] .tile-info {
     flex-wrap: wrap;
   }
+  /* One camera alone: the tile is as wide as the screen height allows at 16:9, so the page still fits. */
+  :root[data-layout='workspace'] ul.tile-grid > li:only-child {
+    width: min(100%, calc((100dvh - 14rem) * 16 / 9));
+    justify-self: center;
+  }
   :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] > li[data-focused] {
     grid-column: 1 / -1;
     order: -1;
