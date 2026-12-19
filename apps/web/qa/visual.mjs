@@ -118,7 +118,10 @@ async function openWallDrawer(page) {
 async function ptzTab(page) {
   if (await clickIfPresent(page, tab('PTZ')(page))) return;
   if (await openWallDrawer(page)) return;
-  // Classic shows the pad in place, so there is nothing to open.
+  // The workspace side panel is closed below 1280 px: open it, then choose its PTZ tab. Classic shows the pad in place.
+  if (await clickIfPresent(page, page.getByRole('button', { name: 'Show or hide the camera panels' }))) {
+    await clickIfPresent(page, tab('PTZ')(page));
+  }
 }
 
 /** The clips sit in a closed panel on some screens: the wall's drawer, and the workspace side panel below 1280 px. */
@@ -175,6 +178,29 @@ const expectAll = (...steps) => async (page) => {
 const retryButton = (page) => expectVisible(page, page.getByRole('button', { name: 'Try again', exact: true }), 'the Try again button');
 const expectHub503 = expectAll(expectText(HUB_503.message), retryButton);
 const expectNoClipsCamera = expectText('No clips or events yet.');
+/** A floating pad that was never moved starts inside the picture, and never over the page's side menu (left of main). */
+const expectPadInPicture = async (page) => {
+  // Below 768 px, and in a picture too short to hold it, the pad opens docked (the screen shows the docked pad): nothing floats to place.
+  if ((await page.locator('[data-floating]').count()) === 0) return;
+  await expectVisible(page, page.locator('[data-floating]'), 'the floating pad');
+  const rects = await page.evaluate(() => {
+    const box = (el) => {
+      const r = el?.getBoundingClientRect();
+      return r && r.width > 0 ? [r.left, r.top, r.right, r.bottom] : null;
+    };
+    return { pad: box(document.querySelector('[data-floating]')), frame: box(document.querySelector('[data-video-frame]')), main: box(document.querySelector('main')) };
+  });
+  if (!rects.frame) throw new ExpectFailed('the picture the pad starts in is not drawn');
+  const [l, t, r, b] = rects.pad;
+  const [fl, ft, fr, fb] = rects.frame;
+  const round = (xs) => xs.map((v) => Math.round(v)).join(', ');
+  if (l < fl - 1 || t < ft - 1 || r > fr + 1 || b > fb + 1) {
+    throw new ExpectFailed(`the floating pad (${round(rects.pad)}) starts outside the picture (${round(rects.frame)})`);
+  }
+  if (rects.main && l < rects.main[0] - 1) {
+    throw new ExpectFailed(`the floating pad (${round(rects.pad)}) starts over the side menu, left of the page (${round(rects.main)})`);
+  }
+};
 const expectNoClipsMedia = expectText(/No clips in this period\./);
 const expectEmptyLive = async (page) => {
   await expectText('No cameras are shared with you yet.')(page);
@@ -218,9 +244,9 @@ const SCENARIOS = [
   { id: 'camera-clips-empty', group: 'camera', route: `/camera/${CAM_FRONT}`, answers: [{ method: 'GET', path: CLIPS_PATH, body: { clips: [], next_cursor: null } }, NO_EVENTS, NO_EXPORTS], setup: showClipsPanel, expect: expectNoClipsCamera },
   { id: 'camera-collapsed', group: 'camera', route: `/camera/${CAM_FRONT}`, layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: 'Show or hide the camera panels' })), 'the side panel toggle') },
   { id: 'camera-details', group: 'camera', route: `/camera/${CAM_FRONT}`, layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, tab('Details')(page)), 'the Details tab') },
-  { id: 'camera-ptz-floating', group: 'camera', route: `/camera/${CAM_GARAGE}`, init: { 'picket.ptz.view': { floating: true, box: null, pinned: false } }, setup: ptzTab },
+  { id: 'camera-ptz-floating', group: 'camera', route: `/camera/${CAM_GARAGE}`, init: { 'picket.ptz.view': { floating: true, box: null, pinned: false } }, setup: ptzTab, expect: expectPadInPicture },
   { id: 'camera-ptz-docked', group: 'camera', route: `/camera/${CAM_GARAGE}`, init: { 'picket.ptz.view': { floating: false, box: null, pinned: false } }, setup: ptzTab },
-  { id: 'camera-ptz-pinned', group: 'camera', route: `/camera/${CAM_GARAGE}`, init: { 'picket.ptz.view': { floating: true, box: null, pinned: true } }, setup: ptzTab },
+  { id: 'camera-ptz-pinned', group: 'camera', route: `/camera/${CAM_GARAGE}`, init: { 'picket.ptz.view': { floating: true, box: null, pinned: true } }, setup: ptzTab, expect: expectPadInPicture },
   {
     id: 'camera-record-error',
     group: 'camera',

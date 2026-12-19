@@ -173,6 +173,8 @@ Automatic checks (a failure makes the case `fail`):
   empty-live and hub-503 scenarios need their text on the screen (and the Try again button for the 503).
   The offline camera needs its offline badge and overlay, no LIVE pill, and a video that does not
   advance over 1.5 s. A missing text fails the case; the harness never passes a state it did not see.
+  A floating pad that was never moved starts inside the video picture, not over the side menu; where the
+  screen shows the pad docked (below 768 px, or a short picture), there is no floating pad to place.
 
 Heuristics (a warning, so the case is `warn`):
 
