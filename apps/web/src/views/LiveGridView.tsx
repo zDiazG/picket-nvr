@@ -4,6 +4,7 @@ import { LiveView } from '../components/LiveView.tsx';
 import { CaptureBadge } from '../components/CaptureBadge.tsx';
 import { PtzControl, canMove } from '../components/PtzControl.tsx';
 import type { LiveWall } from '../hooks/useLiveWall.ts';
+import { useAppearance } from '../appearance/provider.tsx';
 import { useT } from '../i18n/index.ts';
 
 /**
@@ -11,12 +12,29 @@ import { useT } from '../i18n/index.ts';
  * workspace layout) one tile is large and the rest form a strip under it; a strip tile's Focus
  * button promotes it. Promotion only reorders with CSS, so no tile remounts and no stream restarts.
  */
-export function LiveGridView({ cameras, error, moving, toggleMove, focusWall = false }: LiveWall & { focusWall?: boolean }) {
+export function LiveGridView({ cameras, error, moving, toggleMove, retry, focusWall = false }: LiveWall & { focusWall?: boolean }) {
   const tr = useT();
+  const { isAdmin } = useAppearance();
   const [focusId, setFocusId] = useState<string | null>(null);
-  if (error) return <p role="alert" className="text-danger">{error}</p>;
+  if (error) {
+    return (
+      <section role="alert" className="mx-auto mt-8 grid max-w-md justify-items-center gap-3 rounded-card border border-line bg-panel p-6 text-center">
+        <h2 className="text-base font-semibold">{tr('live.errorTitle')}</h2>
+        <p className="text-danger">{error}</p>
+        <button type="button" className="btn btn-primary" onClick={retry}>{tr('common.tryAgain')}</button>
+      </section>
+    );
+  }
   if (!cameras) return <p className="text-muted">{tr('live.loading')}</p>;
-  if (cameras.length === 0) return <p className="text-muted">{tr('live.empty')}</p>;
+  if (cameras.length === 0) {
+    return (
+      <section className="mx-auto mt-8 grid max-w-md justify-items-center gap-3 text-center">
+        <h2 className="text-base font-semibold">{tr('live.empty')}</h2>
+        <p className="text-muted">{tr(isAdmin ? 'live.emptyAdmin' : 'live.emptyUser')}</p>
+        {isAdmin && <Link to="/cameras/new" className="btn btn-primary">{tr('live.addCamera')}</Link>}
+      </section>
+    );
+  }
   const focused = focusWall && cameras.length > 1 ? (cameras.find((c) => c.id === focusId) ?? cameras[0]) : null;
 
   return (

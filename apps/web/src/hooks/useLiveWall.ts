@@ -10,6 +10,8 @@ export function useLiveWall() {
   const [error, setError] = useState<string | null>(null);
   /** The camera whose movement panel is open. One at a time: the panel binds keys to the window. */
   const [moving, setMoving] = useState<string | null>(null);
+  /** Bumped by Try again: the cameras are asked for again. */
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -19,10 +21,16 @@ export function useLiveWall() {
         if (!ctl.signal.aborted) setError(e instanceof HubError ? describeHubError(e) : t('live.loadError'));
       });
     return () => ctl.abort();
-  }, []);
+  }, [attempt]);
 
   const toggleMove = (id: string) => setMoving((m) => (m === id ? null : id));
-  return { cameras, error, moving, toggleMove };
+  // Try again shows the loading line until the answer comes; a failed answer shows the error panel again.
+  const retry = () => {
+    setCameras(null);
+    setError(null);
+    setAttempt((n) => n + 1);
+  };
+  return { cameras, error, moving, toggleMove, retry };
 }
 
 export type LiveWall = ReturnType<typeof useLiveWall>;
