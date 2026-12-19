@@ -27,6 +27,8 @@ const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(r
 
 interface Note {
   text: string;
+  /** A failure is an alert: it stays until the user dismisses it or starts or stops a recording. */
+  kind: 'info' | 'error';
   /** Where the note sits beside the control; null when the control is not on screen, so it takes the standard corner. */
   at: { x: number; y: number; above: boolean } | null;
   pinned: boolean;
@@ -59,18 +61,23 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
   const before = useRef<{ button: number; slot: number } | null>(null);
 
   /**
-   * Shows a note beside the control; no text removes it. The note opens under the control, or above it
-   * when there is no room below. A control that is not drawn (the first answer can arrive before it is,
-   * or it sits in a hidden box) has no place to measure, so the note takes the standard corner.
+   * Where a note goes beside the control: under it, or above it when there is no room below. Null when the
+   * control is not drawn (the first answer can arrive before it is, or it sits in a hidden box), so the note
+   * takes the standard corner.
    */
-  const say = useCallback((text: string | null) => {
-    if (!text) return setNote(null);
+  const placeNote = useCallback((): Note['at'] => {
     const box = group.current?.getBoundingClientRect();
-    if (!box || (box.width === 0 && box.height === 0)) return setNote({ text, at: null, pinned: false });
+    if (!box || (box.width === 0 && box.height === 0)) return null;
     const x = Math.max(8, Math.min(box.left, window.innerWidth - NOTE_WIDTH - 8));
     const above = box.bottom + 6 + NOTE_HEIGHT > window.innerHeight;
-    setNote({ text, at: { x, y: above ? box.top - 6 : box.bottom + 6, above }, pinned: false });
+    return { x, y: above ? box.top - 6 : box.bottom + 6, above };
   }, []);
+
+  /** Shows a note beside the control; no text removes it. */
+  const say = useCallback((text: string | null, kind: Note['kind'] = 'info') => {
+    if (!text) return setNote(null);
+    setNote({ text, kind, at: placeNote(), pinned: false });
+  }, [placeNote]);
 
   const refresh = useCallback(async () => {
     try {
@@ -79,7 +86,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
     } catch (error) {
       if (!alive.current) return;
       if (error instanceof HubError && error.status === 404) setSession(null);
-      else say(captureError(error));
+      else say(captureError(error), 'error');
     } finally {
       if (alive.current) setLoaded(true);
     }
@@ -98,27 +105,31 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
     };
   }, [refresh]);
 
-  // The note goes after a while, on a click elsewhere, on Escape, and when the page moves under it.
+  // A note goes after a while (information only), on a click elsewhere, on Escape, and when the page moves
+  // under it. An alert stays and follows the control when the page moves, so a failure is not lost to a resize.
   const shown = note !== null;
   const pinned = note?.pinned === true;
+  const alert = note?.kind === 'error';
   useEffect(() => {
     if (!shown) return;
     const close = () => setNote(null);
+    const follow = () => setNote((n) => (n ? { ...n, at: placeNote() ?? n.at } : n));
     const outside = (e: PointerEvent) => !popup.current?.contains(e.target as Node) && close();
     const key = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    const moved = alert ? follow : close;
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', key);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    const timer = pinned ? undefined : window.setTimeout(close, NOTE_MS);
+    window.addEventListener('resize', moved);
+    window.addEventListener('scroll', moved, true);
+    const timer = pinned || alert ? undefined : window.setTimeout(close, NOTE_MS);
     return () => {
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('keydown', key);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', moved);
+      window.removeEventListener('scroll', moved, true);
       window.clearTimeout(timer);
     };
-  }, [shown, pinned]);
+  }, [shown, pinned, alert, placeNote]);
 
   const recording = session !== null;
   useEffect(() => onActive?.(recording), [recording, onActive]);
@@ -178,7 +189,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
       remember();
       setSession(created);
     } catch (error) {
-      say(captureError(error));
+      say(captureError(error), 'error');
     } finally {
       setLeaving(false);
       setBusy(false);
@@ -194,7 +205,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
       setSession(null);
       say(t('capture.stopped'));
     } catch (error) {
-      say(captureError(error));
+      say(captureError(error), 'error');
     } finally {
       setLeaving(false);
       setBusy(false);
@@ -285,10 +296,12 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
       {note && (
         <div
           ref={popup}
-          role="status"
-          aria-live="polite"
+          role={note.kind === 'error' ? 'alert' : 'status'}
+          aria-live={note.kind === 'error' ? 'assertive' : 'polite'}
           onClick={() => setNote((n) => (n ? { ...n, pinned: true } : n))}
-          className={`reveal fixed z-50 cursor-default rounded-card border border-line bg-panel px-3 py-2 text-sm shadow-overlay ${
+          className={`reveal fixed z-50 cursor-default rounded-card border bg-panel px-3 py-2 text-sm shadow-overlay ${
+            note.kind === 'error' ? 'border-danger text-danger' : 'border-line'
+          } ${
             note.at ? '' : 'bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4'
           }`}
           style={note.at ? { left: note.at.x, top: note.at.y, width: NOTE_WIDTH, transform: note.at.above ? 'translateY(-100%)' : undefined } : { width: NOTE_WIDTH }}
