@@ -1,6 +1,6 @@
 /*
- * Page layouts. data-layout on <html> picks the structure: classic (the default, no rules here),
- * workspace and wall. Below 640 px every layout keeps the classic structure: the screens choose the
+ * Page layouts. data-layout on <html> picks the structure: classic (the default, with one fit rule for a
+ * single camera), workspace and wall. Below 640 px every layout keeps the classic structure: the screens choose the
  * classic view there, and the rules below start at 640 px. These rules are unlayered, so they win
  * over the Tailwind utilities the components use.
  */
@@ -50,6 +50,13 @@
   }
   :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] .tile-info {
     flex-wrap: wrap;
+  }
+  /* One camera alone in classic: the page keeps the header (3rem), the padding above and below the grid
+     (2 x --space-3) and the tile's name row (about 2.3rem) outside the 16:9 picture, so the tile is as wide as
+     the height left by those allows. The tile is centred, and the page does not scroll. */
+  :root[data-layout='classic'] ul.tile-grid > li:only-child {
+    width: min(100%, calc((100dvh - 7.5rem) * 16 / 9));
+    justify-self: center;
   }
   /* One camera alone: the tile is as wide as the screen height allows at 16:9, so the page still fits. */
   :root[data-layout='workspace'] ul.tile-grid > li:only-child {
