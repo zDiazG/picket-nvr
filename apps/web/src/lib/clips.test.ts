@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExportJob, HubEvent } from '../api/types.ts';
 import { apiError, exportJob, hubEvent, json, stubHub } from '../test/hub.ts';
 import type { NodeClip } from '../api/types.ts';
-import { clipDetail, clipHeading, clusterMarkers, itemFromEvent, itemFromExport, itemFromNodeClip, kindOfEvent, loadClips, loadNodeClips, shortCameraName, type ClipItem } from './clips.ts';
+import { clipDetail, clipHeading, clipTitle, clusterMarkers, itemFromEvent, itemFromExport, itemFromNodeClip, kindOfEvent, loadClips, loadNodeClips, shortCameraName, type ClipItem } from './clips.ts';
 
 const ev = (id: string, over: Record<string, unknown> = {}) => hubEvent(id, over) as unknown as HubEvent;
 const job = (id: string, over: Record<string, unknown> = {}) => exportJob(id, over) as unknown as ExportJob;
@@ -209,6 +209,8 @@ describe('clip titles, quality and who recorded', () => {
   it('titles a clip: short camera name, the moment with a lowercase am or pm, and the quality', () => {
     expect(clipHeading(at('2026-11-22T05:01:49Z'), 'Camera 01', 'UTC')).toBe('Cam01 · Sun, 22/11/2026, 05:01:49am · FHD');
     expect(clipHeading(at('2026-11-22T12:05:00Z'), 'Camera 01', 'UTC')).toBe('Cam01 · Sun, 22/11/2026, 12:05:00pm · FHD');
+    // The name and the time are separate, so the layout can cut the name and keep the time whole.
+    expect(clipTitle(at('2026-11-22T12:05:00Z'), 'Camera 01', 'UTC')).toEqual({ name: 'Cam01', when: 'Sun, 22/11/2026, 12:05:00pm · FHD' });
     expect(clipHeading(at('2026-11-22T00:00:09Z'), 'Camera 01', 'UTC')).toBe('Cam01 · Sun, 22/11/2026, 12:00:09am · FHD');
     expect(clipHeading(at('2026-11-22T05:01:49Z', { quality: null }), 'Camera 01', 'UTC')).toBe('Cam01 · Sun, 22/11/2026, 05:01:49am');
   });

@@ -262,7 +262,6 @@ export const ptBR: Record<MessageKey, string> = {
   'transport.key.f': 'F',
   'transport.key.fullscreen': 'Tela cheia ligada ou desligada',
   'transport.timelineHelp': 'Na linha do tempo: use Tab para chegar a ela; as setas movem um minuto (Shift, dez minutos; Page Up e Page Down, uma hora) e Enter reproduz a partir dali. As teclas acima ficam inativas enquanto um campo ou botão tem o foco.',
-  'recentClips.expired': 'Expirado',
   'recentClips.closeAria': 'Fechar {heading}',
   'recentClips.close': 'Fechar',
   'recentClips.play': 'Reproduzir',

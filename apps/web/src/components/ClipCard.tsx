@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { clipDetail, clipHeading, type ClipItem } from '../lib/clips.ts';
+import { clipDetail, clipHeading, clipTitle, type ClipItem } from '../lib/clips.ts';
 import { useT } from '../i18n/index.ts';
 import { ClipIcon } from './ClipIcon.tsx';
 import { Thumb } from './Thumb.tsx';
@@ -23,6 +23,7 @@ interface Props {
 export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props) {
   const t = useT();
   const heading = clipHeading(clip, cameraName, timeZone);
+  const title = clipTitle(clip, cameraName, timeZone);
   const detail = clipDetail(clip);
   const continuous = clip.kind === 'continuous';
   const lengthText = continuous
@@ -58,13 +59,16 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
             )}
           </Thumb>
         ) : (
-          <div className="absolute inset-0 grid place-items-center bg-panel2 text-xs text-muted">{t('clip.expired')}</div>
+          <div className="absolute inset-0 grid place-items-center bg-panel2 px-3 text-center text-xs text-muted">{t('clip.expired')}</div>
         )}
       </div>
       <div className="flex items-start gap-2 px-3 py-2">
         <ClipIcon kind={clip.kind} label={clip.label} size={16} />
         <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 break-words font-medium" title={heading}>{heading}</p>
+          <p className="font-medium" title={heading}>
+            <span className="block truncate">{title.name}</span>
+            <span className="block break-words">{title.when}</span>
+          </p>
           <p className="truncate text-xs text-muted">{detail}</p>
         </div>
         {continuous && (

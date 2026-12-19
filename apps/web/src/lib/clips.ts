@@ -293,15 +293,26 @@ export function shortCameraName(name: string): string {
 }
 
 /** "Cam01 · Sun, 22/11/2026, 09:22:34am · FHD": the camera, the moment and the quality. */
-export function clipHeading(c: ClipItem, cameraName: string, timeZone: string): string {
-  const when = stampOf(c.startMs, timeZone);
-  const camera = shortCameraName(cameraName);
+/** A clip's title in two parts: the camera name, which may be cut short, and the time, which must stay whole. */
+export interface ClipTitle {
+  name: string;
+  when: string;
+}
+
+export function clipTitle(c: ClipItem, cameraName: string, timeZone: string): ClipTitle {
+  const name = shortCameraName(cameraName);
   if (c.kind === 'continuous' && c.endMs !== null) {
     const a = zonedParts(c.startMs, timeZone);
     const z = zonedParts(c.endMs, timeZone);
-    return `${camera} · ${pad2(a.day)}/${pad2(a.month)}/${a.year} ${pad2(a.hour)}:00–${pad2(z.hour)}:00 · SD · 24/7`;
+    return { name, when: `${pad2(a.day)}/${pad2(a.month)}/${a.year} ${pad2(a.hour)}:00–${pad2(z.hour)}:00 · SD · 24/7` };
   }
-  return c.quality ? `${camera} · ${when} · ${c.quality}` : `${camera} · ${when}`;
+  const when = stampOf(c.startMs, timeZone);
+  return { name, when: c.quality ? `${when} · ${c.quality}` : when };
+}
+
+export function clipHeading(c: ClipItem, cameraName: string, timeZone: string): string {
+  const title = clipTitle(c, cameraName, timeZone);
+  return `${title.name} · ${title.when}`;
 }
 
 /** Who made it, in words: a person's name, Vision, the system. */

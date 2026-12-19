@@ -260,7 +260,6 @@ export const en = {
   'transport.key.f': 'F',
   'transport.key.fullscreen': 'Full screen on or off',
   'transport.timelineHelp': 'On the timeline: Tab to it, then arrows move one minute (Shift ten minutes, Page Up and Down one hour) and Enter plays from there. The keys above pause while a field or button has focus.',
-  'recentClips.expired': 'Expired',
   'recentClips.closeAria': 'Close {heading}',
   'recentClips.close': 'Close',
   'recentClips.play': 'Play',

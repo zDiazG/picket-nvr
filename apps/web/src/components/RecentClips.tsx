@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { clipDetail, clipHeading, type ClipItem, type ClipKind } from '../lib/clips.ts';
+import { clipDetail, clipHeading, clipTitle, type ClipItem, type ClipKind } from '../lib/clips.ts';
 import type { Resource } from '../lib/resource.ts';
 import { useT } from '../i18n/index.ts';
 import { MiniSelect } from './MiniSelect.tsx';
@@ -14,6 +14,7 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
 }) {
   const t = useT();
   const heading = clipHeading(clip, cameraName, timeZone);
+  const title = clipTitle(clip, cameraName, timeZone);
   return (
     <li className="border-t border-line first:border-t-0">
       <div className="flex items-center gap-3 px-3 py-2">
@@ -26,10 +27,13 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
             )}
           </Thumb>
         ) : (
-          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded-control bg-panel2 text-1 text-muted">{t('recentClips.expired')}</div>
+          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded-control bg-panel2 px-2 text-center text-1 text-muted">{t('clip.expired')}</div>
         )}
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium" title={heading}>{heading}</p>
+          <p className="font-medium" title={heading}>
+            <span className="block truncate">{title.name}</span>
+            <span className="block break-words text-sm tabular-nums">{title.when}</span>
+          </p>
           <p className="truncate text-xs text-muted">{clipDetail(clip)}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
