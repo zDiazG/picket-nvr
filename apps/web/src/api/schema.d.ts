@@ -174,6 +174,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in user's uploaded picture.
+         * @description The picture the user uploaded. 404 when the user has none; the browser then shows the generated design named in the settings. Sent with an ETag; a matching If-None-Match gets 304.
+         */
+        get: operations["getMyAvatar"];
+        /**
+         * Upload the signed-in user's picture and make it the avatar.
+         * @description The body is one square WebP or JPEG picture, at most 512 px a side and 256 KB. The browser crops and encodes it before it is sent. The hub checks the type of the body against its header and the size from the header, and does not decode the picture. The avatar becomes `image`. Refused with 415 for another content type, 422 for a body that is not such a picture, not square or too large in pixels, and 413 above 256 KB.
+         */
+        put: operations["putMyAvatar"];
+        post?: never;
+        /**
+         * Remove the uploaded picture and fall back to the generated design.
+         * @description The stored picture is deleted and the avatar becomes the default generated design (null).
+         */
+        delete: operations["deleteMyAvatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/notifications": {
         parameters: {
             query?: never;
@@ -320,6 +348,25 @@ export interface paths {
          * @description Only a pending account can be rejected; any other is 409 with code not_pending. The user name and e-mail address become free again. Audited as user.reject.
          */
         post: operations["rejectUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{user_id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        /** A user's uploaded picture, for administrators. */
+        get: operations["getUserAvatar"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1839,6 +1886,8 @@ export interface components {
             density?: components["schemas"]["Density"] | null;
             /** @description The user's page layout. Null follows the instance (Appearance.default_layout). Omitted in a write, the stored value is kept. Refused with 403 appearance_locked while the instance is locked. */
             layout?: components["schemas"]["Layout"] | null;
+            /** @description The user's avatar. Null is the default generated design. `image` is the uploaded picture (PUT /me/avatar) and needs one stored, or the write is refused with 422 avatar_missing. A generated design is `generated:<style>:<seed>`, with style mosaic, shapes, rings or orb. Omitted in a write, the stored value is kept. */
+            avatar?: string | null;
             camera_layout: {
                 group_id: components["schemas"]["Identifier"] | null;
                 columns: number | null;
@@ -3367,6 +3416,101 @@ export interface operations {
             422: components["responses"]["Refused"];
         };
     };
+    getMyAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture, as stored (WebP or JPEG). */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The picture has not changed since the ETag the browser sent. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putMyAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/webp": string;
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            /** @description The stored settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The body is larger than 256 KB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The content type is not image/webp or image/jpeg. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Refused"];
+        };
+    };
+    deleteMyAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     getMyNotifications: {
         parameters: {
             query?: never;
@@ -3671,6 +3815,40 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             503: components["responses"]["JournalUnavailable"];
+        };
+    };
+    getUserAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture, as stored (WebP or JPEG). */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The picture has not changed since the ETag the client sent. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     resetUserPassword: {

@@ -61,6 +61,8 @@ interface RequestOptions {
   method?: string;
   query?: Query;
   body?: unknown;
+  /** A body sent as it is, with its own content type (an image). Used instead of `body`. */
+  raw?: { type: string; data: Blob };
   signal?: AbortSignal;
   /** Lets the request finish after the page is gone. Bodies over 64 KiB cannot use it. */
   keepalive?: boolean;
@@ -92,14 +94,15 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
 async function send<T>(path: string, opts: RequestOptions): Promise<T> {
   const method = (opts.method ?? 'GET').toUpperCase();
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (opts.raw) headers['Content-Type'] = opts.raw.type;
+  else if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (UNSAFE.has(method) && csrfToken) headers[CSRF_HEADER] = csrfToken;
 
   const res = await fetch(buildUrl(path, opts.query), {
     method,
     headers,
     credentials: 'same-origin',
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    body: opts.raw ? opts.raw.data : opts.body === undefined ? undefined : JSON.stringify(opts.body),
     signal: opts.signal,
     keepalive: opts.keepalive,
   });
@@ -320,6 +323,23 @@ export const getAppearance = (signal?: AbortSignal) => request<Appearance>('/set
 export const putAppearance = (body: AppearanceWrite) => request<Appearance>('/settings/appearance', { method: 'PUT', body });
 export const getMySettings = (signal?: AbortSignal) => request<UserSettings>('/me/settings', { signal });
 export const putMySettings = (body: UserSettings) => request<UserSettings>('/me/settings', { method: 'PUT', body });
+
+// --- account avatar -------------------------------------------------------
+
+/** The signed-in user's uploaded picture, or null when there is none (the default design is drawn in the browser). */
+export async function getMyAvatar(signal?: AbortSignal): Promise<Blob | null> {
+  const res = await fetch(buildUrl('/me/avatar'), { credentials: 'same-origin', cache: 'no-store', signal });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new HubError(res.status, null);
+  return res.blob();
+}
+
+/** Stores a cropped picture (WebP or JPEG) as the avatar. Returns the settings as stored. */
+export const putMyAvatar = (picture: Blob) =>
+  request<UserSettings>('/me/avatar', { method: 'PUT', raw: { type: picture.type, data: picture } });
+
+/** Removes the uploaded picture; the avatar becomes the default design. */
+export const deleteMyAvatar = () => request<UserSettings>('/me/avatar', { method: 'DELETE' });
 export const getMyNotifications = (signal?: AbortSignal) =>
   request<UserNotifySettings>('/me/notifications', { signal });
 export const putMyNotifications = (body: UserNotifySettingsWrite) =>
