@@ -151,9 +151,18 @@ Heuristics (a warning, so the case is `warn`):
 - `floating-covers-controls`: a floating panel covers a button or field of the player's transport row.
 - `truncated-time`: an element that clips its text cuts a time or date short.
 - `low-contrast`: text is below the WCAG AA ratio (4.5:1 for normal text, 3:1 for large text) against
-  the colour behind it. Disabled and dimmed controls are exempt. The background is read from CSS colours
-  only, so text on a picture is not measured; treat a warning there as a lead, not a verdict.
+  the colour behind it, with the backgrounds of its ancestors blended in. Not measured, and counted per
+  case as `unmeasured` in the report:
+  - disabled, dimmed (`opacity` below 1) and `aria-hidden` text, exempt by WCAG;
+  - `picture`: text whose centre sits over a video, image or canvas, with nothing painted above the picture that
+    is a mostly solid surface (alpha above 0.5); a top bar that covers the picture is measured like a panel;
+  Text inside a closed `<details>` is not painted, so it is not measured at all (only the summary is).
+  - `scrim`: text in a box that has a gradient or image behind it, such as the wall's name bar, which is white
+    text on a black gradient (the scrim keeps the text well above 4.5:1 over any picture).
+  The check reads solid CSS colours only, so a warning elsewhere is a lead to check on the screenshot.
 - `small-target`: below 1024 px, a button, field, select or link is smaller than 44 px in either direction.
+  The size is the layout size (`offsetWidth`, `offsetHeight`), not the drawn box: the `reveal` entrance
+  animation scales a control to 0.98 for 0.18 s, which made a 44 px button read as 43 px.
   The timeline markers are the exception: they are 24 px icons, measured against the WCAG 2.2 AA minimum of
   24 px, because a 44 px box would overlap the next marker at phone width. Visually hidden inputs
   (`sr-only`) are skipped: their visible label is measured instead.

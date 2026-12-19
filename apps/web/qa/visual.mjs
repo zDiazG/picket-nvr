@@ -377,6 +377,11 @@ function measure(cfg) {
     for (let n = el; n; n = n.parentElement) {
       const cs = getComputedStyle(n);
       if (cs.display === 'none' || n.hidden || cs.visibility === 'hidden') return null;
+      // A closed disclosure lays out its content but does not paint it; only its summary is on screen.
+      if (n.tagName === 'DETAILS' && !n.open) {
+        const summary = n.querySelector(':scope > summary');
+        if (!summary || !summary.contains(el)) return null;
+      }
     }
     return r;
   };
@@ -545,9 +550,36 @@ function measure(cfg) {
     }
     return false;
   };
+  // Text over a picture (video, image, canvas) or over a gradient or image in its own box is not measured: the
+  // colour behind it is the picture, or a scrim drawn over it, and neither is a solid colour the check can read.
+  // Over a picture: at the text's centre the picture is the first media element in the stack, and nothing painted
+  // above it is a mostly solid surface (a top bar that covers the picture is measured like any panel).
+  const isPicture = (e) => e.matches('video, img, canvas');
+  const overPicture = (box) => {
+    const stack = document.elementsFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    const p = stack.findIndex(isPicture);
+    if (p < 0) return null;
+    return stack.slice(0, p).every((e) => rgba(getComputedStyle(e).backgroundColor)[3] <= 0.5) ? stack[p] : null;
+  };
+  const overScrim = (el) => {
+    for (let n = el; n; n = n.parentElement) if (getComputedStyle(n).backgroundImage !== 'none') return true;
+    return false;
+  };
+  const unmeasured = { picture: 0, scrim: 0, examples: [] };
   for (const el of document.querySelectorAll('body *')) {
     const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
     if (!text || !visible(el) || exempt(el)) continue;
+    const box = visible(el);
+    const picture = overPicture(box);
+    if (picture) {
+      unmeasured.picture += 1;
+      if (unmeasured.examples.length < 3) unmeasured.examples.push(`${label(el)} "${text.slice(0, 30)}" at ${Math.round(box.left)},${Math.round(box.top)} ${Math.round(box.width)}x${Math.round(box.height)} over ${label(picture)} ${Math.round(picture.getBoundingClientRect().width)}x${Math.round(picture.getBoundingClientRect().height)}`);
+      continue;
+    }
+    if (overScrim(el)) {
+      unmeasured.scrim += 1;
+      continue;
+    }
     const cs = getComputedStyle(el);
     const bg = backdrop(el);
     const fg = over(rgba(cs.color), bg);
@@ -562,13 +594,17 @@ function measure(cfg) {
   if (vw < cfg.LIMITS.TOUCH_MAX_WIDTH) {
     const targets = 'button, select, textarea, summary, [role="button"], a.btn, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"])';
     for (const el of document.querySelectorAll(targets)) {
-      const r = visible(el);
+      if (!visible(el)) continue;
       // A visually hidden input (sr-only) is driven through its visible label, which is measured instead.
-      if (!r || el.classList.contains('sr-only')) continue;
+      if (el.classList.contains('sr-only')) continue;
       // A timeline marker is a 24 px icon on the bar; its minimum is the WCAG 2.2 AA size, since 44 px would overlap the next one.
       const min = el.closest('[data-testid="markers"]') ? 24 : cfg.LIMITS.TAP_PX;
-      if (r.width >= min && r.height >= min) continue;
-      warn('small-target', `${Math.round(r.width)}x${Math.round(r.height)} px, needs ${min}: ${label(el)}`);
+      // The layout size, not the drawn box: an entrance animation scales a control for a moment (the drawn box is smaller).
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      if (w >= min && h >= min) continue;
+      const cs = getComputedStyle(el);
+      warn('small-target', `${w}x${h} px (min-height ${cs.minHeight}, height ${cs.height}, box-sizing ${cs.boxSizing}), needs ${min}: ${label(el)}`);
     }
   }
 
@@ -589,7 +625,7 @@ function measure(cfg) {
     if (n > cfg.LIMITS.CAP_PER_KIND) kept.push({ kind, detail: `${n - cfg.LIMITS.CAP_PER_KIND} more of this kind` });
   }
 
-  return { overflow, focus, warnings: kept, scrollHeight: doc.scrollHeight, viewport: { width: vw, height: vh }, fixed };
+  return { overflow, focus, warnings: kept, unmeasured, scrollHeight: doc.scrollHeight, viewport: { width: vw, height: vh }, fixed };
 }
 
 async function runCase(browser, opts, c, shotsDir) {
@@ -708,6 +744,7 @@ async function runCase(browser, opts, c, shotsDir) {
     }
     result.focus = measured.focus;
     result.warnings.push(...measured.warnings);
+    result.unmeasured = measured.unmeasured;
 
     for (const e of pageErrors) result.issues.push({ check: 'page-error', detail: e });
     const allowed = new Map([...ALLOWED_STATUS, ...(s.allowStatus ?? []).map((n) => [n, 'expected for this state'])]);
