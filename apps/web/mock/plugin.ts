@@ -498,6 +498,8 @@ export function mockHub(): Plugin {
         if (sub === '' && method === 'GET') return send(res, 200, cameraBody(camera, user));
         if (sub === '' && method === 'PATCH') return cameraAdmin('patch', req, res, user, session, camera);
         if (sub === '' && method === 'DELETE') return cameraAdmin('delete', req, res, user, session, camera, url);
+        // The hub answers 404 when no recording runs on the camera; the mock keeps none, so it says the same.
+        if (sub === '/capture' && method === 'GET') return err(res, 404, 'capture_not_active', 'No recording is running on this camera.');
         if (sub === '/ptz' && method === 'POST') {
           if (UNAVAILABLE.has('ptz')) return err(res, 501, 'not_implemented', 'Not implemented yet.');
           const actions = camera ? cameraBody(camera, user).actions : [];
