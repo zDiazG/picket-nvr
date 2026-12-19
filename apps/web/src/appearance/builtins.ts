@@ -47,7 +47,7 @@ export const BUILTIN_TOKENS: Record<Base, TokenSet> = {
     accent: '#0b63d1',
     accent_text: '#ffffff',
     danger: '#c0302d',
-    ok: '#1f9d55',
+    ok: '#17784a',
   },
 };
 
@@ -63,7 +63,7 @@ export interface StateColors {
 export const STATE_COLORS: Record<Base, StateColors> = {
   graphite: { rec: '#34c06e', unc: '#e0a526', gap: '#7d333b', cont: '#14b8a6' },
   amoled: { rec: '#34c06e', unc: '#e0a526', gap: '#7d333b', cont: '#14b8a6' },
-  light: { rec: '#15803d', unc: '#c98a00', gap: '#e2a3a3', cont: '#0f766e' },
+  light: { rec: '#13703a', unc: '#8a5d00', gap: '#e2a3a3', cont: '#0f766e' },
 };
 
 export const isBuiltinRef = (ref: string): ref is Base => (BASES as readonly string[]).includes(ref);
