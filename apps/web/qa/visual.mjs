@@ -16,7 +16,7 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -42,6 +42,9 @@ const LIMITS = {
   TOUCH_MAX_WIDTH: 1024, // below this width the touch rules apply
   CONTRAST_TEXT: 4.5,    // WCAG AA, normal text
   CONTRAST_LARGE: 3,     // WCAG AA, large text (24 px, or 18.66 px bold)
+  GLYPH_DISTANCE: 24,    // pixels this close to the text colour are glyph, not backdrop (sampled contrast)
+  SAMPLE_PERCENTILE: 0.1, // the contrast read at this percentile of the backdrop pixels (the worst tenth)
+  BACKDROP_DISTANCE: 36, // a box that is mostly one colour: pixels this close to that colour are its backdrop
   CAP_PER_KIND: 12,      // warnings kept per kind in one case; the rest are counted
 };
 /** Mock hub account. The mock's data is synthetic; a real hub needs PICKET_QA_USER and PICKET_QA_PASSWORD. */
@@ -62,6 +65,13 @@ const CAM_FRONT = 'cam01';
 const CAM_GARAGE = 'cam02';
 const CLIPS_PATH = /^\/api\/v1\/cameras\/[^/]+\/clips$/;
 const HUB_503 = { code: 'unavailable', message: 'The hub is not ready. Try again in a moment.' };
+const NODE_DOWN = { code: 'node_unreachable', message: 'The camera node is not reachable.' };
+/** The live start of a camera whose node is down: the hub refuses it, so the offline camera serves no frames. */
+const nodeDownLive = (id) => ({ method: 'POST', path: `/api/v1/cameras/${id}/live`, status: 503, body: NODE_DOWN });
+/** Empty lists keep the rest of the mock's answer: only the items are removed. */
+const NO_EVENTS = { method: 'GET', path: '/api/v1/events', edit: (json) => ({ ...json, events: [], next_cursor: null }) };
+const NO_EXPORTS = { method: 'GET', path: '/api/v1/exports', edit: (json) => ({ ...json, jobs: [] }) };
+const NO_COVERAGE = { method: 'GET', path: /^\/api\/v1\/cameras\/[^/]+\/coverage$/, edit: (json) => ({ ...json, intervals: [] }) };
 const PROBE_RESULT = {
   probed_by_node_id: 'storage-1',
   device: { manufacturer: 'Example', model: 'Cam-1' },
@@ -109,6 +119,14 @@ async function ptzTab(page) {
   // Classic shows the pad in place, so there is nothing to open.
 }
 
+/** The clips sit in a closed panel on some screens: the wall's drawer, and the workspace side panel below 1280 px. */
+async function showClipsPanel(page) {
+  await page.getByText('No clips or events yet.').first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
+  if ((await page.getByText('No clips or events yet.').filter({ visible: true }).count()) > 0) return;
+  if (await openWallDrawer(page)) return;
+  await clickIfPresent(page, page.getByRole('button', { name: 'Show or hide the camera panels' }));
+}
+
 /** Fills the first step of the add-camera form with a documentation address. */
 async function fillAddCamera(page) {
   await page.getByLabel('Name', { exact: true }).fill('Back Garden');
@@ -139,22 +157,63 @@ function must(ok, expected) {
   if (!ok) throw new NotApplicable(`expected ${expected}; it is not drawn on this screen`);
 }
 
+/** Expectations: what a state must show on the settled screen. A missing text or control fails the case, so an
+ *  empty or error state that did not render is never a pass. */
+async function expectVisible(page, locator, what) {
+  try {
+    await locator.filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 5000 });
+  } catch {
+    throw new ExpectFailed(`${what} is not visible on this screen`);
+  }
+}
+const expectText = (pattern) => (page) => expectVisible(page, page.getByText(pattern), `the text "${pattern}"`);
+const expectAll = (...steps) => async (page) => {
+  for (const step of steps) await step(page);
+};
+const retryButton = (page) => expectVisible(page, page.getByRole('button', { name: 'Try again', exact: true }), 'the Try again button');
+const expectHub503 = expectAll(expectText(HUB_503.message), retryButton);
+const expectNoClipsCamera = expectText('No clips or events yet.');
+const expectNoClipsMedia = expectText(/No clips in this period\./);
+const expectEmptyLive = async (page) => {
+  await expectText('No cameras are shared with you yet.')(page);
+  // The hint depends on the role: an administrator is told to add and share cameras, a viewer to ask for access.
+  const adminHint = page.getByText('Add a camera, then share it with the people who should see it.').filter({ visible: true });
+  if ((await adminHint.count()) > 0) {
+    await expectVisible(page, page.getByRole('link', { name: 'Add camera', exact: true }), 'the Add camera link');
+    return;
+  }
+  await expectText('Ask an administrator to share a camera with you.')(page);
+};
+/** A camera that is offline shows its offline state, no LIVE pill, and no advancing picture. */
+const expectOffline = async (page) => {
+  await expectVisible(page, page.getByTestId('offline-badge'), 'the offline badge');
+  await expectVisible(page, page.getByText(/^Camera offline\. No live picture/), 'the offline overlay');
+  if ((await page.getByTestId('live-badge').count()) > 0) throw new ExpectFailed('the LIVE pill shows on an offline camera');
+  const moved = await page.evaluate(async () => {
+    const videos = [...document.querySelectorAll('video')];
+    const before = videos.map((v) => v.currentTime);
+    await new Promise((r) => setTimeout(r, 1500));
+    return videos.map((v, i) => v.currentTime - before[i]);
+  });
+  if (moved.some((d) => d > 0.2)) throw new ExpectFailed(`the video of an offline camera advanced by ${Math.max(...moved).toFixed(2)} s`);
+};
+
 /** Each scenario: a route, the layouts it applies to, and setup steps run after the page settles.
  *  answers: requests the harness answers itself (a list of { method, path, status?, body?, edit? }).
  *  allowStatus: HTTP statuses that the state is meant to show, listed with the console messages.
  *  locale: the interface language for this case. motion: 'no-preference' keeps animations (default: reduced). */
 const SCENARIOS = [
   { id: 'live', group: 'live', route: '/' },
-  { id: 'live-empty', group: 'live', route: '/', answers: [{ method: 'GET', path: '/api/v1/cameras', body: { cameras: [], next_cursor: null } }] },
-  { id: 'live-hub-503', group: 'live', route: '/', allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', status: 503, body: HUB_503 }] },
-  { id: 'live-offline-camera', group: 'live', route: '/', answers: [{ method: 'GET', path: '/api/v1/cameras', edit: offline(CAM_GARAGE) }] },
+  { id: 'live-empty', group: 'live', route: '/', centred: true, answers: [{ method: 'GET', path: '/api/v1/cameras', body: { cameras: [], next_cursor: null } }], expect: expectEmptyLive },
+  { id: 'live-hub-503', group: 'live', route: '/', centred: true, allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', status: 503, body: HUB_503 }], expect: expectHub503 },
+  { id: 'live-offline-camera', group: 'live', route: '/', allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', edit: offline(CAM_GARAGE) }, nodeDownLive(CAM_GARAGE)] },
   { id: 'live-move', group: 'live', route: '/', layouts: ['classic', 'workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button') },
   { id: 'live-focus', group: 'live', route: '/', layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /large$/ })), 'the large-focus button of a live tile') },
   { id: 'live-keyboard', group: 'a11y', route: '/', setup: async (page) => { for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); } },
   { id: 'live-motion', group: 'a11y', route: '/', motion: 'no-preference' },
   { id: 'camera', group: 'camera', route: `/camera/${CAM_FRONT}` },
-  { id: 'camera-offline', group: 'camera', route: `/camera/${CAM_GARAGE}`, answers: [{ method: 'GET', path: `/api/v1/cameras/${CAM_GARAGE}`, edit: offline(CAM_GARAGE, true) }] },
-  { id: 'camera-clips-empty', group: 'camera', route: `/camera/${CAM_FRONT}`, answers: [{ method: 'GET', path: CLIPS_PATH, body: { clips: [], next_cursor: null } }] },
+  { id: 'camera-offline', group: 'camera', route: `/camera/${CAM_GARAGE}`, allowStatus: [503], answers: [{ method: 'GET', path: `/api/v1/cameras/${CAM_GARAGE}`, edit: offline(CAM_GARAGE, true) }, nodeDownLive(CAM_GARAGE)], expect: expectOffline },
+  { id: 'camera-clips-empty', group: 'camera', route: `/camera/${CAM_FRONT}`, answers: [{ method: 'GET', path: CLIPS_PATH, body: { clips: [], next_cursor: null } }, NO_EVENTS, NO_EXPORTS], setup: showClipsPanel, expect: expectNoClipsCamera },
   { id: 'camera-collapsed', group: 'camera', route: `/camera/${CAM_FRONT}`, layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: 'Show or hide the camera panels' })), 'the side panel toggle') },
   { id: 'camera-details', group: 'camera', route: `/camera/${CAM_FRONT}`, layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, tab('Details')(page)), 'the Details tab') },
   { id: 'camera-ptz-floating', group: 'camera', route: `/camera/${CAM_GARAGE}`, init: { 'picket.ptz.view': { floating: true, box: null, pinned: false } }, setup: ptzTab },
@@ -182,7 +241,7 @@ const SCENARIOS = [
     },
   },
   { id: 'media', group: 'media', route: '/media' },
-  { id: 'media-empty', group: 'media', route: '/media', answers: [{ method: 'GET', path: CLIPS_PATH, body: { clips: [], next_cursor: null } }] },
+  { id: 'media-empty', group: 'media', route: '/media', answers: [{ method: 'GET', path: CLIPS_PATH, body: { clips: [], next_cursor: null } }, NO_EVENTS, NO_EXPORTS, NO_COVERAGE], expect: expectNoClipsMedia },
   { id: 'events', group: 'events', route: '/events' },
   { id: 'exports', group: 'exports', route: '/exports' },
   { id: 'cameras', group: 'cameras', route: '/cameras' },
@@ -249,11 +308,19 @@ function parseArgs(argv) {
     else if (a === '--base-url') opts.baseUrl = next().replace(/\/$/, '');
     else if (a === '--out') opts.out = resolve(next());
     else if (a === '--jobs') opts.jobs = Math.max(1, Number(next()) || 1);
+    else if (a === '--shard') opts.shard = parseShard(next());
     else throw new Error(`unknown option ${a}`);
   }
   for (const l of opts.layouts) if (!LAYOUTS.includes(l)) throwUnknown('layout', l);
   for (const t of opts.themes) if (!THEMES.includes(t)) throwUnknown('theme', t);
   return opts;
+}
+
+/** i/n: this run takes every n-th case, starting with case i (1-based). Each shard writes its own report. */
+function parseShard(value) {
+  const m = /^(\d+)\/(\d+)$/.exec(value);
+  if (!m || Number(m[1]) < 1 || Number(m[1]) > Number(m[2])) throw new Error(`--shard takes i/n with 1 <= i <= n, got "${value}"`);
+  return { index: Number(m[1]), total: Number(m[2]) };
 }
 
 function throwUnknown(kind, value) {
@@ -377,6 +444,12 @@ function measure(cfg) {
     for (let n = el; n; n = n.parentElement) {
       const cs = getComputedStyle(n);
       if (cs.display === 'none' || n.hidden || cs.visibility === 'hidden') return null;
+      // Text clipped out of sight is not painted: a screen-reader label, a rail's collapsed label, text outside its scroller.
+      if (n.classList.contains('sr-only') || cs.clipPath.startsWith('inset(50%')) return null;
+      if (n !== el && /hidden|clip|auto|scroll/.test(cs.overflowX + cs.overflowY)) {
+        const p = n.getBoundingClientRect();
+        if (r.right <= p.left || r.left >= p.right || r.bottom <= p.top || r.top >= p.bottom) return null;
+      }
       // A closed disclosure lays out its content but does not paint it; only its summary is on screen.
       if (n.tagName === 'DETAILS' && !n.open) {
         const summary = n.querySelector(':scope > summary');
@@ -476,7 +549,7 @@ function measure(cfg) {
     }
     let top0 = headerBox ? headerBox.bottom : 0;
     if (navRow && first !== null && navRow.bottom <= first + 1) top0 = Math.max(top0, navRow.bottom);
-    // The sign-in card is centred on purpose, so its space above is not a band.
+    // A centred card (the sign-in card, an empty or error state) is placed on purpose, so the space above it is not a band.
     if (!cfg.centred && first !== null && first - top0 > cfg.LIMITS.TOP_BAND_PX) {
       warn('empty-band', `${Math.round(first - top0)}px of empty space above the first block`);
     }
@@ -509,9 +582,10 @@ function measure(cfg) {
     }
   }
 
-  // Text contrast: the colour of each text against the colour behind it, with the backgrounds of its ancestors
-  // blended in. Disabled and dimmed controls are exempt (WCAG). Background images are not read; that can miss text
-  // on a picture, so a warning is a lead to check, not a proof.
+  // Text contrast: the colour of each text against the colour behind it. A solid backdrop is read from the CSS (the
+  // backgrounds of its ancestors, blended). Text with a picture or a gradient behind it is collected here and measured
+  // on the screenshot pixels by sampleContrast, after the capture. Only dimmed, disabled, aria-hidden and
+  // closed-disclosure text is exempt; each exemption is counted by its kind.
   const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   const rgba = (css) => {
     ctx.clearRect(0, 0, 1, 1);
@@ -544,51 +618,81 @@ function measure(cfg) {
     const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
     return (hi + 0.05) / (lo + 0.05);
   };
-  const exempt = (el) => {
+  const exemptKind = (el) => {
     for (let n = el; n; n = n.parentElement) {
-      if (parseFloat(getComputedStyle(n).opacity) < 1 || n.matches('[disabled], [aria-disabled="true"], [aria-hidden="true"]')) return true;
+      if (parseFloat(getComputedStyle(n).opacity) < 1) return 'dimmed';
+      if (n.matches('[disabled], [aria-disabled="true"]')) return 'disabled';
+      if (n.matches('[aria-hidden="true"]')) return 'aria-hidden';
+    }
+    return null;
+  };
+  const inClosedDetails = (el) => {
+    for (let n = el; n; n = n.parentElement) {
+      if (n.tagName === 'DETAILS' && !n.open) {
+        const summary = n.querySelector(':scope > summary');
+        if (!summary || !summary.contains(el)) return true;
+      }
     }
     return false;
-  };
-  // Text over a picture (video, image, canvas) or over a gradient or image in its own box is not measured: the
-  // colour behind it is the picture, or a scrim drawn over it, and neither is a solid colour the check can read.
-  // Over a picture: at the text's centre the picture is the first media element in the stack, and nothing painted
-  // above it is a mostly solid surface (a top bar that covers the picture is measured like any panel).
-  const isPicture = (e) => e.matches('video, img, canvas');
-  const overPicture = (box) => {
-    const stack = document.elementsFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
-    const p = stack.findIndex(isPicture);
-    if (p < 0) return null;
-    return stack.slice(0, p).every((e) => rgba(getComputedStyle(e).backgroundColor)[3] <= 0.5) ? stack[p] : null;
   };
   const overScrim = (el) => {
     for (let n = el; n; n = n.parentElement) if (getComputedStyle(n).backgroundImage !== 'none') return true;
     return false;
   };
-  const unmeasured = { picture: 0, scrim: 0, examples: [] };
+  const meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const media = [...document.querySelectorAll('video, img, canvas')].map((m) => visible(m)).filter(Boolean);
+  const exempt = { dimmed: 0, disabled: 0, 'aria-hidden': 0, 'closed-details': 0, covered: 0 };
+  const pixelTargets = [];
+  let checked = 0;
   for (const el of document.querySelectorAll('body *')) {
     const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
-    if (!text || !visible(el) || exempt(el)) continue;
+    if (!text) continue;
     const box = visible(el);
-    const picture = overPicture(box);
-    if (picture) {
-      unmeasured.picture += 1;
-      if (unmeasured.examples.length < 3) unmeasured.examples.push(`${label(el)} "${text.slice(0, 30)}" at ${Math.round(box.left)},${Math.round(box.top)} ${Math.round(box.width)}x${Math.round(box.height)} over ${label(picture)} ${Math.round(picture.getBoundingClientRect().width)}x${Math.round(picture.getBoundingClientRect().height)}`);
+    if (!box) {
+      if (inClosedDetails(el)) exempt['closed-details'] += 1;
       continue;
     }
-    if (overScrim(el)) {
-      unmeasured.scrim += 1;
+    const kind = exemptKind(el);
+    if (kind) {
+      exempt[kind] += 1;
+      continue;
+    }
+    // Text under a surface painted above it, such as a drawer or an opaque overlay, is not on the screen. A translucent
+    // overlay does not cover it: the pixels behind it are sampled below.
+    const cx = box.left + box.width / 2;
+    const cy = box.top + box.height / 2;
+    const stack = cx >= 0 && cy >= 0 && cx < vw && cy < vh ? document.elementsFromPoint(cx, cy) : [];
+    const own = stack.findIndex((e) => e === el || el.contains(e) || e.contains(el));
+    if (own > 0 && stack.slice(0, own).some((e) => !e.contains(el) && rgba(getComputedStyle(e).backgroundColor)[3] >= 0.95)) {
+      exempt.covered += 1;
       continue;
     }
     const cs = getComputedStyle(el);
-    const bg = backdrop(el);
-    const fg = over(rgba(cs.color), bg);
     const size = parseFloat(cs.fontSize);
     const bold = parseInt(cs.fontWeight, 10) >= 700;
     const need = size >= 24 || (bold && size >= 18.66) ? cfg.LIMITS.CONTRAST_LARGE : cfg.LIMITS.CONTRAST_TEXT;
+    // A picture under any part of the box, or a gradient in an ancestor: the pixels decide, including UI chrome over video.
+    if (media.some((m) => meets(m, box)) || overScrim(el)) {
+      if (cfg.phase === 'pixels') {
+        pixelTargets.push({
+          id: pixelTargets.length,
+          label: label(el),
+          text: text.slice(0, 40),
+          box: { x: box.left + window.scrollX, y: box.top + window.scrollY, w: box.width, h: box.height },
+          fg: rgba(cs.color),
+          need,
+        });
+      }
+      continue;
+    }
+    if (cfg.phase === 'pixels') continue;
+    checked += 1;
+    const bg = backdrop(el);
+    const fg = over(rgba(cs.color), bg);
     const ratio = ratioOf(fg, bg);
     if (ratio < need) warn('low-contrast', `${ratio.toFixed(2)}:1, needs ${need}:1, ${label(el)} "${text.slice(0, 40)}"`);
   }
+  if (cfg.phase === 'pixels') return { pixelTargets };
 
   // Touch targets on touch-width screens: a control smaller than the minimum is hard to tap.
   if (vw < cfg.LIMITS.TOUCH_MAX_WIDTH) {
@@ -625,7 +729,80 @@ function measure(cfg) {
     if (n > cfg.LIMITS.CAP_PER_KIND) kept.push({ kind, detail: `${n - cfg.LIMITS.CAP_PER_KIND} more of this kind` });
   }
 
-  return { overflow, focus, warnings: kept, unmeasured, scrollHeight: doc.scrollHeight, viewport: { width: vw, height: vh }, fixed };
+  return { overflow, focus, warnings: kept, contrast: { checked, exempt }, scrollHeight: doc.scrollHeight, viewport: { width: vw, height: vh }, fixed };
+}
+
+/**
+ * Page side: reads the screenshot (a data URL) and returns, for each text box, the contrast of the text colour
+ * against the backdrop pixels inside the box. Glyph pixels (close to the text colour) are left out; the result is the
+ * contrast at the worst tenth of the rest, so one bright patch in a dark box does not hide a dark one. When every
+ * pixel is glyph-like, all pixels are used, so text that matches its backdrop still fails.
+ */
+async function sampleContrast({ dataUrl, targets, cfg }) {
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const channel = (v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = (c) => 0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2]);
+  const ratio = (a, b) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const keyOf = (px) => ((px[0] >> 4) << 8) | ((px[1] >> 4) << 4) | (px[2] >> 4);
+  return targets.map((t) => {
+    const x0 = Math.max(0, Math.floor(t.box.x));
+    const y0 = Math.max(0, Math.floor(t.box.y));
+    const x1 = Math.min(canvas.width, Math.ceil(t.box.x + t.box.w));
+    const y1 = Math.min(canvas.height, Math.ceil(t.box.y + t.box.h));
+    if (x1 <= x0 || y1 <= y0) return { id: t.id, ratio: null };
+    const d = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    const [fr, fgc, fb, fa] = t.fg;
+    const all = [];
+    for (let i = 0; i < d.length; i += 4) all.push([d[i], d[i + 1], d[i + 2]]);
+    // Glyph pixels are close to the text colour. The rest are candidates for the backdrop.
+    const pixels = all.filter((px) => Math.hypot(px[0] - fr, px[1] - fgc, px[2] - fb) >= cfg.GLYPH_DISTANCE);
+    // A box that is mostly one colour (a panel, a bar, a badge) has that colour as its backdrop. Then only pixels close
+    // to it count, so the anti-aliased edges of the glyphs (between the text and the backdrop) are not read as backdrop.
+    const bins = new Map();
+    for (const px of pixels) {
+      const k = keyOf(px);
+      bins.set(k, (bins.get(k) ?? 0) + 1);
+    }
+    let top = null;
+    let topN = 0;
+    for (const [k, n] of bins) if (n > topN) { top = k; topN = n; }
+    let dom = null;
+    if (topN >= pixels.length * 0.5) {
+      const bin = pixels.filter((px) => keyOf(px) === top);
+      dom = [0, 1, 2].map((c) => bin.reduce((s, px) => s + px[c], 0) / bin.length);
+    }
+    const values = [];
+    for (const px of pixels) {
+      if (dom && Math.hypot(px[0] - dom[0], px[1] - dom[1], px[2] - dom[2]) > cfg.BACKDROP_DISTANCE) continue;
+      const eff = [fr * fa + px[0] * (1 - fa), fgc * fa + px[1] * (1 - fa), fb * fa + px[2] * (1 - fa)];
+      values.push(ratio(eff, px));
+    }
+    if (values.length === 0) {
+      for (const px of all) values.push(ratio([fr * fa + px[0] * (1 - fa), fgc * fa + px[1] * (1 - fa), fb * fa + px[2] * (1 - fa)], px));
+    }
+    values.sort((a, b) => a - b);
+    return { id: t.id, ratio: values[Math.floor((values.length - 1) * cfg.SAMPLE_PERCENTILE)] };
+  });
+}
+
+/** Keeps the first warnings of a kind, as measure does, and says how many were left out. */
+function capWarnings(list) {
+  const kept = list.slice(0, LIMITS.CAP_PER_KIND);
+  if (list.length > LIMITS.CAP_PER_KIND) kept.push({ kind: list[0].kind, detail: `${list.length - LIMITS.CAP_PER_KIND} more of this kind` });
+  return kept;
 }
 
 async function runCase(browser, opts, c, shotsDir) {
@@ -733,7 +910,15 @@ async function runCase(browser, opts, c, shotsDir) {
       }
     }
 
-    const measured = await page.evaluate(measure, { LIMITS, centred: !!s.signedOut });
+    if (s.expect) {
+      try {
+        await s.expect(page);
+      } catch (err) {
+        result.issues.push({ check: 'expectation', detail: err instanceof ExpectFailed ? err.message : `could not check: ${err.message.split('\n')[0].slice(0, 200)}` });
+      }
+    }
+
+    const measured = await page.evaluate(measure, { LIMITS, centred: !!s.signedOut || !!s.centred, phase: 'layout' });
     result.scrollHeight = measured.scrollHeight;
     result.viewportSize = measured.viewport;
     if (measured.overflow.scrollWidth > measured.overflow.clientWidth) {
@@ -744,7 +929,7 @@ async function runCase(browser, opts, c, shotsDir) {
     }
     result.focus = measured.focus;
     result.warnings.push(...measured.warnings);
-    result.unmeasured = measured.unmeasured;
+    result.contrast = measured.contrast;
 
     for (const e of pageErrors) result.issues.push({ check: 'page-error', detail: e });
     const allowed = new Map([...ALLOWED_STATUS, ...(s.allowStatus ?? []).map((n) => [n, 'expected for this state'])]);
@@ -777,7 +962,32 @@ async function runCase(browser, opts, c, shotsDir) {
       await page.waitForTimeout(400);
     }
     result.capture = resized ? 'viewport-resized' : 'full-page';
-    await page.screenshot({ path: join(shotsDir, `${s.id}.png`), fullPage: !resized, animations: 'disabled', caret: 'hide' });
+    const shot = join(shotsDir, `${s.id}.png`);
+    await page.screenshot({ path: shot, fullPage: !resized, animations: 'disabled', caret: 'hide' });
+
+    // Text over a picture or a gradient is measured on the pixels behind it, in the screenshot as drawn.
+    const pixels = await page.evaluate(measure, { LIMITS, centred: false, phase: 'pixels' });
+    const sampled = pixels.pixelTargets.length
+      ? await page.evaluate(sampleContrast, {
+        dataUrl: `data:image/png;base64,${(await readFile(shot)).toString('base64')}`,
+        targets: pixels.pixelTargets,
+        cfg: { GLYPH_DISTANCE: LIMITS.GLYPH_DISTANCE, BACKDROP_DISTANCE: LIMITS.BACKDROP_DISTANCE, SAMPLE_PERCENTILE: LIMITS.SAMPLE_PERCENTILE },
+      })
+      : [];
+    const pixelWarnings = [];
+    let unsampled = 0;
+    for (const t of pixels.pixelTargets) {
+      const hit = sampled.find((x) => x.id === t.id);
+      if (!hit || hit.ratio === null) {
+        unsampled += 1;
+        continue;
+      }
+      if (hit.ratio < t.need) {
+        pixelWarnings.push({ kind: 'low-contrast-pixels', detail: `${hit.ratio.toFixed(2)}:1 on the pixels behind the text, needs ${t.need}:1, ${t.label} "${t.text}"` });
+      }
+    }
+    result.warnings.push(...capWarnings(pixelWarnings));
+    result.contrast = { ...result.contrast, sampled: pixels.pixelTargets.length - unsampled, unsampled };
   } catch (err) {
     result.status = 'error';
     result.issues.push({ check: 'harness', detail: err.message.split('\n')[0].slice(0, 400) });
@@ -813,7 +1023,22 @@ function shotPaths(out, c) {
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** Adds up the contrast counts of every case: measured in CSS, sampled from pixels, unsampled, and exemptions by kind. */
+function tallyContrast(results) {
+  const t = { checked: 0, sampled: 0, unsampled: 0, exempt: { dimmed: 0, disabled: 0, 'aria-hidden': 0, 'closed-details': 0, covered: 0 } };
+  for (const r of results) {
+    const c = r.contrast;
+    if (!c) continue;
+    t.checked += c.checked;
+    t.sampled += c.sampled ?? 0;
+    t.unsampled += c.unsampled ?? 0;
+    for (const [k, v] of Object.entries(c.exempt)) t.exempt[k] = (t.exempt[k] ?? 0) + v;
+  }
+  return t;
+}
+
 function contactSheet(results, out) {
+  const contrast = tallyContrast(results);
   const counts = { ok: 0, warn: 0, fail: 0, error: 0, skip: 0 };
   for (const r of results) counts[r.status] = (counts[r.status] ?? 0) + 1;
   const order = { fail: 0, error: 1, warn: 2, ok: 3, skip: 4 };
@@ -845,9 +1070,9 @@ header{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap;margin-bottom:1
 ul{margin:4px 0 0;padding-left:16px}li.fail{color:#ff8a86}li.warn{color:#f0c060}li.err{color:#f0c060}li.skip{color:#9aa3b8}
 </style>
 <header><h1 style="font-size:16px;margin:0">Picket visual QA</h1>
-<span>${results.length} cases</span><span class="badge ok">${counts.ok} ok</span><span class="badge warn">${counts.warn} warn</span><span class="badge fail">${counts.fail} fail</span><span class="badge error">${counts.error} error</span><span class="badge skip">${counts.skip} skipped</span></header>
+<span>${results.length} cases</span><span>contrast: ${contrast.checked} measured in CSS, ${contrast.sampled} sampled from pixels, ${contrast.unsampled} not sampled. Exempt: dimmed ${contrast.exempt.dimmed}, disabled ${contrast.exempt.disabled}, aria-hidden ${contrast.exempt['aria-hidden']}, closed details ${contrast.exempt['closed-details']}, covered ${contrast.exempt.covered}</span><span class="badge ok">${counts.ok} ok</span><span class="badge warn">${counts.warn} warn</span><span class="badge fail">${counts.fail} fail</span><span class="badge error">${counts.error} error</span><span class="badge skip">${counts.skip} skipped</span></header>
 <div class="grid">${rows.map(card).join('\n')}</div></html>`;
-  return { html, counts };
+  return { html, counts, contrast };
 }
 
 // ---------------------------------------------------------------- main
@@ -856,7 +1081,9 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
     console.log(`usage: node qa/visual.mjs [--layout classic,workspace,wall] [--route live,camera,...] [--viewport 1440x900,...]
-                          [--theme graphite,light] [--base-url URL] [--out DIR] [--jobs N] [--list]
+                          [--theme graphite,light] [--base-url URL] [--out DIR] [--jobs N] [--shard i/n] [--list]
+  --shard i/n runs every n-th case (1-based i); each shard writes reports/shard-i-of-n.json, and the summary
+  is rebuilt from all reports in the output directory. See qa/README.md for the loop over shards.
   --route accepts a group (live, camera, media, events, exports, cameras, users, settings, locale, a11y, system,
   signin, menu) or a scenario id. Without --base-url the harness starts the mock hub itself; scenarios marked
   mock-only (a probe, a failure that needs the mock) run only then.
@@ -864,7 +1091,8 @@ async function main() {
   PLAYWRIGHT_MODULE, PICKET_CHROMIUM: see qa/README.md.`);
     return;
   }
-  const cases = buildCases(opts);
+  const all = buildCases(opts);
+  const cases = opts.shard ? all.filter((_, i) => i % opts.shard.total === opts.shard.index - 1) : all;
   if (opts.list) {
     for (const c of cases) console.log(`${c.layout} ${c.theme} ${c.viewport.name} ${c.scenario.id}`);
     console.log(`${cases.length} cases`);
@@ -913,14 +1141,34 @@ async function main() {
     mock?.stop();
   }
 
-  results.sort((a, b) => a.id.localeCompare(b.id) || a.layout.localeCompare(b.layout));
-  const { html, counts } = contactSheet(results, opts.out);
+  // Each run writes its own report under reports/. A full run replaces shard files and a shard replaces a full run,
+  // so one output directory holds one set. The summary is rebuilt from every report in the directory.
+  const reports = join(opts.out, 'reports');
+  await mkdir(reports, { recursive: true });
+  const own = opts.shard ? `shard-${opts.shard.index}-of-${opts.shard.total}.json` : 'all.json';
+  for (const f of await readdir(reports)) {
+    if (!f.endsWith('.json') || f === own) continue;
+    if (opts.shard ? f === 'all.json' : f.startsWith('shard-')) await rm(join(reports, f));
+  }
+  const generated = new Date().toISOString();
+  await writeFile(join(reports, own), JSON.stringify({ generated, results }, null, 2));
+  const files = (await readdir(reports)).filter((f) => f.endsWith('.json')).sort();
+  const merged = [];
+  for (const f of files) merged.push(...JSON.parse(await readFile(join(reports, f), 'utf8')).results);
+  const seen = new Set();
+  for (const r of merged) {
+    const key = `${r.layout}/${r.theme}/${r.viewport}/${r.id}`;
+    if (seen.has(key)) throw new Error(`${key} is in more than one report; delete ${reports} and run the set again`);
+    seen.add(key);
+  }
+  merged.sort((a, b) => a.id.localeCompare(b.id) || a.layout.localeCompare(b.layout));
+  const { html, counts, contrast } = contactSheet(merged, opts.out);
   await writeFile(join(opts.out, 'index.html'), html);
   await writeFile(
     join(opts.out, 'report.json'),
-    JSON.stringify({ generated: new Date().toISOString(), target: opts.baseUrl ?? 'mock hub (started by the harness)', playwright: { installed: version, pinned: PLAYWRIGHT_PIN }, limits: LIMITS, counts, results }, null, 2),
+    JSON.stringify({ generated, target: opts.baseUrl ?? 'mock hub (started by the harness)', playwright: { installed: version, pinned: PLAYWRIGHT_PIN }, limits: LIMITS, reports: files, counts, contrast, results: merged }, null, 2),
   );
-  console.log(`\n${results.length} cases: ${counts.ok} ok, ${counts.warn} warn, ${counts.fail} fail, ${counts.error} error, ${counts.skip} skipped`);
+  console.log(`\n${results.length} cases in this run, ${merged.length} in the report: ${counts.ok} ok, ${counts.warn} warn, ${counts.fail} fail, ${counts.error} error, ${counts.skip} skipped`);
   console.log(`contact sheet: ${join(opts.out, 'index.html')}`);
   if (counts.fail || counts.error) process.exitCode = 1;
 }
