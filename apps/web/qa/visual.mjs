@@ -34,6 +34,7 @@ const VIEWPORTS = [
   { name: '1366x768', width: 1366, height: 768 },
   { name: '1024x768', width: 1024, height: 768 },
   { name: '390x844', width: 390, height: 844 },
+  { name: '375x667', width: 375, height: 667 },
   { name: '360x740', width: 360, height: 740 },
 ];
 /** The Playwright version these results were taken with. The harness warns when a different one is installed. */
@@ -358,6 +359,13 @@ const expectDockAt = (side) => async (page) => {
   if (r.toggleLabel !== DOCK_NEXT[side]) throw new ExpectFailed(`the toggle is named "${r.toggleLabel}", not "${DOCK_NEXT[side]}"`);
   if (r.toggleW < 44 || r.toggleH < 44) throw new ExpectFailed(`the pad toggle is ${r.toggleW} by ${r.toggleH} px, under 44 px`);
 };
+/** With no stored choice a 360 px screen starts the docked pad in the centre; 375 px and wider start it on the right. */
+const expectDefaultDockSide = async (page) => {
+  const { vw, side } = await page.evaluate(() => ({ vw: innerWidth, side: document.querySelector('.ptz-row[data-side]')?.getAttribute('data-side') ?? null }));
+  if (vw >= 640) throw new NotApplicable('a docked pad below 640 px wide');
+  const want = vw <= 360 ? 'centre' : 'right';
+  if (side !== want) throw new ExpectFailed(`at ${vw} px the docked pad starts at ${side}, not ${want}`);
+};
 const openMoveThenToggle = async (page) => {
   must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button');
   must(await clickIfPresent(page, page.getByRole('button', { name: 'Move the pad to the centre', exact: true })), 'the pad toggle at the right position');
@@ -369,6 +377,7 @@ const SCENARIOS = [
   { id: 'live-hub-503', group: 'live', route: '/', centred: true, allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', status: 503, body: HUB_503 }], expect: expectHub503 },
   { id: 'live-offline-camera', group: 'live', route: '/', allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', edit: offline(CAM_GARAGE) }, nodeDownLive(CAM_GARAGE)] },
   { id: 'live-one-camera', group: 'live', route: '/', layouts: ['classic', 'workspace'], answers: [ONE_CAMERA], expect: expectSingleTileFits },
+  { id: 'live-dock-default', group: 'live', route: '/', layouts: ['classic'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button'), expect: expectDefaultDockSide },
   { id: 'live-dock-right', group: 'live', route: '/', layouts: ['classic'], init: { [`picket.ptz.dock.${DEMO_USER_ID}`]: 'right' }, setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button'), expect: expectDockAt('right') },
   { id: 'live-dock-centre', group: 'live', route: '/', layouts: ['classic'], init: { [`picket.ptz.dock.${DEMO_USER_ID}`]: 'centre' }, setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button'), expect: expectDockAt('centre') },
   { id: 'live-dock-left', group: 'live', route: '/', layouts: ['classic'], init: { [`picket.ptz.dock.${DEMO_USER_ID}`]: 'left' }, setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button'), expect: expectDockAt('left') },

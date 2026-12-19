@@ -29,7 +29,7 @@ Filters narrow the matrix. Each one takes a comma-separated list:
 | --- | --- | --- |
 | `--layout` | `classic`, `workspace`, `wall` | all three |
 | `--theme` | `graphite`, `light` | both |
-| `--viewport` | `1920x1047`, `1440x900`, `1366x768`, `1024x768`, `390x844`, `360x740` | all six |
+| `--viewport` | `1920x1047`, `1440x900`, `1366x768`, `1024x768`, `390x844`, `375x667`, `360x740` | all seven |
 | `--route` | a group (`live`, `camera`, `media`, `events`, `exports`, `cameras`, `users`, `settings`, `locale`, `a11y`, `system`, `signin`, `menu`, `account`) or a scenario id | all |
 | `--out` | output directory | `qa-output/` (ignored by git) |
 | `--jobs` | parallel browser pages | 3 |
@@ -105,6 +105,10 @@ the browser, and such scenarios run only against the mock.
 - `live-empty`, `live-hub-503`, `live-offline-camera`: no cameras, the hub answering 503, and a camera
   whose node is offline. The empty state must show its text and, for an administrator, the hint and the
   Add camera link; the 503 state must show its message and the Try again button.
+- `live-dock-default`, `live-dock-right`, `live-dock-centre`, `live-dock-left`, `live-dock-toggle`: the docked pad
+  of a phone (below 640 px): the default position (the centre at 360 px, the right from 375 px), the three stored
+  positions, and the toggle moving the pad from the right to the centre. Each checks the pad's place in its row, the
+  toggle's name for the next position and its 44 px target. Wider screens skip these cases.
 - `live-keyboard`: five Tab presses, so the focus ring of a keyboard user is in the picture.
 - `live-motion`: the page with motion allowed (every other case runs with reduced motion).
 - `camera`, `camera-collapsed`, `camera-details`, `camera-ptz-floating`, `camera-ptz-docked`,
