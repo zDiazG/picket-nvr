@@ -38,10 +38,11 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
   if (unavailable) return <Unavailable title={tr('ptz.title')} what={tr('ptz.unavailableWhat')} />;
 
   // A press starts on pointer down, which is a click's worth sooner than the click; Enter and Space still click.
-  const pad = (d: Dir) => (
+  // A key is a square in the pad; the zoom keys are bars of the same height, so the two groups match.
+  const pad = (d: Dir, bar = false) => (
     <button
       type="button"
-      className="btn hit aspect-square btn-square w-full !p-0"
+      className={`btn hit w-full !p-0 ${bar ? 'h-11' : 'aspect-square btn-square'}`}
       aria-label={tr(LABEL[d])}
       title={tr('ptz.padTitle', { label: tr(LABEL[d]), key: d === 'in' ? 'Page Up' : d === 'out' ? 'Page Down' : tr('ptz.arrowKey') })}
       onPointerDown={(e) => e.button === 0 && press(d)}
@@ -91,8 +92,8 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
 
   const body = (
     <>
-      <div className={floating ? 'stack-2' : 'flex flex-wrap items-start justify-center gap-4'}>
-        <div className={`stack-1 ${floating ? '' : 'w-36'}`}>
+      <div className={floating ? 'stack-2' : 'flex flex-wrap items-start gap-4'}>
+        <div className={`stack-1 ${floating ? '' : 'w-36 shrink-0'}`}>
           <div className="grid grid-cols-3 gap-1" role="group" aria-label={tr('ptz.padGroup')}>
             <span />
             {pad('up')}
@@ -108,8 +109,8 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
           </div>
           {camera.capabilities.zoom && (
             <div className="grid grid-cols-2 gap-1" role="group" aria-label={tr('ptz.zoom')}>
-              {pad('out')}
-              {pad('in')}
+              {pad('out', true)}
+              {pad('in', true)}
             </div>
           )}
         </div>
@@ -131,7 +132,7 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
         )}
 
         {camera.capabilities.presets && (
-          <div className={`stack-1 ${floating ? '' : 'min-w-0 max-w-sm flex-1'}`}>
+          <div className={`stack-1 ${floating ? '' : 'min-w-0 flex-1'}`}>
             {presets.status === 'loading' && <p className="text-xs text-muted">{tr('ptz.presetsLoading')}</p>}
             {presets.status === 'unavailable' && <p className="text-xs text-muted" role="status">{tr('ptz.presetsUnavailable')}</p>}
             {presets.status === 'forbidden' && <p className="text-xs text-muted">{tr('ptz.presetsForbidden')}</p>}
@@ -140,7 +141,7 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
               (presets.data.length === 0 ? (
                 <p className="text-xs text-muted">{tr('ptz.noPresets')}</p>
               ) : (
-                <ul className="flex max-h-32 flex-wrap gap-1 overflow-y-auto" aria-label={tr('ptz.presetsAria')}>
+                <ul className="flex max-h-32 flex-wrap gap-x-2 gap-y-1.5 overflow-y-auto" aria-label={tr('ptz.presetsAria')}>
                   {presets.data.map((p) => (
                     <li key={p.id} className="flex items-center gap-0.5">
                       <button type="button" className="btn hit btn-sm !px-2 text-xs" onClick={() => void recall(p)}>{p.name || p.id}</button>
@@ -161,7 +162,7 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
                 </ul>
               ))}
             {canManage && (
-              <form className="flex flex-wrap items-center gap-1" aria-label={tr('ptz.savePosition')} onSubmit={(e) => void savePreset(e)}>
+              <form className="flex max-w-sm flex-wrap items-center gap-1.5" aria-label={tr('ptz.savePosition')} onSubmit={(e) => void savePreset(e)}>
                 <label className="sr-only" htmlFor={`ptz-preset-name-${camera.id}`}>{tr('ptz.presetName')}</label>
                 <input
                   id={`ptz-preset-name-${camera.id}`}
