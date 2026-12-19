@@ -509,6 +509,14 @@ input[type='date']::-webkit-calendar-picker-indicator:focus-visible {
     min-width: var(--control-lg);
     min-height: var(--control-lg);
   }
+  /* Every button, select and disclosure a finger reaches, not only the ones marked .hit. */
+  .btn,
+  .btn-xs,
+  .btn-sm,
+  select.rounded-control,
+  details > summary {
+    min-height: var(--control-lg);
+  }
 }
 
 /*
