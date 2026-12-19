@@ -91,7 +91,7 @@ export function InstanceTimeSettings() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label={tr('instanceTime.zoneLegend')}
-              className="rounded-control border border-line bg-panel px-2 py-1"
+              className="hit rounded-control border border-line bg-panel px-2 py-1"
               value={view.pick}
               onChange={(e) => edit({ pick: e.target.value })}
             >
@@ -103,7 +103,7 @@ export function InstanceTimeSettings() {
             {view.pick === OTHER && (
               <input
                 aria-label={tr('instanceTime.ianaName')}
-                className="rounded-control border border-line bg-panel px-2 py-1"
+                className="hit rounded-control border border-line bg-panel px-2 py-1"
                 value={view.typed}
                 placeholder="Europe/Madrid"
                 aria-invalid={!zoneValid}
@@ -125,14 +125,14 @@ export function InstanceTimeSettings() {
             <span className="w-40 text-muted">{tr('instanceTime.recordingLength')}</span>
             <div className="flex items-center gap-2">
               <input
-                className="w-24 rounded-control border border-line bg-panel px-2 py-1"
+                className="hit w-24 rounded-control border border-line bg-panel px-2 py-1"
                 inputMode="numeric"
                 aria-label={tr('instanceTime.recordingLength')}
                 value={view.length}
                 aria-invalid={length === null}
                 onChange={(e) => edit({ length: e.target.value })}
               />
-              <select aria-label={tr('instanceTime.lengthUnit')} className="rounded-control border border-line bg-panel px-2 py-1" value={view.unit} onChange={(e) => edit({ unit: e.target.value as CustomUnit })}>
+              <select aria-label={tr('instanceTime.lengthUnit')} className="hit rounded-control border border-line bg-panel px-2 py-1" value={view.unit} onChange={(e) => edit({ unit: e.target.value as CustomUnit })}>
                 <option value="seconds">{tr('capture.unit.seconds')}</option>
                 <option value="minutes">{tr('capture.unit.minutes')}</option>
               </select>
@@ -142,7 +142,7 @@ export function InstanceTimeSettings() {
             <span className="w-40 text-muted">{tr('instanceTime.partLength')}</span>
             <div className="flex items-center gap-2">
               <input
-                className="w-24 rounded-control border border-line bg-panel px-2 py-1"
+                className="hit w-24 rounded-control border border-line bg-panel px-2 py-1"
                 inputMode="numeric"
                 aria-label={tr('instanceTime.partLengthAria')}
                 value={view.part}

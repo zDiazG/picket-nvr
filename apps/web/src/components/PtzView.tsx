@@ -166,7 +166,7 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
                 <label className="sr-only" htmlFor={`ptz-preset-name-${camera.id}`}>{tr('ptz.presetName')}</label>
                 <input
                   id={`ptz-preset-name-${camera.id}`}
-                  className="field field-sm min-w-0 flex-1 !py-0.5 text-xs"
+                  className="field hit field-sm min-w-0 flex-1 !py-0.5 text-xs"
                   value={presetName}
                   maxLength={100}
                   placeholder={tr('ptz.presetName')}

@@ -73,7 +73,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
         </div>
         {continuous && (
           <Link
-            className="btn btn-sm !px-2 text-xs"
+            className="btn hit btn-sm !px-2 text-xs"
             to={`/camera/${encodeURIComponent(clip.cameraId)}?at=${encodeURIComponent(new Date(clip.startMs).toISOString())}`}
             aria-label={t('clip.timelineAria', { heading })}
           >
@@ -81,7 +81,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
           </Link>
         )}
         {clip.downloadUrl && (
-          <a className="btn btn-sm !px-2 text-xs" href={clip.downloadUrl} download aria-label={t('clip.downloadAria', { heading })}>
+          <a className="btn hit btn-sm !px-2 text-xs" href={clip.downloadUrl} download aria-label={t('clip.downloadAria', { heading })}>
             {t('clip.download')}
           </a>
         )}

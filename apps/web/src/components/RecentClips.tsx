@@ -38,16 +38,16 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {clip.footageAvailable && (clip.playUrl ? (
-            <button type="button" className="btn" onClick={onToggle} aria-expanded={open} aria-label={t(open ? 'recentClips.closeAria' : 'clip.playAria', { heading })}>
+            <button type="button" className="btn hit" onClick={onToggle} aria-expanded={open} aria-label={t(open ? 'recentClips.closeAria' : 'clip.playAria', { heading })}>
               {open ? t('recentClips.close') : t('recentClips.play')}
             </button>
           ) : (
-            <button type="button" className="btn" onClick={() => onPlay(clip.startMs)} aria-label={t('clip.playAria', { heading })}>
+            <button type="button" className="btn hit" onClick={() => onPlay(clip.startMs)} aria-label={t('clip.playAria', { heading })}>
               {t('recentClips.play')}
             </button>
           ))}
           {clip.downloadUrl && (
-            <a className="btn" href={clip.downloadUrl} download aria-label={t('clip.downloadAria', { heading })}>
+            <a className="btn hit" href={clip.downloadUrl} download aria-label={t('clip.downloadAria', { heading })}>
               {t('clip.download')}
             </a>
           )}
