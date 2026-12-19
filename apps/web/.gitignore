@@ -1,2 +1,5 @@
 # Generated test media for mock mode (npm run mock:media). Never tracked.
 /mock/media/
+
+# Output of the visual QA harness (qa/visual.mjs): screenshots and reports. Never tracked.
+/qa-output/

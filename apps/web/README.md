@@ -19,6 +19,7 @@
 - [Languages](#languages)
 - [Develop](#develop)
   - [Mock mode](#mock-mode)
+  - [Visual QA harness](#visual-qa-harness)
   - [API types](#api-types)
 - [Build and serve](#build-and-serve)
 - [Import configuration](#import-configuration)
@@ -508,6 +509,13 @@ PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node ci/overflow-swe
 Set `PICKET_CHROMIUM` to a Chromium binary to skip the browser download, `PICKET_SWEEP_OUT` to a
 directory for one full-page PNG per case, and `PICKET_SWEEP_THEMES` to change the themes. The
 script exits 1 when a page overflows, 2 when it cannot start.
+
+### Visual QA harness
+
+`qa/visual.mjs` (`npm run qa:visual`) takes a full-page screenshot of every route and key state for each
+layout, theme and viewport, with automatic checks for overflow, errors and focus, and writes a contact sheet
+to `qa-output/`. It is not part of `ci/check`; see `qa/README.md` for the options and the read-only rule
+against a real hub.
 
 ### API types
 
