@@ -27,7 +27,9 @@ const DEFAULT_OUT = join(WEB, 'qa-output');
 const LAYOUTS = ['classic', 'workspace', 'wall'];
 const THEMES = ['graphite', 'light'];
 const VIEWPORTS = [
+  { name: '1920x1047', width: 1920, height: 1047 },
   { name: '1440x900', width: 1440, height: 900 },
+  { name: '1366x768', width: 1366, height: 768 },
   { name: '1024x768', width: 1024, height: 768 },
   { name: '390x844', width: 390, height: 844 },
   { name: '360x740', width: 360, height: 740 },
@@ -492,8 +494,33 @@ function measure(cfg) {
     else focus = { state: 'visible', el: label(active) };
   }
 
-  // Gaps between blocks of <main>, uneven workspace columns, empty tab panels and the side menu's top band.
+  // Vertical fit. A page whose content fits the window must not scroll, and the side menu must show every item
+  // (its footer is not cut off behind its own scroll, nor below the window). Floating panels are not content.
   const main = document.querySelector('main');
+  if (main && doc.scrollHeight > vh + 1) {
+    let contentBottom = 0;
+    for (const el of main.querySelectorAll('*')) {
+      if (getComputedStyle(el).position === 'fixed' || !visible(el)) continue;
+      contentBottom = Math.max(contentBottom, el.getBoundingClientRect().bottom + window.scrollY);
+    }
+    const bottomPad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
+    if (contentBottom + bottomPad <= vh) {
+      warn('scrolls-when-fits', `the page is ${doc.scrollHeight} px in a ${vh} px window, but its content ends at ${Math.round(contentBottom)} px`);
+    }
+  }
+  const sideMenu = document.getElementById('main-nav');
+  if (sideMenu && !sideMenu.hidden && window.innerWidth >= 1024) {
+    if (sideMenu.scrollHeight > sideMenu.clientHeight + 1) {
+      warn('nav-clipped', `the side menu holds ${sideMenu.scrollHeight} px in a ${sideMenu.clientHeight} px box, so its items scroll out of sight`);
+    }
+    const links = sideMenu.querySelectorAll('a');
+    const last = links[links.length - 1];
+    if (last && last.getBoundingClientRect().bottom > vh + 1) {
+      warn('nav-clipped', `the last side menu item ends at ${Math.round(last.getBoundingClientRect().bottom)} px, below the ${vh} px window`);
+    }
+  }
+
+  // Gaps between blocks of <main>, uneven workspace columns, empty tab panels and the side menu's top band.
   if (main) {
     const blocks = [...main.querySelectorAll(':scope > *, :scope > * > .workspace-cols > *, :scope > * > .workspace-cols > * > *')]
       .map((el) => ({ el, r: visible(el) }))

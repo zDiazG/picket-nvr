@@ -29,7 +29,7 @@ Filters narrow the matrix. Each one takes a comma-separated list:
 | --- | --- | --- |
 | `--layout` | `classic`, `workspace`, `wall` | all three |
 | `--theme` | `graphite`, `light` | both |
-| `--viewport` | `1440x900`, `1024x768`, `390x844`, `360x740` | all four |
+| `--viewport` | `1920x1047`, `1440x900`, `1366x768`, `1024x768`, `390x844`, `360x740` | all six |
 | `--route` | a group (`live`, `camera`, `media`, `events`, `exports`, `cameras`, `users`, `settings`, `locale`, `a11y`, `system`, `signin`, `menu`) or a scenario id | all |
 | `--out` | output directory | `qa-output/` (ignored by git) |
 | `--jobs` | parallel browser pages | 3 |
@@ -164,6 +164,10 @@ Automatic checks (a failure makes the case `fail`):
   check is allowed too. A `404` from a camera's `capture` route is allowed: the mock answers it while no
   recording runs, which is the idle state.
 - `focus-not-visible`: the focused element is hidden or outside the viewport.
+- `scrolls-when-fits`: the page scrolls although its content ends within the window (the bottom padding
+  included). The warning gives both heights, so a page that is long by design is told apart from one that is not.
+- `nav-clipped`: at 1024 px and wider the side menu holds more than its box (its items scroll out of sight), or
+  its last item ends below the window. The footer (Settings, System) must stay in view.
 - `expectation`: a state that must show something does not. The record-error scenario needs the
   recording failure as an alert, visible on the screen with its message. The empty-clip, empty-media,
   empty-live and hub-503 scenarios need their text on the screen (and the Try again button for the 503).
