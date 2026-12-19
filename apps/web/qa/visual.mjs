@@ -1,17 +1,21 @@
 // Visual QA harness for the browser interface. A development tool, not part of ci/check.
 //
-// It visits every route and the key states of the interface for a matrix of page layouts, themes
-// and viewports. Each case gets a full-page PNG and a JSON report with automatic checks: horizontal
-// overflow, page errors, console errors (known 501 answers are allowed), whether the focused element
-// is on screen, and two layout heuristics (large gaps between blocks, and a gap under the top bar of
-// the side menu). The report and a contact sheet (index.html) go to the output directory.
+// It visits every route and the key states of the interface for a matrix of page layouts, themes and
+// viewports. Each case gets a screenshot and a JSON report with automatic checks: horizontal overflow,
+// page errors, console errors (known answers are allowed and listed), whether the focused element is on
+// screen, and layout heuristics: blocks with a large gap between them, dead space above the first block,
+// a floating panel over the player controls, a clipped time, low text contrast, and small touch targets
+// below 1024 px. The report and a contact sheet (index.html) go to the output directory.
 //
-// The browser never writes to the hub: every request other than GET is answered by the harness with
-// 501, except starting and ending a live view, so a PTZ move, a save or a recording cannot reach a real hub.
+// The browser never writes to the hub: every request other than GET is answered by the harness with 501,
+// except starting and ending a live view. Scenarios marked mockOnly answer some POST requests themselves
+// (a probe, a stream test); they run against the mock hub only.
 //
 // Usage: see apps/web/qa/README.md. Run `node qa/visual.mjs --help` for the options.
 
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -28,28 +32,58 @@ const VIEWPORTS = [
   { name: '390x844', width: 390, height: 844 },
   { name: '360x740', width: 360, height: 740 },
 ];
-/** Gaps between blocks taller than this are reported as a warning. The interface spaces blocks by 8 to 12 px. */
-const GAP_PX = 40;
+/** The Playwright version these results were taken with. The harness warns when a different one is installed. */
+const PLAYWRIGHT_PIN = '1.58.2';
+/** Thresholds of the automatic checks. */
+const LIMITS = {
+  GAP_PX: 40,            // blocks more than this far apart, side by side, are a gap
+  TOP_BAND_PX: 24,       // dead space above the first block, under the top bar
+  TAP_PX: 44,            // smallest interactive target on a touch-width screen
+  TOUCH_MAX_WIDTH: 1024, // below this width the touch rules apply
+  CONTRAST_TEXT: 4.5,    // WCAG AA, normal text
+  CONTRAST_LARGE: 3,     // WCAG AA, large text (24 px, or 18.66 px bold)
+  CAP_PER_KIND: 12,      // warnings kept per kind in one case; the rest are counted
+};
 /** Mock hub account. The mock's data is synthetic; a real hub needs PICKET_QA_USER and PICKET_QA_PASSWORD. */
 const MOCK_ACCOUNT = { user_name: 'demo', password: 'demo-password-123' };
-/** The only non-GET requests the page may send to a hub: start and end a live view. Nothing else reaches it. */
+/** The only non-GET requests that reach a hub: start and end a live view. Nothing else reaches it. */
 const ALLOWED_WRITES = [
   ['POST', /^\/api\/v1\/cameras\/[^/]+\/live$/],
   ['DELETE', /^\/api\/v1\/live-sessions\/[^/]+$/],
 ];
-/** Responses that are expected: the mock answers 501 for the areas it does not implement. */
-const ALLOWED_STATUS = new Map([[501, 'not implemented or read-only harness']]);
+/** Responses that are expected everywhere: the mock answers 501 for the areas it does not implement. */
+const ALLOWED_STATUS = new Map([[501, 'not implemented, or refused by the read-only harness']]);
 
 // ---------------------------------------------------------------- scenarios
 
 const CAM_FRONT = 'cam01';
 const CAM_GARAGE = 'cam02';
+const CLIPS_PATH = /^\/api\/v1\/cameras\/[^/]+\/clips$/;
+const HUB_503 = { code: 'unavailable', message: 'The hub is not ready. Try again in a moment.' };
+const PROBE_RESULT = {
+  probed_by_node_id: 'storage-1',
+  device: { manufacturer: 'Example', model: 'Cam-1' },
+  profiles: [
+    { token: 'p1', name: 'Main', codec: 'h264', width: 1920, height: 1080, frame_rate: 15 },
+    { token: 'p2', name: 'Sub', codec: 'h264', width: 640, height: 360, frame_rate: 10 },
+  ],
+  capabilities: { ptz: false, zoom: false, presets: false, audio: true },
+  suggested: { main: 'p1', sub: 'p2' },
+};
+const STREAM_OK = { node_id: 'storage-1', ok: true, codec: 'h264', width: 640, height: 360, frame_rate: 10, duration_ms: 2100 };
 
-/**
- * Clicks the first visible match; returns false when nothing matched, so a state that a layout lacks is skipped.
- * The wall layout hides its header and controls after a few idle seconds, and they come back on pointer
- * movement. A move into the middle of the page brings them back, as a visitor's pointer would.
- */
+/** Marks one camera (or every camera of a list) as offline: its node does not answer. */
+const offline = (id, single = false) => (json) => {
+  const down = (c) => ({ ...c, state: { ...c.state, node_reachable: false, offline_since_utc: new Date(Date.now() - 600_000).toISOString() } });
+  if (single) return down(json);
+  return { ...json, cameras: json.cameras.map((c) => (c.id === id ? down(c) : c)) };
+};
+
+const tab = (name) => (page) => page.getByRole('tab', { name, exact: true });
+
+/** Clicks the first visible match; returns false when nothing matched, so a state that a layout lacks is skipped.
+ *  The wall layout hides its header and controls after a few idle seconds, and they come back on pointer
+ *  movement. A move into the middle of the page brings them back, as a visitor's pointer would. */
 async function clickIfPresent(page, locator) {
   const first = locator.first();
   if ((await first.count()) === 0) return false;
@@ -61,36 +95,120 @@ async function clickIfPresent(page, locator) {
   return true;
 }
 
-const tab = (name) => (page) => page.getByRole('tab', { name, exact: true });
-
 /** The wall layout keeps its camera panels in a drawer; the other layouts show them in place. */
 async function openWallDrawer(page) {
   return clickIfPresent(page, page.getByRole('button', { name: 'Clips and PTZ' }));
 }
 
-/** Each scenario: a route, the layouts it applies to, and setup steps run after the page settles. */
+/** Opens the PTZ tab in the workspace, or the wall drawer. Classic shows the pad in place, so it has nothing to open. */
+async function ptzTab(page) {
+  if (await clickIfPresent(page, tab('PTZ')(page))) return;
+  if (await openWallDrawer(page)) return;
+  // Classic shows the pad in place, so there is nothing to open.
+}
+
+/** Fills the first step of the add-camera form with a documentation address. */
+async function fillAddCamera(page) {
+  await page.getByLabel('Name', { exact: true }).fill('Back Garden');
+  await page.getByLabel(/^Address/).fill('192.0.2.10:554');
+}
+
+/** Gets the add-camera form to its login step: the first step filled, then Next. */
+async function toLoginStep(page) {
+  await fillAddCamera(page);
+  must(await clickIfPresent(page, page.getByRole('button', { name: 'Next', exact: true })), 'the Next button of step 1, enabled');
+}
+
+/** Gets the add-camera form to its probe step: a synthetic login (never sent: the mock answers the probe). */
+async function toProbeStep(page) {
+  await toLoginStep(page);
+  await page.getByLabel('User name', { exact: true }).fill('camera-user');
+  await page.getByLabel('Password', { exact: true }).fill('synthetic-pass-1');
+  must(await clickIfPresent(page, page.getByRole('button', { name: 'Next', exact: true })), 'the Next button of step 2, enabled');
+}
+
+/** The control a scenario needs is not drawn on this screen: the case is skipped, not failed. */
+class NotApplicable extends Error {}
+/** A check the page fails: the screen is kept as evidence and the case is a failure. */
+class ExpectFailed extends Error {}
+
+/** Throws NotApplicable naming the control that was expected, so a skip says what was missing. */
+function must(ok, expected) {
+  if (!ok) throw new NotApplicable(`expected ${expected}; it is not drawn on this screen`);
+}
+
+/** Each scenario: a route, the layouts it applies to, and setup steps run after the page settles.
+ *  answers: requests the harness answers itself (a list of { method, path, status?, body?, edit? }).
+ *  allowStatus: HTTP statuses that the state is meant to show, listed with the console messages.
+ *  locale: the interface language for this case. motion: 'no-preference' keeps animations (default: reduced). */
 const SCENARIOS = [
   { id: 'live', group: 'live', route: '/' },
-  { id: 'live-move', group: 'live', route: '/', layouts: ['classic', 'workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / }))) },
-  { id: 'live-focus', group: 'live', route: '/', layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /large$/ }))) },
+  { id: 'live-empty', group: 'live', route: '/', answers: [{ method: 'GET', path: '/api/v1/cameras', body: { cameras: [], next_cursor: null } }] },
+  { id: 'live-hub-503', group: 'live', route: '/', allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', status: 503, body: HUB_503 }] },
+  { id: 'live-offline-camera', group: 'live', route: '/', answers: [{ method: 'GET', path: '/api/v1/cameras', edit: offline(CAM_GARAGE) }] },
+  { id: 'live-move', group: 'live', route: '/', layouts: ['classic', 'workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button') },
+  { id: 'live-focus', group: 'live', route: '/', layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /large$/ })), 'the large-focus button of a live tile') },
+  { id: 'live-keyboard', group: 'a11y', route: '/', setup: async (page) => { for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); } },
+  { id: 'live-motion', group: 'a11y', route: '/', motion: 'no-preference' },
   { id: 'camera', group: 'camera', route: `/camera/${CAM_FRONT}` },
-  { id: 'camera-collapsed', group: 'camera', route: `/camera/${CAM_FRONT}`, layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: 'Show or hide the camera panels' }))) },
-  { id: 'camera-details', group: 'camera', route: `/camera/${CAM_FRONT}`, layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, tab('Details')(page))) },
+  { id: 'camera-offline', group: 'camera', route: `/camera/${CAM_GARAGE}`, answers: [{ method: 'GET', path: `/api/v1/cameras/${CAM_GARAGE}`, edit: offline(CAM_GARAGE, true) }] },
+  { id: 'camera-clips-empty', group: 'camera', route: `/camera/${CAM_FRONT}`, answers: [{ method: 'GET', path: CLIPS_PATH, body: { clips: [], next_cursor: null } }] },
+  { id: 'camera-collapsed', group: 'camera', route: `/camera/${CAM_FRONT}`, layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: 'Show or hide the camera panels' })), 'the side panel toggle') },
+  { id: 'camera-details', group: 'camera', route: `/camera/${CAM_FRONT}`, layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, tab('Details')(page)), 'the Details tab') },
   { id: 'camera-ptz-floating', group: 'camera', route: `/camera/${CAM_GARAGE}`, init: { 'picket.ptz.view': { floating: true, box: null, pinned: false } }, setup: ptzTab },
   { id: 'camera-ptz-docked', group: 'camera', route: `/camera/${CAM_GARAGE}`, init: { 'picket.ptz.view': { floating: false, box: null, pinned: false } }, setup: ptzTab },
   { id: 'camera-ptz-pinned', group: 'camera', route: `/camera/${CAM_GARAGE}`, init: { 'picket.ptz.view': { floating: true, box: null, pinned: true } }, setup: ptzTab },
-  { id: 'camera-record-error', group: 'camera', route: `/camera/${CAM_FRONT}`, mockOnly: true, setup: async (page) => {
-    must(await clickIfPresent(page, page.getByRole('button', { name: 'Record', exact: true })));
-    await page.getByRole('status').first().waitFor({ timeout: 5000 });
-  } },
+  {
+    id: 'camera-record-error',
+    group: 'camera',
+    route: `/camera/${CAM_FRONT}`,
+    mockOnly: true,
+    setup: async (page) => {
+      must(await clickIfPresent(page, page.getByRole('button', { name: 'Record', exact: true })), 'the Record button');
+      // The failure must be an alert the user can see on this screen, with the words of the failure.
+      const alert = page.getByRole('alert').filter({ hasText: 'The recording request failed.' }).first();
+      try {
+        await alert.waitFor({ state: 'visible', timeout: 5000 });
+      } catch {
+        throw new ExpectFailed('a failed recording request shows no visible alert with its message');
+      }
+      const box = await alert.boundingBox();
+      const { height, width } = page.viewportSize();
+      if (!box || box.x < 0 || box.y < 0 || box.x + box.width > width || box.y + box.height > height) {
+        throw new ExpectFailed('the recording alert is drawn outside the screen');
+      }
+    },
+  },
   { id: 'media', group: 'media', route: '/media' },
+  { id: 'media-empty', group: 'media', route: '/media', answers: [{ method: 'GET', path: CLIPS_PATH, body: { clips: [], next_cursor: null } }] },
   { id: 'events', group: 'events', route: '/events' },
   { id: 'exports', group: 'exports', route: '/exports' },
   { id: 'cameras', group: 'cameras', route: '/cameras' },
   { id: 'cameras-new', group: 'cameras', route: '/cameras/new' },
+  { id: 'cameras-new-login', group: 'cameras', route: '/cameras/new', setup: toLoginStep },
+  { id: 'cameras-new-probe', group: 'cameras', route: '/cameras/new', setup: toProbeStep },
+  {
+    id: 'cameras-new-save',
+    group: 'cameras',
+    route: '/cameras/new',
+    mockOnly: true,
+    answers: [
+      { method: 'POST', path: '/api/v1/cameras/probe', body: PROBE_RESULT },
+      { method: 'POST', path: '/api/v1/cameras/test', body: STREAM_OK },
+    ],
+    setup: async (page) => {
+      await toProbeStep(page);
+      must(await clickIfPresent(page, page.getByRole('button', { name: 'Probe camera', exact: true })), 'the Probe camera button');
+      await page.waitForTimeout(300);
+      must(await clickIfPresent(page, page.getByRole('button', { name: 'Test this stream', exact: true })), 'the Test this stream button');
+      await page.waitForTimeout(300);
+      must(await clickIfPresent(page, page.getByRole('button', { name: 'Next', exact: true })), 'the Next button of step 3, enabled after a passing test');
+    },
+  },
   { id: 'cameras-import', group: 'cameras', route: '/cameras/import' },
   { id: 'camera-detail', group: 'cameras', route: `/cameras/${CAM_FRONT}` },
   { id: 'users', group: 'users', route: '/users' },
+  { id: 'users-create', group: 'users', route: '/users', setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: 'Create user', exact: true })), 'the Create user button') },
   { id: 'settings-general', group: 'settings', route: '/settings/general' },
   { id: 'settings-storage', group: 'settings', route: '/settings/storage' },
   { id: 'settings-notifications', group: 'settings', route: '/settings/notifications' },
@@ -98,26 +216,15 @@ const SCENARIOS = [
   { id: 'settings-account', group: 'settings', route: '/settings/account' },
   { id: 'settings-sign-up', group: 'settings', route: '/settings/sign-up' },
   { id: 'settings-nodes', group: 'settings', route: '/settings/nodes' },
+  { id: 'live-pt-br', group: 'locale', route: '/', locale: 'pt-BR' },
+  { id: 'settings-general-pt-br', group: 'locale', route: '/settings/general', locale: 'pt-BR' },
   { id: 'system', group: 'system', route: '/system' },
   { id: 'not-found', group: 'system', route: '/no-such-page' },
   { id: 'signin', group: 'signin', route: '/', signedOut: true },
-  { id: 'menu-side', group: 'menu', route: '/', setup: async (page) => must(await clickIfPresent(page, page.locator('button.menu-toggle'))) },
-  { id: 'menu-notify', group: 'menu', route: '/', setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Notifications:/ }))) },
-  { id: 'menu-wall-drawer', group: 'menu', route: `/camera/${CAM_GARAGE}`, layouts: ['wall'], setup: async (page) => must(await openWallDrawer(page)) },
+  { id: 'menu-side', group: 'menu', route: '/', setup: async (page) => must(await clickIfPresent(page, page.locator('button.menu-toggle')), 'the side menu toggle') },
+  { id: 'menu-notify', group: 'menu', route: '/', setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Notifications:/ })), 'the notifications button') },
+  { id: 'menu-wall-drawer', group: 'menu', route: `/camera/${CAM_GARAGE}`, layouts: ['wall'], setup: async (page) => must(await openWallDrawer(page), 'the Clips and PTZ drawer button') },
 ];
-
-/** Opens the PTZ tab in the workspace, or the wall drawer. Classic shows the pad in place, so it has nothing to open. */
-async function ptzTab(page) {
-  if (await clickIfPresent(page, tab('PTZ')(page))) return;
-  await openWallDrawer(page);
-}
-
-/** The control a scenario needs is not drawn on this screen: the case is skipped, not failed. */
-class NotApplicable extends Error {}
-
-function must(ok) {
-  if (!ok) throw new NotApplicable('control not drawn on this screen');
-}
 
 // ---------------------------------------------------------------- options
 
@@ -229,15 +336,36 @@ async function loadPlaywright() {
   try {
     return spec ? await import(pathToFileURL(resolve(spec)).href) : await import('playwright');
   } catch (err) {
-    console.error('Playwright is not available. Install it without saving it to package.json, then run the harness:');
-    console.error('  npm install --no-save playwright && npx playwright install chromium');
+    console.error(`Playwright is not available. Install the pinned version without saving it to package.json, then run the harness:`);
+    console.error(`  npm install --no-save playwright@${PLAYWRIGHT_PIN} && npx playwright@${PLAYWRIGHT_PIN} install chromium`);
     console.error('or set PLAYWRIGHT_MODULE to the playwright module entry. Cause: ' + err.message.split('\n')[0]);
     process.exit(2);
   }
 }
 
-/** The page-side checks: run after the setup, on the settled page. */
-const MEASURE = `(() => {
+/** The version of the Playwright module the harness loaded: the package that holds its entry file. */
+function playwrightVersion(spec) {
+  try {
+    let dir = dirname(spec ? resolve(spec) : createRequire(import.meta.url).resolve('playwright'));
+    for (let up = 0; up < 6; up++) {
+      const file = join(dir, 'package.json');
+      if (existsSync(file)) {
+        const pkg = JSON.parse(readFileSync(file, 'utf8'));
+        if (pkg.name === 'playwright' || pkg.name === 'playwright-core') return pkg.version;
+      }
+      dir = dirname(dir);
+    }
+  } catch {
+    // Not resolvable: reported as unknown.
+  }
+  return 'unknown';
+}
+
+/**
+ * The page-side checks, run on the settled page. It receives its limits as an argument: the function is
+ * sent to the browser as text, so it must not use anything from this module.
+ */
+function measure(cfg) {
   const doc = document.documentElement;
   const vw = doc.clientWidth;
   const vh = window.innerHeight;
@@ -246,33 +374,35 @@ const MEASURE = `(() => {
     if (r.width === 0 || r.height === 0) return null;
     for (let n = el; n; n = n.parentElement) {
       const cs = getComputedStyle(n);
-      if (cs.display === 'none' || n.hidden) return null;
-      if (cs.visibility === 'hidden') return null;
+      if (cs.display === 'none' || n.hidden || cs.visibility === 'hidden') return null;
     }
     return r;
   };
   const label = (el) => {
     const name = el.getAttribute('aria-label') || el.getAttribute('data-testid') || el.id;
-    const cls = typeof el.className === 'string' ? el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '';
+    const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
     return (el.tagName.toLowerCase() + (name ? '[' + name.slice(0, 60) + ']' : '') + (cls ? '.' + cls : '')).slice(0, 140);
   };
+  const warnings = [];
+  const warn = (kind, detail) => warnings.push({ kind, detail });
+
+  // Overflow past the right edge, outside any box that scrolls.
   const offenders = [];
   for (const el of document.querySelectorAll('body *')) {
     const r = visible(el);
-    if (!r) continue;
-    if (r.right > vw + 0.5) {
-      let p = el.parentElement;
-      let contained = false;
-      while (p && p !== document.body) {
-        const ox = getComputedStyle(p).overflowX;
-        if ((ox === 'auto' || ox === 'scroll' || ox === 'hidden') && p.scrollWidth > p.clientWidth) { contained = true; break; }
-        p = p.parentElement;
-      }
-      if (!contained) offenders.push({ el: label(el), right: Math.round(r.right) });
+    if (!r || r.right <= vw + 0.5) continue;
+    let p = el.parentElement;
+    let contained = false;
+    while (p && p !== document.body) {
+      const ox = getComputedStyle(p).overflowX;
+      if ((ox === 'auto' || ox === 'scroll' || ox === 'hidden') && p.scrollWidth > p.clientWidth) { contained = true; break; }
+      p = p.parentElement;
     }
+    if (!contained) offenders.push({ el: label(el), right: Math.round(r.right) });
   }
   const overflow = { scrollWidth: doc.scrollWidth, clientWidth: vw, offenders: offenders.slice(0, 6) };
 
+  // Focus: the focused element must be on screen.
   const active = document.activeElement;
   let focus = { state: 'none' };
   if (active && active !== document.body) {
@@ -282,25 +412,24 @@ const MEASURE = `(() => {
     else focus = { state: 'visible', el: label(active) };
   }
 
-  // Heuristics: a large gap between the blocks of <main>, and a gap under the top bar of the side menu.
-  const warnings = [];
+  // Gaps between blocks of <main>, uneven workspace columns, empty tab panels and the side menu's top band.
   const main = document.querySelector('main');
   if (main) {
     const blocks = [...main.querySelectorAll(':scope > *, :scope > * > .workspace-cols > *, :scope > * > .workspace-cols > * > *')]
       .map((el) => ({ el, r: visible(el) }))
-      .filter((b) => b.r && b.r.width > 40 && b.r.height > 8)
+      .filter((b) => b.r && b.r.width > 40 && b.r.height > 8 && getComputedStyle(b.el).position !== 'fixed')
       .sort((a, b) => a.r.top - b.r.top);
-    // Side-by-side columns of the workspace camera page: when one column ends well above the other, the
-    // space under it is dead.
     const columns = [...main.querySelectorAll('.workspace-cols > *')].map((el) => visible(el)).filter(Boolean);
     for (const x of columns) for (const y of columns) {
       if (x === y || x.left >= y.left || x.right > y.left) continue;
-      if (Math.abs(x.top - y.top) < 4 && Math.abs(x.bottom - y.bottom) > ${GAP_PX}) warnings.push({ kind: 'uneven-columns', px: Math.round(Math.abs(x.bottom - y.bottom)), first: 'workspace columns end at different heights' });
+      if (Math.abs(x.top - y.top) < 4 && Math.abs(x.bottom - y.bottom) > cfg.LIMITS.GAP_PX) {
+        warn('uneven-columns', `${Math.round(Math.abs(x.bottom - y.bottom))}px between the ends of two workspace columns`);
+      }
     }
     let bottom = null;
     for (const b of blocks) {
-      if (bottom && b.r.top - bottom.r.bottom > ${GAP_PX} && b.r.left < bottom.r.right && b.r.right > bottom.r.left) {
-        warnings.push({ kind: 'gap', px: Math.round(b.r.top - bottom.r.bottom), between: [label(bottom.el), label(b.el)] });
+      if (bottom && b.r.top - bottom.r.bottom > cfg.LIMITS.GAP_PX && b.r.left < bottom.r.right && b.r.right > bottom.r.left) {
+        warn('gap', `${Math.round(b.r.top - bottom.r.bottom)}px between ${label(bottom.el)} and ${label(b.el)}`);
       }
       if (!bottom || b.r.bottom > bottom.r.bottom) bottom = b;
     }
@@ -314,7 +443,7 @@ const MEASURE = `(() => {
     if (!visible(panel)) continue;
     const controls = ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'IMG', 'SVG', 'VIDEO'];
     const content = [...panel.querySelectorAll('*')].some((el) => inFlow(el, panel) && (controls.includes(el.tagName) || (el.children.length === 0 && el.textContent.trim() !== '')));
-    if (!content) warnings.push({ kind: 'empty-tab', first: label(panel) });
+    if (!content) warn('empty-tab', label(panel));
   }
   const header = document.querySelector('header.app-header');
   const nav = document.querySelector('#main-nav');
@@ -322,10 +451,142 @@ const MEASURE = `(() => {
   if (header && nav && firstLink && visible(nav) && getComputedStyle(nav).position === 'sticky') {
     const navTop = visible(firstLink);
     const headerBottom = header.getBoundingClientRect().bottom;
-    if (navTop && navTop.top - headerBottom > 24) warnings.push({ kind: 'nav-band', px: Math.round(navTop.top - headerBottom), first: label(firstLink) });
+    if (navTop && navTop.top - headerBottom > cfg.LIMITS.TOP_BAND_PX) warn('nav-band', `${Math.round(navTop.top - headerBottom)}px under the top bar, before the side menu`);
   }
-  return { overflow, focus, warnings, scrollHeight: doc.scrollHeight, viewport: { width: vw, height: vh } };
-})()`;
+
+  // Dead space above the first block of the page, under the top bar. A wall header that slides away ends at the
+  // top edge, so its band is 0 when it is hidden.
+  // The workspace layout's navigation is a horizontal row under the top bar; it is part of the bar, not a band.
+  const headerBox = header ? visible(header) : null;
+  const navBox = nav ? visible(nav) : null;
+  const navRow = navBox && navBox.width > navBox.height ? navBox : null;
+  if (main) {
+    let first = null;
+    for (const el of main.children) {
+      const r = visible(el);
+      if (!r || r.height <= 8 || getComputedStyle(el).position === 'fixed') continue;
+      if (first === null || r.top < first) first = r.top;
+    }
+    let top0 = headerBox ? headerBox.bottom : 0;
+    if (navRow && first !== null && navRow.bottom <= first + 1) top0 = Math.max(top0, navRow.bottom);
+    if (first !== null && first - top0 > cfg.LIMITS.TOP_BAND_PX) {
+      warn('empty-band', `${Math.round(first - top0)}px of empty space above the first block`);
+    }
+  }
+
+  // A floating panel over the player's own controls (the buttons and fields of the transport row).
+  const overlap = (a, b) => {
+    const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+    const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    return w > 4 && h > 4;
+  };
+  const controls = [...document.querySelectorAll('[data-player-controls] button, [data-player-controls] select, [data-player-controls] input')]
+    .map((el) => ({ el, r: visible(el) }))
+    .filter((c) => c.r);
+  for (const f of document.querySelectorAll('[data-floating]')) {
+    if (parseFloat(getComputedStyle(f).opacity) < 0.5) continue;
+    const fr = visible(f);
+    if (!fr) continue;
+    const hit = controls.find((c) => overlap(fr, c.r));
+    if (hit) warn('floating-covers-controls', `${label(f)} covers ${label(hit.el)}`);
+  }
+
+  // A time that is cut short. Only elements that clip their text are checked.
+  const timed = /\d{1,2}:\d{2}|\d{2}\/\d{2}\/\d{4}/;
+  for (const el of document.querySelectorAll('body *')) {
+    if (el.childElementCount !== 0 || !timed.test(el.textContent || '') || !visible(el)) continue;
+    const cs = getComputedStyle(el);
+    if ((cs.textOverflow === 'ellipsis' || cs.overflow !== 'visible') && el.scrollWidth > el.clientWidth + 1) {
+      warn('truncated-time', `${label(el)} "${el.textContent.trim().slice(0, 60)}"`);
+    }
+  }
+
+  // Text contrast: the colour of each text against the colour behind it, with the backgrounds of its ancestors
+  // blended in. Disabled and dimmed controls are exempt (WCAG). Background images are not read; that can miss text
+  // on a picture, so a warning is a lead to check, not a proof.
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = (css) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0)';
+    ctx.fillStyle = css;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  };
+  const over = (top, bottom) => {
+    const a = top[3];
+    return [top[0] * a + bottom[0] * (1 - a), top[1] * a + bottom[1] * (1 - a), top[2] * a + bottom[2] * (1 - a), 1];
+  };
+  const backdrop = (el) => {
+    const chain = [];
+    for (let n = el; n; n = n.parentElement) chain.unshift(n);
+    let base = [255, 255, 255, 1];
+    for (const n of chain) {
+      const c = rgba(getComputedStyle(n).backgroundColor);
+      if (c[3] > 0) base = over(c, base);
+    }
+    return base;
+  };
+  const channel = (v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = (c) => 0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2]);
+  const ratioOf = (a, b) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const exempt = (el) => {
+    for (let n = el; n; n = n.parentElement) {
+      if (parseFloat(getComputedStyle(n).opacity) < 1 || n.matches('[disabled], [aria-disabled="true"], [aria-hidden="true"]')) return true;
+    }
+    return false;
+  };
+  for (const el of document.querySelectorAll('body *')) {
+    const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
+    if (!text || !visible(el) || exempt(el)) continue;
+    const cs = getComputedStyle(el);
+    const bg = backdrop(el);
+    const fg = over(rgba(cs.color), bg);
+    const size = parseFloat(cs.fontSize);
+    const bold = parseInt(cs.fontWeight, 10) >= 700;
+    const need = size >= 24 || (bold && size >= 18.66) ? cfg.LIMITS.CONTRAST_LARGE : cfg.LIMITS.CONTRAST_TEXT;
+    const ratio = ratioOf(fg, bg);
+    if (ratio < need) warn('low-contrast', `${ratio.toFixed(2)}:1, needs ${need}:1, ${label(el)} "${text.slice(0, 40)}"`);
+  }
+
+  // Touch targets on touch-width screens: a control smaller than the minimum is hard to tap.
+  if (vw < cfg.LIMITS.TOUCH_MAX_WIDTH) {
+    const targets = 'button, select, textarea, summary, [role="button"], a.btn, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"])';
+    for (const el of document.querySelectorAll(targets)) {
+      const r = visible(el);
+      if (!r) continue;
+      // A timeline marker is a 24 px icon on the bar; its minimum is the WCAG 2.2 AA size, since 44 px would overlap the next one.
+      const min = el.closest('[data-testid="markers"]') ? 24 : cfg.LIMITS.TAP_PX;
+      if (r.width >= min && r.height >= min) continue;
+      warn('small-target', `${Math.round(r.width)}x${Math.round(r.height)} px, needs ${min}: ${label(el)}`);
+    }
+  }
+
+  // Dead space in the page: a fixed element means the page must be captured at its full height, not by a full-page shot.
+  let fixed = false;
+  for (const el of document.body.querySelectorAll('*')) {
+    if (getComputedStyle(el).position === 'fixed' && visible(el)) { fixed = true; break; }
+  }
+
+  // Keep the first few warnings of each kind; the case says how many were left out.
+  const kept = [];
+  const counts = {};
+  for (const w of warnings) {
+    counts[w.kind] = (counts[w.kind] ?? 0) + 1;
+    if (counts[w.kind] <= cfg.LIMITS.CAP_PER_KIND) kept.push(w);
+  }
+  for (const [kind, n] of Object.entries(counts)) {
+    if (n > cfg.LIMITS.CAP_PER_KIND) kept.push({ kind, detail: `${n - cfg.LIMITS.CAP_PER_KIND} more of this kind` });
+  }
+
+  return { overflow, focus, warnings: kept, scrollHeight: doc.scrollHeight, viewport: { width: vw, height: vh }, fixed };
+}
 
 async function runCase(browser, opts, c, shotsDir) {
   const { scenario: s, layout, theme, viewport } = c;
@@ -338,15 +599,16 @@ async function runCase(browser, opts, c, shotsDir) {
     theme,
     viewport: viewport.name,
     route: s.route,
+    locale: s.locale ?? 'en',
     status: 'ok',
     issues: [],
     warnings: [],
     notes: [],
-    consoleAllowed: 0,
+    consoleAllowed: [],
   };
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
-    reducedMotion: 'reduce',
+    reducedMotion: s.motion === 'no-preference' ? 'no-preference' : 'reduce',
     deviceScaleFactor: 1,
   });
   try {
@@ -370,12 +632,24 @@ async function runCase(browser, opts, c, shotsDir) {
       for (const [k, v] of Object.entries(init)) window.localStorage.setItem(k, JSON.stringify(v));
     }, s.init ?? {});
 
-    // Settings come from the harness, so the layout and theme of each case are exact.
+    // Settings come from the harness, so the layout, theme and language of each case are exact.
     const appearance = { default_layout: layout, default_theme: theme };
-    const userSettings = { layout, theme };
+    const userSettings = { layout, theme, ...(s.locale ? { language: s.locale } : {}) };
+    const answerFor = (req, path) =>
+      (s.answers ?? []).find((a) => a.method === req.method() && (typeof a.path === 'string' ? a.path === path : a.path.test(path)));
     await page.route('**/api/v1/**', async (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
+      // A scenario's own answer is given here and never reaches the hub.
+      const answer = answerFor(req, path);
+      if (answer) {
+        if (answer.edit) {
+          const res = await route.fetch();
+          const body = await res.json().catch(() => ({}));
+          return route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(answer.edit(body)) });
+        }
+        return route.fulfill({ status: answer.status ?? 200, contentType: 'application/json', body: JSON.stringify(answer.body ?? {}) });
+      }
       if (req.method() !== 'GET') {
         // Opening and closing a live view are reads of the video: the player cannot show a camera without them.
         if (ALLOWED_WRITES.some(([method, pattern]) => method === req.method() && pattern.test(path))) return route.continue();
@@ -410,12 +684,16 @@ async function runCase(browser, opts, c, shotsDir) {
           result.ms = Date.now() - started;
           return result;
         }
-        result.status = 'error';
-        result.issues.push({ check: 'setup', detail: err.message.split('\n')[0].slice(0, 300) });
+        if (err instanceof ExpectFailed) {
+          result.issues.push({ check: 'expectation', detail: err.message });
+        } else {
+          result.status = 'error';
+          result.issues.push({ check: 'setup', detail: err.message.split('\n')[0].slice(0, 300) });
+        }
       }
     }
 
-    const measured = await page.evaluate(MEASURE);
+    const measured = await page.evaluate(measure, { LIMITS });
     result.scrollHeight = measured.scrollHeight;
     result.viewportSize = measured.viewport;
     if (measured.overflow.scrollWidth > measured.overflow.clientWidth) {
@@ -428,30 +706,40 @@ async function runCase(browser, opts, c, shotsDir) {
     result.warnings.push(...measured.warnings);
 
     for (const e of pageErrors) result.issues.push({ check: 'page-error', detail: e });
+    const allowed = new Map([...ALLOWED_STATUS, ...(s.allowStatus ?? []).map((n) => [n, 'expected for this state'])]);
     for (const e of consoleErrors) {
       const hit = responses.find((r) => e.url && r.url === e.url);
       const status = hit?.status ?? parseStatus(e.text);
-      if (status && ALLOWED_STATUS.has(status)) {
-        result.consoleAllowed++;
+      if (status && allowed.has(status)) {
+        result.consoleAllowed.push({ status, reason: allowed.get(status), text: e.text, url: e.url });
         continue;
       }
       // The sign-in screen asks who is signed in before anyone is; that 401 is the expected answer.
       if (s.signedOut && status === 401) {
-        result.consoleAllowed++;
+        result.consoleAllowed.push({ status, reason: 'the sign-in screen asks who is signed in first', text: e.text, url: e.url });
         continue;
       }
       if (/net::ERR_ABORTED/.test(e.text)) continue;
       result.issues.push({ check: 'console-error', detail: { text: e.text, url: e.url, status: status ?? null } });
     }
 
-    await page.screenshot({ path: join(shotsDir, `${s.id}.png`), fullPage: true, animations: 'disabled', caret: 'hide' });
+    // A page with fixed elements (the wall's header, a floating pad) is captured at its full height by resizing the
+    // viewport: a full-page shot would place those elements at the wrong height. Other pages use a full-page shot.
+    const tall = measured.scrollHeight > viewport.height + 1;
+    const resized = measured.fixed && tall;
+    if (resized) {
+      await page.setViewportSize({ width: viewport.width, height: measured.scrollHeight });
+      await page.waitForTimeout(400);
+    }
+    result.capture = resized ? 'viewport-resized' : 'full-page';
+    await page.screenshot({ path: join(shotsDir, `${s.id}.png`), fullPage: !resized, animations: 'disabled', caret: 'hide' });
   } catch (err) {
     result.status = 'error';
     result.issues.push({ check: 'harness', detail: err.message.split('\n')[0].slice(0, 400) });
   } finally {
     await context.close();
   }
-  if (result.status !== 'error') {
+  if (result.status !== 'error' && result.status !== 'skip') {
     if (result.issues.length) result.status = 'fail';
     else if (result.warnings.length) result.status = 'warn';
   }
@@ -487,11 +775,15 @@ function contactSheet(results, out) {
   const rows = [...results].sort((a, b) => order[a.status] - order[b.status] || a.id.localeCompare(b.id));
   const card = (r) => {
     const rel = `shots/${r.layout}/${r.theme}/${r.viewport}/${r.id}.png`;
-    const notes = [...r.issues.map((i) => `<li class="${i.check === 'setup' || i.check === 'harness' ? 'err' : 'fail'}">${esc(i.check)}: ${esc(typeof i.detail === 'string' ? i.detail : JSON.stringify(i.detail)).slice(0, 320)}</li>`),
-      ...r.warnings.map((w) => `<li class="warn">${esc(w.kind)} ${w.px}px ${esc(w.between ? w.between.join(' | ') : w.first ?? '')}</li>`)];
+    const notes = [
+      ...r.issues.map((i) => `<li class="${i.check === 'setup' || i.check === 'harness' ? 'err' : 'fail'}">${esc(i.check)}: ${esc(typeof i.detail === 'string' ? i.detail : JSON.stringify(i.detail)).slice(0, 320)}</li>`),
+      ...r.warnings.map((w) => `<li class="warn">${esc(w.kind)}: ${esc(w.detail)}</li>`),
+      ...r.notes.map((n) => `<li class="skip">skipped: ${esc(n)}</li>`),
+    ];
+    const below = r.scrollHeight > (r.viewportSize?.height ?? 0) + 1 ? ` · page ${r.scrollHeight - r.viewportSize.height}px below the fold` : '';
     return `<figure class="card ${r.status}" data-status="${r.status}" data-layout="${r.layout}" data-theme="${r.theme}" data-viewport="${r.viewport}" data-group="${r.group}">
   <a href="${esc(rel)}"><img loading="lazy" src="${esc(rel)}" alt=""></a>
-  <figcaption><strong>${esc(r.id)}</strong> <span class="badge ${r.status}">${r.status}</span><br>${esc(r.layout)} · ${esc(r.theme)} · ${esc(r.viewport)}${r.scrollHeight > (r.viewportSize?.height ?? 0) + 1 ? ` · page ${r.scrollHeight - r.viewportSize.height}px below the fold` : ''}
+  <figcaption><strong>${esc(r.id)}</strong> <span class="badge ${r.status}">${r.status}</span><br>${esc(r.layout)} · ${esc(r.theme)} · ${esc(r.viewport)}${below}
   ${notes.length ? `<ul>${notes.join('')}</ul>` : ''}</figcaption>
 </figure>`;
   };
@@ -505,7 +797,7 @@ header{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap;margin-bottom:1
 .card.fail{border-color:#c0302d}.card.error{border-color:#c98a00}.card.warn{border-color:#8a6d00}
 .badge{padding:0 6px;border-radius:9px;font-size:11px;color:#000;background:#777}
 .badge.skip{background:#556}.badge.ok{background:#34c06e}.badge.warn{background:#e0a526}.badge.fail{background:#ff6b66}.badge.error{background:#e0a526}
-ul{margin:4px 0 0;padding-left:16px}li.fail{color:#ff8a86}li.warn{color:#f0c060}li.err{color:#f0c060}
+ul{margin:4px 0 0;padding-left:16px}li.fail{color:#ff8a86}li.warn{color:#f0c060}li.err{color:#f0c060}li.skip{color:#9aa3b8}
 </style>
 <header><h1 style="font-size:16px;margin:0">Picket visual QA</h1>
 <span>${results.length} cases</span><span class="badge ok">${counts.ok} ok</span><span class="badge warn">${counts.warn} warn</span><span class="badge fail">${counts.fail} fail</span><span class="badge error">${counts.error} error</span><span class="badge skip">${counts.skip} skipped</span></header>
@@ -520,8 +812,9 @@ async function main() {
   if (opts.help) {
     console.log(`usage: node qa/visual.mjs [--layout classic,workspace,wall] [--route live,camera,...] [--viewport 1440x900,...]
                           [--theme graphite,light] [--base-url URL] [--out DIR] [--jobs N] [--list]
-  --route accepts a group (live, camera, media, events, exports, cameras, users, settings, system, signin, menu)
-  or a scenario id. Without --base-url the harness starts the mock hub itself.
+  --route accepts a group (live, camera, media, events, exports, cameras, users, settings, locale, a11y, system,
+  signin, menu) or a scenario id. Without --base-url the harness starts the mock hub itself; scenarios marked
+  mock-only (a probe, a failure that needs the mock) run only then.
   --base-url targets a running hub: sign in with PICKET_QA_USER and PICKET_QA_PASSWORD. Writes are refused locally.
   PLAYWRIGHT_MODULE, PICKET_CHROMIUM: see qa/README.md.`);
     return;
@@ -544,11 +837,13 @@ async function main() {
   }
 
   const playwright = await loadPlaywright();
+  const version = playwrightVersion(process.env.PLAYWRIGHT_MODULE);
+  if (version !== PLAYWRIGHT_PIN) console.warn(`Playwright ${version} is installed; the results were taken with ${PLAYWRIGHT_PIN}. Compare with care.`);
   const mock = opts.baseUrl ? null : await startMock();
   const base = opts.baseUrl ?? mock.base;
   const launch = { executablePath: process.env.PICKET_CHROMIUM || undefined };
   const browser = await playwright.chromium.launch(launch).catch((err) => {
-    throw new Error(`cannot start Chromium (${err.message.split('\n')[0]}). Install it with npx playwright install chromium or set PICKET_CHROMIUM.`);
+    throw new Error(`cannot start Chromium (${err.message.split('\n')[0]}). Install it with npx playwright@${PLAYWRIGHT_PIN} install chromium or set PICKET_CHROMIUM.`);
   });
   const results = [];
   try {
@@ -563,7 +858,7 @@ async function main() {
         await writeFile(paths.json, JSON.stringify(r, null, 2));
         results.push(r);
         done++;
-        const detail = [...r.issues.map((i) => i.check), ...r.warnings.map((w) => w.kind)].join(', ');
+        const detail = [...r.issues.map((i) => i.check), ...r.warnings.map((w) => w.kind), ...r.notes.map(() => 'skipped')].join(', ');
         console.log(`${String(done).padStart(4)}/${cases.length} ${r.status.padEnd(5)} ${r.layout}/${r.theme}/${r.viewport}/${r.id}${detail ? ` (${detail})` : ''}`);
       }
     };
@@ -576,7 +871,10 @@ async function main() {
   results.sort((a, b) => a.id.localeCompare(b.id) || a.layout.localeCompare(b.layout));
   const { html, counts } = contactSheet(results, opts.out);
   await writeFile(join(opts.out, 'index.html'), html);
-  await writeFile(join(opts.out, 'report.json'), JSON.stringify({ generated: new Date().toISOString(), target: opts.baseUrl ?? 'mock hub (started by the harness)', counts, results }, null, 2));
+  await writeFile(
+    join(opts.out, 'report.json'),
+    JSON.stringify({ generated: new Date().toISOString(), target: opts.baseUrl ?? 'mock hub (started by the harness)', playwright: { installed: version, pinned: PLAYWRIGHT_PIN }, limits: LIMITS, counts, results }, null, 2),
+  );
   console.log(`\n${results.length} cases: ${counts.ok} ok, ${counts.warn} warn, ${counts.fail} fail, ${counts.error} error, ${counts.skip} skipped`);
   console.log(`contact sheet: ${join(opts.out, 'index.html')}`);
   if (counts.fail || counts.error) process.exitCode = 1;

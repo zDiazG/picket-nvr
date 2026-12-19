@@ -1,19 +1,23 @@
 # Visual QA harness
 
 `qa/visual.mjs` opens the browser interface in Chromium for a matrix of page layouts, themes and
-viewports. It visits every route and the main states of each route, takes a full-page screenshot of
-each case, and checks the page with a few automatic rules. It is a development tool and is not part
-of `ci/check`.
+viewports. It visits every route and the main states of each route, takes a screenshot of each case,
+and checks the page with automatic rules. It is a development tool and is not part of `ci/check`.
 
 ## Run it
 
-Playwright is not a dependency of this package. Install it without saving it to `package.json`:
+Playwright is not a dependency of this package. Install the pinned version without saving it to
+`package.json`, then the Chromium it drives:
 
 ```sh
-npm install --no-save playwright
-npx playwright install chromium       # or set PICKET_CHROMIUM to an installed Chromium
-npm run qa:visual                     # starts the mock hub itself and runs every case
+npm install --no-save playwright@1.58.2
+npx playwright@1.58.2 install chromium   # or set PICKET_CHROMIUM to an installed Chromium
+npm run qa:visual                        # starts the mock hub itself and runs every case
 ```
+
+The results in this document were taken with Playwright 1.58.2. The harness prints a warning when
+another version loads, and records the installed and pinned versions in `report.json`.
+`PLAYWRIGHT_MODULE` points the harness at a Playwright module outside this package.
 
 The harness starts a mock hub on a free port, runs the cases, stops the hub and writes the output.
 Open `qa-output/index.html` to review the contact sheet. The exit status is 1 when a case fails or
@@ -26,7 +30,7 @@ Filters narrow the matrix. Each one takes a comma-separated list:
 | `--layout` | `classic`, `workspace`, `wall` | all three |
 | `--theme` | `graphite`, `light` | both |
 | `--viewport` | `1440x900`, `1024x768`, `390x844`, `360x740` | all four |
-| `--route` | a group (`live`, `camera`, `media`, `events`, `exports`, `cameras`, `users`, `settings`, `system`, `signin`, `menu`) or a scenario id | all |
+| `--route` | a group (`live`, `camera`, `media`, `events`, `exports`, `cameras`, `users`, `settings`, `locale`, `a11y`, `system`, `signin`, `menu`) or a scenario id | all |
 | `--out` | output directory | `qa-output/` (ignored by git) |
 | `--jobs` | parallel browser pages | 3 |
 | `--base-url` | a running hub to target instead of the mock | none |
@@ -37,11 +41,13 @@ Examples:
 ```sh
 npm run qa:visual -- --layout workspace --route camera --viewport 1440x900
 npm run qa:visual -- --route settings --theme light
-node qa/visual.mjs --list                # the whole matrix, without running it
+npm run qa:visual -- --route locale                  # the pt-BR pass
+node qa/visual.mjs --list                            # the whole matrix, without running it
 ```
 
-A layout that a scenario does not have (for example the workspace side panel on a phone, where the
-layout falls back to classic) is reported as `skip`, not as a failure.
+A control that a scenario needs but the screen does not draw (the workspace side panel on a phone,
+where the layout falls back to classic) is reported as `skip`, and the skip names the control that was
+expected. A skip is not a failure.
 
 ## Real hub
 
@@ -55,9 +61,13 @@ PICKET_QA_USER=... PICKET_QA_PASSWORD=... npm run qa:visual -- --base-url https:
 The harness does not write to the hub. It answers every request other than `GET` with `501` and an
 error code of `qa_read_only`. Two requests pass: starting a live view (`POST /cameras/{id}/live`) and
 ending it (`DELETE /live-sessions/{id}`), since the player cannot show a camera without them. So a
-move, a preset, a recording or a save cannot reach the hub, even by mistake. The layout and theme of each case come from the harness too:
-it rewrites the `layout` and `theme` fields of the `GET` answers, so the account's own settings are
-not changed. Scenarios that need a write (the recording error case) run only against the mock.
+move, a preset, a recording or a save cannot reach the hub, even by mistake. The layout, theme and
+language of each case come from the harness too: it rewrites those fields of the `GET` answers, so the
+account's own settings are not changed.
+
+A scenario marked `mockOnly` needs a write or a probe to show its state (the recording error, the
+add-camera save step). The harness answers those requests itself, from canned results that never leave
+the browser, and such scenarios run only against the mock.
 
 ## Scenarios
 
@@ -65,27 +75,36 @@ not changed. Scenarios that need a write (the recording error case) run only aga
 
 - `live`, `live-move`, `live-focus`: the live grid, a camera's movement pad in its tile, and the focus
   tile of the workspace layout.
+- `live-empty`, `live-hub-503`, `live-offline-camera`: no cameras, the hub answering 503, and a camera
+  whose node is offline.
+- `live-keyboard`: five Tab presses, so the focus ring of a keyboard user is in the picture.
+- `live-motion`: the page with motion allowed (every other case runs with reduced motion).
 - `camera`, `camera-collapsed`, `camera-details`, `camera-ptz-floating`, `camera-ptz-docked`,
-  `camera-ptz-pinned`, `camera-record-error`: the camera page with its side panel open and
-  collapsed, its tabs, the movement pad floating, docked and pinned, and a failed recording request
-  (mock only). The timeline is part of every camera screenshot, since each one is full page.
-- `media`, `events`, `exports`, `cameras`, `cameras-new`, `cameras-import`, `camera-detail`, `users`,
-  `system`, `not-found`: the other routes.
+  `camera-ptz-pinned`, `camera-offline`, `camera-clips-empty`, `camera-record-error`: the camera page
+  with its side panel open and collapsed, its tabs, the movement pad floating, docked and pinned, an
+  offline camera, a camera with no clips, and a failed recording request (mock only).
+- `media`, `media-empty`, `events`, `exports`, `cameras`, `cameras-new`, `cameras-new-login`,
+  `cameras-new-probe`, `cameras-new-save` (mock only), `cameras-import`, `camera-detail`, `users`,
+  `users-create`, `system`, `not-found`: the other routes and their states. The add-camera form is
+  shown at its login step, its probe step and its save step.
 - `settings-*`: each settings section.
+- `live-pt-br`, `settings-general-pt-br`: the Portuguese interface, in the `locale` group.
 - `signin`: the sign-in screen, signed out.
 - `menu-side`, `menu-notify`, `menu-wall-drawer`: the side menu toggle, the notifications menu and the
   wall's camera drawer.
 
-Each scenario has a `setup` step that clicks what the state needs, and an optional `init` that sets
-local storage before the page loads. A scenario added to `SCENARIOS` is picked up by the filters.
+Each scenario has a `setup` step that clicks what the state needs, and optional `answers` (requests the
+harness answers itself, for a state such as an empty list or an error), `init` (local storage before the
+page loads), `locale`, `motion` and `allowStatus` (a status the state is meant to show, such as the
+`503` of the hub-down case). A scenario added to `SCENARIOS` is picked up by the filters.
 
 ## Output
 
 ```text
 qa-output/
   index.html                       contact sheet: thumbnails, status and issues, failures first
-  report.json                      every case, with counts
-  shots/<layout>/<theme>/<viewport>/<scenario>.png   full-page screenshot
+  report.json                      every case, with counts, the limits and the Playwright versions
+  shots/<layout>/<theme>/<viewport>/<scenario>.png   screenshot
   shots/<layout>/<theme>/<viewport>/<scenario>.json  the checks of that case
 ```
 
@@ -95,7 +114,13 @@ Each case has a `status`:
 - `warn`: a heuristic warning, which a person should look at.
 - `fail`: an automatic check failed.
 - `error`: the harness could not finish the case (for example, a sign-in was refused).
-- `skip`: the scenario's control is not drawn at that viewport or layout.
+- `skip`: the control the scenario needs is not drawn at that viewport or layout.
+
+The case's `capture` field says how the screenshot was taken. `full-page` is a full-page shot. When the
+page has fixed elements (the wall's header, a floating pad) and is taller than the viewport, the harness
+resizes the viewport to the page height and takes a viewport shot instead, so those elements stay where a
+visitor would see them. `consoleAllowed` lists the console messages the harness accepted, each with its
+status and the reason it was accepted.
 
 ## Checks
 
@@ -104,22 +129,40 @@ Automatic checks (a failure makes the case `fail`):
 - `horizontal-overflow`: the page is wider than the viewport, or a visible element extends past the
   right edge and is not inside a scroller that contains it.
 - `page-error`: an uncaught exception in the page.
-- `console-error`: a console error. A `501` answer is allowed, since the mock answers `501` for the
-  areas it does not implement and the harness answers `501` to every write. On the sign-in screen a
-  `401` for the account check is allowed too.
+- `console-error`: a console error. A `501` answer is always allowed: the mock answers `501` for the
+  areas it does not implement, and the harness answers `501` to every write. A scenario may allow a
+  status its state shows (the `503` of the hub-down case). On the sign-in screen a `401` for the account
+  check is allowed too.
 - `focus-not-visible`: the focused element is hidden or outside the viewport.
+- `expectation`: a state that must show something does not. The record-error scenario needs the
+  recording failure as an alert, visible on the screen with its message.
 
 Heuristics (a warning, so the case is `warn`):
 
-- `gap`: two blocks of the page are more than 64 px apart vertically, that overlap horizontally.
+- `gap`: two blocks of the page are more than 40 px apart vertically and overlap horizontally.
+- `uneven-columns`: the two columns of the workspace camera page end more than 40 px apart.
+- `empty-band`: more than 24 px of empty space sits between the top bar and the first block of the page.
+  On the wall, the top bar slides away, so the band must be 0.
 - `nav-band`: in the classic layout, the first item of the side menu starts more than 24 px below the
-  top bar. This is the empty band the spacing fix removed.
+  top bar.
+- `empty-tab`: a visible tab panel has no content in its flow.
+- `floating-covers-controls`: a floating panel covers a button or field of the player's transport row.
+- `truncated-time`: an element that clips its text cuts a time or date short.
+- `low-contrast`: text is below the WCAG AA ratio (4.5:1 for normal text, 3:1 for large text) against
+  the colour behind it. Disabled and dimmed controls are exempt. The background is read from CSS colours
+  only, so text on a picture is not measured; treat a warning there as a lead, not a verdict.
+- `small-target`: below 1024 px, a button, field, select or link is smaller than 44 px in either direction.
+  The timeline markers are the exception: they are 24 px icons, measured against the WCAG 2.2 AA minimum of
+  24 px, because a 44 px box would overlap the next marker at phone width.
+
+Each kind keeps its first 12 warnings in a case; the report says how many were left out.
 
 Heuristics can be wrong. A tall empty area is sometimes the intended design, so read the screenshot
-before changing the code.
+before changing the code. The limits are in `LIMITS` in `qa/visual.mjs`.
 
 ## Adding a check
 
-The page-side checks are the `MEASURE` script in `qa/visual.mjs`. It runs after each case settles and
-returns plain data; `runCase` turns that data into issues and warnings. Keep a new rule to a
-measurement that a person could also verify on the screenshot.
+The page-side checks are the `measure` function in `qa/visual.mjs`. It runs in the page after each case
+settles, receives `LIMITS` as its argument and returns plain data; `runCase` turns that data into issues
+and warnings. The function is sent to the browser as text, so it must not use anything from the module
+outside its argument. Keep a new rule to a measurement that a person could also verify on the screenshot.
