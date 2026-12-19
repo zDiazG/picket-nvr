@@ -467,7 +467,6 @@ export const en = {
   'instanceTime.viewer': 'Times on this hub are shown in {zone}.',
   'instanceTime.browserZone': '{zone} (this browser)',
   'instanceTime.zoneLegend': 'Time zone',
-  'instanceTime.zone': 'Zone',
   'instanceTime.otherZone': 'Other IANA zone',
   'instanceTime.ianaName': 'IANA name',
   'instanceTime.nowIn': 'Now {time} in {zone}. Every user sees times, days and typed times in this zone.',

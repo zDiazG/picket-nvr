@@ -56,7 +56,7 @@ describe('instance time', () => {
     const user = userEvent.setup();
     const stub = hub(['admin'], { 'PUT /settings/appearance': ({ body }) => json(200, { ...appearance(), ...(body as object) }) });
     mount();
-    const zone = await screen.findByRole('combobox', { name: 'Zone' });
+    const zone = await screen.findByRole('combobox', { name: 'Time zone' });
     await waitFor(() => expect(zone).toHaveValue('Asia/Tokyo'));
     await user.selectOptions(zone, 'other');
     const typed = screen.getByRole('textbox', { name: 'IANA name' });
@@ -83,7 +83,7 @@ describe('instance time', () => {
     hub(['operator']);
     mount();
     expect(await screen.findByText(/Times on this hub are shown in Asia\/Tokyo/)).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Zone' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Time zone' })).not.toBeInTheDocument();
   });
 
   it('falls back to the browser zone when the hub has none', async () => {

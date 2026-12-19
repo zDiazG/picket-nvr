@@ -469,7 +469,6 @@ export const ptBR: Record<MessageKey, string> = {
   'instanceTime.viewer': 'Os horários deste hub são exibidos em {zone}.',
   'instanceTime.browserZone': '{zone} (este navegador)',
   'instanceTime.zoneLegend': 'Fuso horário',
-  'instanceTime.zone': 'Fuso',
   'instanceTime.otherZone': 'Outro fuso IANA',
   'instanceTime.ianaName': 'Nome IANA',
   'instanceTime.nowIn': 'Agora são {time} em {zone}. Todos os usuários veem horários, dias e horários digitados neste fuso.',
