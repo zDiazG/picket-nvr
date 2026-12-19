@@ -104,7 +104,8 @@ describe('CaptureControl', () => {
       'GET /cameras/cam01/capture': () => apiError(500, 'internal', 'boom'),
     });
     render(<CaptureControl cameraId="cam01" />);
-    const note = await screen.findByRole('alert');
+    // A failed status check is information; only a request the user made (start, stop) is an alert.
+    const note = await screen.findByRole('status');
     expect(note).toHaveTextContent('The recording request failed.');
     expect(note.style.left).toBe('');
     expect(note.style.top).toBe('');

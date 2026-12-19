@@ -86,7 +86,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
     } catch (error) {
       if (!alive.current) return;
       if (error instanceof HubError && error.status === 404) setSession(null);
-      else say(captureError(error), 'error');
+      else say(captureError(error));
     } finally {
       if (alive.current) setLoaded(true);
     }
