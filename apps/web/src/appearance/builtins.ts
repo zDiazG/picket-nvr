@@ -46,7 +46,7 @@ export const BUILTIN_TOKENS: Record<Base, TokenSet> = {
     muted: '#566274',
     accent: '#0b63d1',
     accent_text: '#ffffff',
-    danger: '#c0302d',
+    danger: '#b02a26',
     ok: '#17784a',
   },
 };

@@ -14,7 +14,7 @@
   --tok-muted: #566274;
   --tok-accent: #0b63d1;
   --tok-accent-text: #ffffff;
-  --tok-danger: #c0302d;
+  --tok-danger: #b02a26;
   --tok-ok: #17784a;
   --rec: #13703a;
   --unc: #8a5d00;
@@ -54,7 +54,7 @@
   --tok-muted: #566274;
   --tok-accent: #0b63d1;
   --tok-accent-text: #ffffff;
-  --tok-danger: #c0302d;
+  --tok-danger: #b02a26;
   --tok-ok: #17784a;
   --rec: #13703a;
   --unc: #8a5d00;
@@ -265,6 +265,14 @@ body {
   border-color: var(--accent);
   color: var(--accent-fg);
   font-weight: 600;
+}
+/* A disabled primary button looks like the other disabled buttons: a quiet surface with muted text, not
+   the accent dimmed (which left its label low in contrast). The reason for the block sits next to it. */
+.btn-primary:disabled {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--muted);
+  opacity: 1;
 }
 .field {
   width: 100%;
