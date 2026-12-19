@@ -12,10 +12,10 @@ export function failureText(f: PlayerFailure): string {
   return t('playback.failed');
 }
 
-type Props = Pick<CameraPageModel, 'id' | 'clip' | 'archive' | 'src' | 'opening' | 'recording' | 'setVideo' | 'showPosition' | 'play' | 'setPlayError'>;
+type Props = Pick<CameraPageModel, 'id' | 'clip' | 'archive' | 'src' | 'opening' | 'recording' | 'setVideo' | 'showPosition' | 'play' | 'setPlayError' | 'setLivePlaying' | 'offlineShown'>;
 
 /** The picture: clip file, recording, or live, with the recording dot. */
-export function CameraVideoPanel({ id, clip, archive, src, opening, recording, setVideo, showPosition, play, setPlayError }: Props) {
+export function CameraVideoPanel({ id, clip, archive, src, opening, recording, setVideo, showPosition, play, setPlayError, setLivePlaying, offlineShown }: Props) {
   const tr = useT();
   return (
     <div className="relative" data-video-frame>
@@ -49,7 +49,13 @@ export function CameraVideoPanel({ id, clip, archive, src, opening, recording, s
       ) : opening ? (
         <div className="aspect-video w-full bg-black" aria-hidden="true" />
       ) : (
-        <LiveView key={id} cameraId={id} className="aspect-video w-full" mediaRef={setVideo} />
+        // While the offline overlay shows, the player's own message is hidden: one message, not two.
+        <LiveView key={id} cameraId={id} className={offlineShown ? 'aspect-video w-full invisible' : 'aspect-video w-full'} mediaRef={setVideo} onPlaying={setLivePlaying} />
+      )}
+      {offlineShown && (
+        <div role="status" className="absolute inset-0 z-10 flex items-center justify-center bg-black/75 px-4 text-center text-sm text-white">
+          <p>{tr('camera.offlineOverlay')}</p>
+        </div>
       )}
       {recording && <span className="rec-dot pointer-events-none absolute right-3 top-3" role="img" aria-label={tr('camera.recordingAria')} />}
     </div>

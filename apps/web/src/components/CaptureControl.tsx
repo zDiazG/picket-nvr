@@ -40,7 +40,7 @@ interface Note {
  * shows what the hub answers. The length menu and the Record button sit side by side in the
  * order set by `recordLayout()`; starting or stopping moves them with a short animation.
  */
-export function CaptureControl({ cameraId, onActive }: { cameraId: string; onActive?: (recording: boolean) => void }) {
+export function CaptureControl({ cameraId, onActive, startDisabled = false }: { cameraId: string; onActive?: (recording: boolean) => void; /** Starting needs a live camera; stopping a recording never does. */ startDisabled?: boolean }) {
   const tr = useT();
   const [session, setSession] = useState<CaptureSession | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -237,7 +237,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
       type="button"
       className={`record-button hit relative z-10 ${buttonFirst ? 'order-1' : 'order-2'}`}
       onClick={start}
-      disabled={busy || seconds === null}
+      disabled={busy || seconds === null || startDisabled}
       aria-label={tr('capture.record')}
     >
       <span aria-hidden="true" className="h-2 w-2 rounded-full bg-current" />
