@@ -486,14 +486,17 @@ input[type='date']::-webkit-calendar-picker-indicator:focus-visible {
   aspect-ratio: 1 / 1;
 }
 
-/* Touch targets: player, PTZ and transport controls are at least 44 px on phones and touch screens.
-   The .btn.hit pair beats the size modifiers on touch, so a small control stays a touch target there. */
+/* Touch targets: player, PTZ, capture and transport controls are at least 44 px below 1024 px (tablets and
+   phones) and on touch screens. The .btn.hit pair beats the size modifiers there, so a small control stays a
+   touch target. Above 1024 px with a fine pointer the density sizes apply. */
 .hit {
   min-width: 2.75rem;
 }
-@media (max-width: 639px), (pointer: coarse) {
+@media (max-width: 1023px), (pointer: coarse) {
   .btn.hit,
-  .field.hit {
+  .field.hit,
+  .record-button.hit,
+  .rec-button.hit {
     min-height: var(--control-lg);
   }
 }

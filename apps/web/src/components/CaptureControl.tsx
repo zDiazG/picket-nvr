@@ -221,7 +221,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
       key="button"
       ref={(el) => { nodes.current.button = el; }}
       type="button"
-      className={`rec-button relative z-10 ${buttonFirst ? 'order-1' : 'order-2'}`}
+      className={`rec-button hit relative z-10 ${buttonFirst ? 'order-1' : 'order-2'}`}
       onClick={stop}
       disabled={busy}
       aria-label={tr('capture.stopAria')}
@@ -235,7 +235,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
       key="button"
       ref={(el) => { nodes.current.button = el; }}
       type="button"
-      className={`record-button relative z-10 ${buttonFirst ? 'order-1' : 'order-2'}`}
+      className={`record-button hit relative z-10 ${buttonFirst ? 'order-1' : 'order-2'}`}
       onClick={start}
       disabled={busy || seconds === null}
       aria-label={tr('capture.record')}
@@ -271,7 +271,7 @@ export function CaptureControl({ cameraId, onActive }: { cameraId: string; onAct
             <>
               <input
                 aria-label={tr('capture.amount')}
-                className="field !w-14 field-sm !px-1.5 text-sm"
+                className="field hit !w-14 field-sm !px-1.5 text-sm"
                 inputMode="numeric"
                 value={custom}
                 aria-invalid={customInvalid}
