@@ -517,6 +517,12 @@ input[type='date']::-webkit-calendar-picker-indicator:focus-visible {
   details > summary {
     min-height: var(--control-lg);
   }
+  /* A short label ("All", "Live") is narrow; the width is the other half of the 44 px target. */
+  .btn,
+  .btn-xs,
+  .btn-sm {
+    min-width: var(--control-lg);
+  }
 }
 
 /*

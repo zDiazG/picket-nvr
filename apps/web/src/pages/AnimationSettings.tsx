@@ -231,7 +231,7 @@ function AnimationTest() {
               step={0.01}
               value={test.pauseScale}
               onChange={(e) => setTest({ ...test, pauseScale: Number(e.target.value) })}
-              className="w-full max-w-xs"
+              className="hit w-full max-w-xs"
             />
             <span className="block text-xs text-muted">{t('anim.pauseHint')}</span>
           </label>

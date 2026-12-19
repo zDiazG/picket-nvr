@@ -25,7 +25,7 @@ export function SignInPage({ registration }: { registration: 'approval' | 'disab
         registration === 'approval' && (
           <p>
             {t('auth.signIn.noAccount')}{' '}
-            <button type="button" className="text-accent hover:underline" onClick={() => setSigningUp(true)}>
+            <button type="button" className="hit text-accent hover:underline" onClick={() => setSigningUp(true)}>
               {t('auth.signUp.link')}
             </button>
           </p>
