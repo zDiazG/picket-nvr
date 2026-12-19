@@ -328,6 +328,12 @@ Pad controls:
 - **Hide** closes the pad. When the pad floats, a small tab stays at the edge of the window so you can
   open it again.
 
+On a phone (below 640 px wide) a docked pad starts at the right edge. Where the screen is too narrow for
+the pad and the space beside it, the pad starts in the centre. The button at the top right of the pad
+moves it to the centre, then to the left edge, then back to the right edge. Your choice stays in this
+browser. The pad keeps its place when you move it, and the empty space beside it stays empty. A camera
+with saved presets lists them below the pad.
+
 Where the pad appears: the **Move** button on the Live page opens the pad for that camera. On a camera
 page in the Classic layout the pad sits under the timeline. In the Workspace layout it is in the
 **PTZ** tab of the side panel. In the Wall layout it is in the **Clips and PTZ** drawer. When the pad
