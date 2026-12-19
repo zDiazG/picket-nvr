@@ -142,7 +142,7 @@
     top: 0;
     left: 0;
     right: 0;
-    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    background: var(--panel);
     transition: transform 200ms ease;
   }
   :root[data-layout='wall'][data-chrome='hidden'] .app-header {
@@ -164,9 +164,11 @@
     height: 100dvh;
     gap: 0;
   }
-  /* A picture that does not fill its tile (letterbox, pillarbox) shows the panel surface, not black. */
+  /* A picture that does not fill its tile (letterbox, pillarbox) shows the panel surface, not black. The message of
+     an offline or failed tile sits on the same surface, so its text takes the theme colour too. */
   :root[data-layout='wall'] .bg-black {
     background-color: var(--panel);
+    color: var(--fg);
   }
   :root[data-layout='wall'] .tile-item {
     display: flex;
@@ -181,15 +183,19 @@
     height: auto;
     aspect-ratio: auto;
   }
-  /* Name overlay at the bottom. The right padding keeps it clear of the picture's audio control. */
+  /* Name strip at the bottom. The right padding keeps it clear of the picture's audio control. It is a solid panel,
+     not a scrim: a bright picture under a fading scrim lowered the contrast of the name and the status. */
   :root[data-layout='wall'] .tile-info {
     position: absolute;
     inset-inline: 0;
     bottom: 0;
     padding-right: 2.5rem;
     border: 0;
-    color: #fff;
-    background: linear-gradient(to top, rgb(0 0 0 / 0.75), rgb(0 0 0 / 0));
+    color: var(--fg);
+    background: var(--panel);
+  }
+  :root[data-layout='wall'] .tile-info a {
+    color: inherit;
   }
   :root[data-layout='wall'] .tile-info a:hover {
     text-decoration: underline;
@@ -209,6 +215,10 @@
     aspect-ratio: auto;
     height: 100%;
   }
+  /* The frame of the picture fills the wall's video box, so the overlays on it (offline, loading) cover the picture. */
+  :root[data-layout='wall'] .wall-video > [data-video-frame] {
+    height: 100%;
+  }
   :root[data-layout='wall'] .wall-video video {
     width: 100%;
     height: 100%;
@@ -222,22 +232,25 @@
     z-index: 2;
     transition: opacity 300ms ease;
   }
+  /* The bars are solid panel surfaces, not scrims or translucent panels: a picture showing through (burned-in
+     text, a bright patch) would lower the contrast of the name, the status and the transport labels. */
   :root[data-layout='wall'] .wall-top {
     top: 0;
     display: flex;
     align-items: center;
     gap: var(--space-2);
     padding: calc(var(--chrome-h) + var(--space-2)) var(--space-3) var(--space-3);
-    background: linear-gradient(to bottom, rgb(0 0 0 / 0.7), rgb(0 0 0 / 0));
-    color: #fff;
+    background: var(--panel);
+    color: var(--fg);
   }
   :root[data-layout='wall'] .wall-name {
-    color: #fff;
+    min-width: 0;
   }
   :root[data-layout='wall'] .wall-bar {
     bottom: 0;
     padding: var(--space-3);
-    background: linear-gradient(to top, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0));
+    background: var(--panel);
+    color: var(--fg);
   }
   :root[data-layout='wall'] .wall-camera[data-controls='hidden'] .wall-top,
   :root[data-layout='wall'] .wall-camera[data-controls='hidden'] .wall-bar {
