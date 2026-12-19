@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
 import { AuthProvider } from './auth.tsx';
@@ -46,6 +46,9 @@ afterEach(() => {
 });
 
 /** Opens the camera page at NOW with a fake clock that moves only when a test advances it. */
+/** The camera name of each recent clip row: the name is its own line, so the list is searched, not the page. */
+const clipNames = () => within(screen.getByRole('list', { name: 'Clips' })).getAllByText('Front door');
+
 async function openCamera(routes: Record<string, Handler> = {}) {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(new Date(NOW));
@@ -112,13 +115,13 @@ describe('camera page requests', () => {
     const { hub } = await openCamera({
       'GET /cameras/cam01/clips': () => json(200, { camera_id: 'cam01', clips: [CLIP], next_cursor: null }),
     });
-    await waitFor(() => expect(screen.getAllByText(/Front door ·/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(clipNames().length).toBeGreaterThan(0));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
     // One load when the page opens and one refresh after a minute.
     expect(hub.find('GET', '/cameras/cam01/clips').length).toBe(2);
-    expect(screen.getAllByText(/Front door ·/).length).toBeGreaterThan(0);
+    expect(clipNames().length).toBeGreaterThan(0);
     expect(screen.queryByText(/loading/i)).toBeNull();
   });
 
@@ -134,7 +137,7 @@ describe('camera page requests', () => {
         return json(200, { camera_id: 'cam01', clips: hit, next_cursor: null });
       },
     });
-    await waitFor(() => expect(screen.getAllByText(/Front door ·/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(clipNames().length).toBeGreaterThan(0));
     // Pin the bar to yesterday: today's clip must stay in the recent list.
     fireEvent.click(screen.getByRole('button', { name: 'Earlier by a day' }));
     await act(async () => {
@@ -145,7 +148,7 @@ describe('camera page requests', () => {
     });
     expect(hub.find('GET', '/cameras/cam01/clips').length).toBeGreaterThanOrEqual(1);
     expect(lastTo).toBe('2026-11-15T00:00:00Z');
-    expect(screen.getAllByText(/Front door ·/).length).toBeGreaterThan(0);
+    expect(clipNames().length).toBeGreaterThan(0);
   });
 
   it('a burst of position updates inside one second does not render the page again', async () => {

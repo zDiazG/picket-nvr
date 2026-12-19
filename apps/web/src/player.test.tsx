@@ -311,10 +311,11 @@ describe('timeline', () => {
 
 describe('markers on the timeline', () => {
   const events = [
-    hubEvent('1', { start_utc: '2026-11-14T06:00:00Z', end_utc: '2026-11-14T06:00:30Z', label: 'person' }),
-    hubEvent('2', { start_utc: '2026-11-14T09:00:00Z', end_utc: '2026-11-14T09:00:30Z', label: 'car' }),
-    hubEvent('3', { start_utc: '2026-11-14T12:00:00Z', end_utc: '2026-11-14T12:00:30Z', source: 'manual', label: 'person', description: 'Delivery' }),
-    hubEvent('4', { start_utc: '2026-11-14T15:00:00Z', end_utc: '2026-11-14T15:00:30Z', source: 'motion', label: 'motion' }),
+    // Six hours apart: at the bar's width these stay separate markers (a closer pair is one group, see clusterMarkers).
+    hubEvent('1', { start_utc: '2026-11-14T02:00:00Z', end_utc: '2026-11-14T02:00:30Z', label: 'person' }),
+    hubEvent('2', { start_utc: '2026-11-14T08:00:00Z', end_utc: '2026-11-14T08:00:30Z', label: 'car' }),
+    hubEvent('3', { start_utc: '2026-11-14T14:00:00Z', end_utc: '2026-11-14T14:00:30Z', source: 'manual', label: 'person', description: 'Delivery' }),
+    hubEvent('4', { start_utc: '2026-11-14T20:00:00Z', end_utc: '2026-11-14T20:00:30Z', source: 'motion', label: 'motion' }),
   ];
 
   it('draws one marker per clip and event, named with the kind, the category and the time', async () => {
@@ -322,10 +323,10 @@ describe('markers on the timeline', () => {
     const lane = await screen.findByTestId('markers');
     const markers = within(lane).getAllByTestId('marker');
     expect(markers.map((m) => m.getAttribute('aria-label'))).toEqual([
-      '30s · person, 06:00:00. Play from here.',
-      '30s · car, 09:00:00. Play from here.',
-      '30s · manual, 12:00:00. Play from here.',
-      '30s · motion, 15:00:00. Play from here.',
+      '30s · person, 02:00:00. Play from here.',
+      '30s · car, 08:00:00. Play from here.',
+      '30s · manual, 14:00:00. Play from here.',
+      '30s · motion, 20:00:00. Play from here.',
     ]);
     expect(markers.map((m) => m.querySelector('svg')?.getAttribute('data-glyph'))).toEqual(['person', 'vehicle', 'manual', 'motion']);
   });
@@ -349,8 +350,8 @@ describe('markers on the timeline', () => {
 
   it('plays from a marker', async () => {
     const { user } = await open({ 'GET /events': () => json(200, { events, next_cursor: null }) });
-    await user.click(await screen.findByRole('button', { name: /^30s · manual, 12:00:00/ }));
-    await waitFor(() => expect(position()).toHaveTextContent('2026-11-14 12:00:00'));
+    await user.click(await screen.findByRole('button', { name: /^30s · manual, 14:00:00/ }));
+    await waitFor(() => expect(position()).toHaveTextContent('2026-11-14 14:00:00'));
   });
 
   it('draws nothing, and no error, while the hub answers 501', async () => {
@@ -413,7 +414,7 @@ describe('recent clips', () => {
     const rows = within(list).getAllByRole('listitem');
     // Each row names its camera, the moment and the quality of a clip file; events carry no quality.
     expect(rows).toHaveLength(5);
-    expect(rows.every((r) => r.querySelector('p')?.textContent?.includes('Front door ·'))).toBe(true);
+    expect(rows.every((r) => r.querySelector('p span')?.textContent === 'Front door')).toBe(true);
     expect(rows[0]).toHaveTextContent('30s · dog');
     expect(rows[1]).toHaveTextContent('running');
     expect(within(list).getAllByRole('link', { name: /^Download/ })).toHaveLength(1);
