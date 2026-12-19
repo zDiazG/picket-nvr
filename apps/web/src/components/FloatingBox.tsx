@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
-import { anchors, clampBox, defaultBox, edgeOf, nearestAnchor, resizeSide, snapBox, type Area, type Box, type Edge, type Frame } from '../lib/float.ts';
+import { anchors, clampBox, defaultBox, edgeOf, floatHeightCap, nearestAnchor, resizeSide, snapBox, type Area, type Box, type Edge, type Frame } from '../lib/float.ts';
 import { Icon, type IconName } from './Icon.tsx';
 
 interface Props {
@@ -85,6 +85,9 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
   }, []);
 
   const shown = live ?? (box ? clampBox(box, h, area) : defaultBox(h, area));
+  // A pad that was never moved starts inside the picture: it is capped there, and scrolls past that. A moved pad keeps its size.
+  const cap = box ? undefined : floatHeightCap(area.frame);
+  const defaultCap: CSSProperties = cap === undefined ? {} : { maxHeight: cap, overflowY: 'auto' };
 
   const begin = (e: PointerEvent<HTMLElement>, kind: Drag['kind']) => {
     if (e.button !== 0 || (kind === 'move' && (e.target as HTMLElement).closest('button, input, select, a'))) return;
@@ -146,7 +149,7 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
         aria-label={label}
         data-floating
         inert={!open}
-        style={{ left: shown.x, top: shown.y, width: shown.w }}
+        style={{ left: shown.x, top: shown.y, width: shown.w, ...defaultCap }}
         onPointerEnter={() => onHold?.(true)}
         onPointerLeave={() => onHold?.(false)}
         onFocus={() => onHold?.(true)}

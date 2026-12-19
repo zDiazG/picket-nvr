@@ -25,6 +25,25 @@ export interface Area {
 
 export const FLOAT = { minW: 140, maxW: 360, defaultW: 180, margin: 16, snap: 36 } as const;
 
+/**
+ * The shortest picture a floating pad can start in. A shorter picture cannot hold the pad beside its
+ * controls, so the pad opens docked instead.
+ */
+export const MIN_PICTURE_H = 360;
+
+/** True when a floating pad can start inside this picture: no picture (a tile, a list) or a tall enough one. */
+export function canFloatOver(frame: Frame | null | undefined): boolean {
+  return !frame || frame.bottom - frame.top >= MIN_PICTURE_H;
+}
+
+/**
+ * The tallest a floating pad may be, so that it stays inside the picture and never reaches the controls
+ * below it. Content taller than this scrolls inside the pad.
+ */
+export function floatHeightCap(frame: Frame | null | undefined): number | undefined {
+  return frame ? Math.max(0, frame.bottom - frame.top - 2 * FLOAT.margin) : undefined;
+}
+
 export type Edge = 'top' | 'bottom' | 'left' | 'right';
 export interface Anchor {
   id: string;

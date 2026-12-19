@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLOAT, anchors, clampBox, defaultBox, edgeOf, nearestAnchor, resizeSide, snapBox, type Area } from './float.ts';
+import { FLOAT, MIN_PICTURE_H, anchors, canFloatOver, clampBox, defaultBox, edgeOf, floatHeightCap, nearestAnchor, resizeSide, snapBox, type Area } from './float.ts';
 
 const H = 200;
 const W = 180;
@@ -70,6 +70,23 @@ describe('snap points', () => {
     const b = defaultBox(H, narrow);
     expect(b.x + b.w).toBeLessThanOrEqual(narrow.vw);
     expect(b.x).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('floating pad and picture', () => {
+  it('opens floating only over a picture tall enough to hold it, and over no picture at all', () => {
+    expect(canFloatOver(null)).toBe(true);
+    expect(canFloatOver({ left: 0, top: 0, right: 600, bottom: MIN_PICTURE_H })).toBe(true);
+    expect(canFloatOver({ left: 0, top: 0, right: 600, bottom: MIN_PICTURE_H - 1 })).toBe(false);
+  });
+
+  it('caps the pad inside the picture, clear of the controls below it', () => {
+    const frame = { left: 300, top: 110, right: 1100, bottom: 437 };
+    const cap = floatHeightCap(frame);
+    expect(cap).toBe(frame.bottom - frame.top - 2 * FLOAT.margin);
+    // Placed at the default top margin, the capped pad ends above the picture's bottom edge.
+    expect(frame.top + FLOAT.margin + (cap ?? 0)).toBeLessThanOrEqual(frame.bottom - FLOAT.margin);
+    expect(floatHeightCap(null)).toBeUndefined();
   });
 });
 

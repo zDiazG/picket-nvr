@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { acquirePtzControl, createPtzPreset, deletePtzPreset, HubError, listPtzPresets, newSessionId, postPtz } from '../api/client.ts';
 import type { Camera, PtzCommand, PtzPreset } from '../api/types.ts';
+import { canFloatOver, type Frame } from '../lib/float.ts';
 import { HIDE_AFTER_USE_MS, HIDE_UNUSED_MS, PRESS_SPEED, createPtzPulse, readPtzView, writePtzView, type PtzPulse, type PtzVector, type PtzView } from '../lib/ptz.ts';
 import { useResource } from '../lib/resource.ts';
 import { describeHubError } from '../lib/errors.ts';
@@ -24,6 +25,32 @@ function usePhone(): boolean {
     () => window.matchMedia?.(PHONE).matches ?? false,
     () => false,
   );
+}
+
+/** The picture of the camera page, or null where there is none (a tile, a list). */
+function pictureFrame(): Frame | null {
+  const r = document.querySelector('[data-video-frame]')?.getBoundingClientRect();
+  return r && r.width > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+}
+
+/**
+ * False when the picture is too short to hold a floating pad beside its controls. The pad then opens
+ * docked, and floats again when the window is tall enough. Follows the window and the picture's size.
+ */
+function usePictureFits(): boolean {
+  const [fits, setFits] = useState(() => canFloatOver(pictureFrame()));
+  useEffect(() => {
+    const update = () => setFits(canFloatOver(pictureFrame()));
+    window.addEventListener('resize', update);
+    const picture = document.querySelector('[data-video-frame]');
+    const watch = picture && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (picture) watch?.observe(picture);
+    return () => {
+      window.removeEventListener('resize', update);
+      watch?.disconnect();
+    };
+  }, []);
+  return fits;
 }
 
 /** The pad shows only for a camera that reports PTZ and a user who holds the ptz action. */
@@ -68,7 +95,10 @@ function typing(t: EventTarget | null): boolean {
 /** Pad state, the control lease, presets and key handling for one camera. The view renders it. */
 export function usePtz(camera: Camera) {
   const [view, setView] = useState<PtzView>(readPtzView);
-  const canFloat = !usePhone();
+  // Both hooks run on every render: a phone does not skip the picture check, so the hook order stays fixed.
+  const phone = usePhone();
+  const fitsPicture = usePictureFits();
+  const canFloat = !phone && fitsPicture;
   const [speed, setSpeed] = useState(PRESS_SPEED);
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
