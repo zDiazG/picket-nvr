@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Check what a release archive contains, and that the runtime can be installed from it.
+
+Usage: tools/ci/release-archive-check [--ref REF] [--web]
+
+The archive is `git archive` of REF, so the export-ignore rules of .gitattributes at REF apply.
+The checks:
+
+  1. no archived path matches an export-ignore rule, and no tests, ci or qa directory or
+     test-named file is archived;
+  2. the paths the runtime needs are archived (deploy tool and helper, packages, lock files,
+     the web entry point, the contract);
+  3. the storage example descriptor parses with release_source at the archive's
+     services/storage, which is the layout the deploy tool copies from (src/<package>);
+  4. with --web: `npm ci` and `npm run build` succeed on the archive's apps/web.
+
+Nothing is installed and no host is touched. The archive is extracted into a temporary
+directory that is removed at the end. --web needs network access and takes minutes.
+"""
+from __future__ import annotations
+
+import fnmatch
+import importlib.util
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+from io import BytesIO
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Directory names and file names that never belong in an archive, whatever the rules say.
+FORBIDDEN_DIRS = {"tests", "ci", "qa"}
+FORBIDDEN_FILES = ("test_*.py", "*_test.py", "conftest.py", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx")
+
+# Paths the installed runtime, the deploy tool and the web build read.
+REQUIRED = [
+    "LICENSE",
+    "README.md",
+    "contracts/openapi/hub.openapi.yaml",
+    "deploy/picket-deploy",
+    "deploy/picket-root-helper",
+    "deploy/picket_deploy/__init__.py",
+    "deploy/examples/storage-host.toml",
+    "manifest/artifacts.toml",
+    "manifest/release.toml",
+    "apps/hub/src/picket_hub/__init__.py",
+    "apps/hub/requirements.lock",
+    "services/storage/src/picket_storage/LAYOUT",
+    "services/storage/src/picket_storage/service.py",
+    "services/vision/src/picket_vision/__init__.py",
+    "apps/web/package.json",
+    "apps/web/package-lock.json",
+    "apps/web/index.html",
+    "apps/web/vite.config.ts",
+    "apps/web/mock/plugin.ts",
+]
+
+
+def git(repo: Path, *args: str) -> bytes:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True).stdout
+
+
+def export_ignore_rules(repo: Path, ref: str) -> list[str]:
+    """Patterns at REF whose attributes set export-ignore (a rule written as -export-ignore unsets it)."""
+    try:
+        text = git(repo, "show", f"{ref}:.gitattributes").decode("utf-8")
+    except subprocess.CalledProcessError:
+        return []
+    rules = []
+    for line in text.splitlines():
+        fields = line.split("#", 1)[0].split()
+        if len(fields) >= 2 and "export-ignore" in fields[1:]:
+            rules.append(fields[0])
+    return rules
+
+
+def rule_matches(pattern: str, path: str) -> bool:
+    """Gitattributes matching: a pattern without a slash matches any path component by name;
+    a pattern with a slash matches the path or one of its parent directories."""
+    parts = path.split("/")
+    if "/" not in pattern:
+        return any(fnmatch.fnmatchcase(part, pattern) for part in parts)
+    anchored = pattern.lstrip("/")
+    return any(fnmatch.fnmatchcase("/".join(parts[:i]), anchored) for i in range(1, len(parts) + 1))
+
+
+def archived_files(archive: Path) -> list[str]:
+    found = []
+    for dirpath, _dirs, files in os.walk(archive):
+        for name in files:
+            found.append(str(Path(dirpath, name).relative_to(archive)).replace(os.sep, "/"))
+    return sorted(found)
+
+
+def extract(repo: Path, ref: str, into: Path) -> None:
+    raw = git(repo, "archive", "--format=tar", ref)
+    with tarfile.open(fileobj=BytesIO(raw), mode="r:") as tf:
+        tf.extractall(into, filter="data")
+
+
+def check_exclusions(repo: Path, ref: str, archive: Path, out) -> int:
+    problems = 0
+    files = archived_files(archive)
+    rules = export_ignore_rules(repo, ref)
+    leaked = [p for p in files if any(rule_matches(r, p) for r in rules)]
+    forbidden = [p for p in files if FORBIDDEN_DIRS & set(p.split("/")[:-1])]
+    named = [p for p in files if any(fnmatch.fnmatchcase(p.rsplit("/", 1)[-1], f) for f in FORBIDDEN_FILES)]
+    for label, found in (("export-ignore rule matched", leaked),
+                         ("test, ci or qa directory", forbidden),
+                         ("test-named file", named)):
+        if found:
+            problems += 1
+            out(f"FAIL  {label}: {len(found)} path(s), first {found[0]}")
+    if not problems:
+        out(f"ok    exclusions: {len(files)} files archived, {len(rules)} export-ignore rules at {ref}")
+    return problems
+
+
+def check_required(archive: Path, required: list[str], out) -> int:
+    missing = [p for p in required if not (archive / p).exists()]
+    if missing:
+        out(f"FAIL  runtime paths missing: {', '.join(missing)}")
+        return 1
+    out(f"ok    runtime paths: {len(required)} present")
+    return 0
+
+
+def check_descriptor(archive: Path, out) -> int:
+    deploy = archive / "deploy"
+    spec = importlib.util.spec_from_file_location("picket_deploy", deploy / "picket_deploy" / "__init__.py",
+                                                  submodule_search_locations=[str(deploy / "picket_deploy")])
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["picket_deploy"] = module
+    spec.loader.exec_module(module)
+    from picket_deploy import descriptor
+
+    data = tomllib.loads((archive / "deploy/examples/storage-host.toml").read_text(encoding="utf-8"))
+    data["storage"]["release_source"] = str(archive / "services/storage")
+    try:
+        parsed = descriptor.parse(data)
+    except descriptor.DescriptorError as exc:
+        out(f"FAIL  storage example descriptor: {exc}")
+        return 1
+    if parsed.release_source != str(archive / "services/storage"):
+        out("FAIL  storage example descriptor: release_source not kept")
+        return 1
+    out("ok    storage example descriptor parses against the archive layout")
+    return 0
+
+
+def check_web(archive: Path, out) -> int:
+    web = archive / "apps/web"
+    for step in (["npm", "ci", "--no-audit", "--no-fund"], ["npm", "run", "build"]):
+        result = subprocess.run(step, cwd=web)
+        if result.returncode != 0:
+            out(f"FAIL  web: {' '.join(step)} exited {result.returncode}")
+            return 1
+    if not (web / "dist" / "index.html").is_file():
+        out("FAIL  web: build produced no dist/index.html")
+        return 1
+    out("ok    web: npm ci and npm run build succeed on the archive")
+    return 0
+
+
+def check_archive(repo: Path = ROOT, ref: str = "HEAD", *, required: list[str] = REQUIRED,
+                  descriptor: bool = True, web: bool = False, out=print) -> int:
+    out(f"archive of {git(repo, 'rev-parse', '--short', ref).decode().strip()}")
+    with tempfile.TemporaryDirectory(prefix="release-archive-") as tmp:
+        archive = Path(tmp, "archive")
+        archive.mkdir()
+        extract(repo, ref, archive)
+        problems = check_exclusions(repo, ref, archive, out)
+        problems += check_required(archive, required, out)
+        if descriptor:
+            problems += check_descriptor(archive, out)
+        if web:
+            problems += check_web(archive, out)
+    if problems:
+        out(f"FAILED: {problems} check(s)")
+        return 1
+    out("ok: release archive")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Check a release archive (git archive of a ref).")
+    parser.add_argument("--ref", default="HEAD", help="commit to archive (default HEAD)")
+    parser.add_argument("--web", action="store_true", help="also build apps/web from the archive (needs network)")
+    args = parser.parse_args(argv)
+    return check_archive(ROOT, args.ref, web=args.web)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
