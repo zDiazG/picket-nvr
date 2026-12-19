@@ -135,5 +135,5 @@ def test_the_migration_adds_the_table_to_a_version_8_database(tmp_path):
         raw.execute("PRAGMA user_version = 8")
         raw.commit()
     with db_module.Database(path).connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION
         assert conn.execute("SELECT count(*) FROM user_notify").fetchone()[0] == 0

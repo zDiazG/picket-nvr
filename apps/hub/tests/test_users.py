@@ -278,7 +278,7 @@ def test_version_1_database_is_upgraded_in_place(tmp_path, pki):
         assert browser.get(f"{API}/setup/state").json()["setup_required"] is False
         assert not (config.data_dir / "setup-token").exists()
     with closing(sqlite3.connect(path)) as raw:
-        assert raw.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION == 9
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION == 10
         assert raw.execute("SELECT emergency_verifier FROM users WHERE user_name='old'").fetchone() == (None,)
         assert raw.execute("SELECT node_id, state FROM nodes").fetchall() == [("storage-test", "unreachable")]
         assert raw.execute("SELECT status, updated_utc FROM users").fetchone() == ("active", "2026-11-01T00:00:00Z")

@@ -40,6 +40,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints
 
 from .auth import Session, utc
+from .avatars import AvatarValue
 from .db import Database
 
 MIN_RATIO = 4.5          # text and state colors against the page, card and raised colors of a palette
@@ -80,7 +81,7 @@ DEFAULT_APPEARANCE = {"default_theme": "graphite", "default_scale": 100, "accent
                       "capture": DEFAULT_CAPTURE, "default_language": None, "default_density": "comfortable",
                       "default_layout": "classic"}
 DEFAULT_USER = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None,
-                "language": None, "density": None, "layout": None}
+                "language": None, "density": None, "layout": None, "avatar": None}
 
 Identifier = Annotated[str, StringConstraints(pattern=IDENTIFIER)]
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$")]
@@ -210,6 +211,8 @@ class SettingsIn(Strict):
     density: Density | None = None
     # Omitted keeps the stored layout; null follows the instance. Refused while the instance is locked.
     layout: PageLayout | None = None
+    # Omitted keeps the stored avatar; null is the default generated design. `image` needs an uploaded picture.
+    avatar: AvatarValue | None = None
 
 
 def known_time_zone(name: str) -> bool:
@@ -320,6 +323,7 @@ class Preferences:
         document.setdefault("language", None)
         document.setdefault("density", None)
         document.setdefault("layout", None)
+        document.setdefault("avatar", None)
         if document["motion"] is not None:
             document["motion"].setdefault("follow_system", None)
         theme = document["theme"]
@@ -400,5 +404,12 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
             raise ApiError(422, "unknown_palette", f"there is no palette {theme[8:]}")
         if document["camera_layout"]["group_id"] is not None:
             raise ApiError(422, "unknown_group", "this hub has no camera groups yet")
+        if "avatar" not in body.model_fields_set:
+            document["avatar"] = preferences.user(session.user.id)["avatar"]
+        elif document["avatar"] == "image" and hub_ref().avatars.get(session.user.id) is None:
+            raise ApiError(422, "avatar_missing", "upload a picture first, or choose a generated avatar")
+        if document["avatar"] != "image":
+            # A chosen design replaces the stored picture, which is kept only while it is the avatar.
+            hub_ref().avatars.delete(session.user.id)
         preferences.put_user(session.user.id, document)
         return preferences.user(session.user.id)
