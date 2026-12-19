@@ -132,7 +132,8 @@ Automatic checks (a failure makes the case `fail`):
 - `console-error`: a console error. A `501` answer is always allowed: the mock answers `501` for the
   areas it does not implement, and the harness answers `501` to every write. A scenario may allow a
   status its state shows (the `503` of the hub-down case). On the sign-in screen a `401` for the account
-  check is allowed too.
+  check is allowed too. A `404` from a camera's `capture` route is allowed: the mock answers it while no
+  recording runs, which is the idle state.
 - `focus-not-visible`: the focused element is hidden or outside the viewport.
 - `expectation`: a state that must show something does not. The record-error scenario needs the
   recording failure as an alert, visible on the screen with its message.
@@ -142,7 +143,8 @@ Heuristics (a warning, so the case is `warn`):
 - `gap`: two blocks of the page are more than 40 px apart vertically and overlap horizontally.
 - `uneven-columns`: the two columns of the workspace camera page end more than 40 px apart.
 - `empty-band`: more than 24 px of empty space sits between the top bar and the first block of the page.
-  On the wall, the top bar slides away, so the band must be 0.
+  On the wall, the header overlays the screens that fill it (the tile grid and the camera page), so those
+  start at 0; other pages keep the band under the header. The centred sign-in card is exempt.
 - `nav-band`: in the classic layout, the first item of the side menu starts more than 24 px below the
   top bar.
 - `empty-tab`: a visible tab panel has no content in its flow.
@@ -153,7 +155,8 @@ Heuristics (a warning, so the case is `warn`):
   only, so text on a picture is not measured; treat a warning there as a lead, not a verdict.
 - `small-target`: below 1024 px, a button, field, select or link is smaller than 44 px in either direction.
   The timeline markers are the exception: they are 24 px icons, measured against the WCAG 2.2 AA minimum of
-  24 px, because a 44 px box would overlap the next marker at phone width.
+  24 px, because a 44 px box would overlap the next marker at phone width. Visually hidden inputs
+  (`sr-only`) are skipped: their visible label is measured instead.
 
 Each kind keeps its first 12 warnings in a case; the report says how many were left out.
 

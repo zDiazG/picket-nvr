@@ -53,6 +53,8 @@ const ALLOWED_WRITES = [
 ];
 /** Responses that are expected everywhere: the mock answers 501 for the areas it does not implement. */
 const ALLOWED_STATUS = new Map([[501, 'not implemented, or refused by the read-only harness']]);
+/** The mock answers 404 capture_not_active while a camera is not recording; that is the normal idle state. */
+const IDLE_CAPTURE = /^\/api\/v1\/cameras\/[^/]+\/capture$/;
 
 // ---------------------------------------------------------------- scenarios
 
@@ -469,7 +471,8 @@ function measure(cfg) {
     }
     let top0 = headerBox ? headerBox.bottom : 0;
     if (navRow && first !== null && navRow.bottom <= first + 1) top0 = Math.max(top0, navRow.bottom);
-    if (first !== null && first - top0 > cfg.LIMITS.TOP_BAND_PX) {
+    // The sign-in card is centred on purpose, so its space above is not a band.
+    if (!cfg.centred && first !== null && first - top0 > cfg.LIMITS.TOP_BAND_PX) {
       warn('empty-band', `${Math.round(first - top0)}px of empty space above the first block`);
     }
   }
@@ -560,7 +563,8 @@ function measure(cfg) {
     const targets = 'button, select, textarea, summary, [role="button"], a.btn, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"])';
     for (const el of document.querySelectorAll(targets)) {
       const r = visible(el);
-      if (!r) continue;
+      // A visually hidden input (sr-only) is driven through its visible label, which is measured instead.
+      if (!r || el.classList.contains('sr-only')) continue;
       // A timeline marker is a 24 px icon on the bar; its minimum is the WCAG 2.2 AA size, since 44 px would overlap the next one.
       const min = el.closest('[data-testid="markers"]') ? 24 : cfg.LIMITS.TAP_PX;
       if (r.width >= min && r.height >= min) continue;
@@ -693,7 +697,7 @@ async function runCase(browser, opts, c, shotsDir) {
       }
     }
 
-    const measured = await page.evaluate(measure, { LIMITS });
+    const measured = await page.evaluate(measure, { LIMITS, centred: !!s.signedOut });
     result.scrollHeight = measured.scrollHeight;
     result.viewportSize = measured.viewport;
     if (measured.overflow.scrollWidth > measured.overflow.clientWidth) {
@@ -710,6 +714,10 @@ async function runCase(browser, opts, c, shotsDir) {
     for (const e of consoleErrors) {
       const hit = responses.find((r) => e.url && r.url === e.url);
       const status = hit?.status ?? parseStatus(e.text);
+      if (status === 404 && e.url && IDLE_CAPTURE.test(new URL(e.url).pathname)) {
+        result.consoleAllowed.push({ status, reason: 'no recording is running on this camera', text: e.text, url: e.url });
+        continue;
+      }
       if (status && allowed.has(status)) {
         result.consoleAllowed.push({ status, reason: allowed.get(status), text: e.text, url: e.url });
         continue;
