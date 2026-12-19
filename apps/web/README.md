@@ -236,7 +236,8 @@ to the hub use UTC.
   wider screen.
 - A floating pad hides after 12 s when it was not used and 25 s after its last use. It waits
   while the pointer is on it. A hidden pad leaves a PTZ tab on the window edge it sat closest
-  to.
+  to. In the workspace layout, choosing the PTZ tab shows a hidden floating pad again. The tab
+  also holds a short note and a Dock button, so it is never empty. A docked pad shows in the tab.
 - A floating pad moves by its header. It snaps to the corners, the bottom centre and the side
   middles of the page area, and to the window's left corner and middle when dropped close to
   one. It resizes from its left and right sides, from 140 to 360 px. The choices stay on this
@@ -352,9 +353,10 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
   (`src/styles/layouts.css`) and share the same data and requests as classic; only the camera page and the
   live grid have their own view components. `workspace` keeps the navigation in a top bar, promotes the first
   live tile on the live page (focus wall, no remount), and puts clips, PTZ and details in a side panel on the
-  camera page. `wall` runs the video full screen with the header and controls hidden until pointer or focus
-  activity (Escape hides them, or closes the clips and PTZ drawer first). Phones (below 640px) always use classic. The workspace layout uses a top bar, so the Side menu
-  setting is disabled there.
+  camera page. The side panel folds to a rail with a toggle on its edge, which gives the picture the width;
+  the choice is kept per user in this browser (`src/lib/side-panel.ts`). `wall` runs the video full screen with the header and controls hidden until pointer or focus
+  activity (Escape hides them, or closes the clips and PTZ drawer first). Phones (below 640px) always use classic. The Side menu setting is disabled where the menu is
+  not the sidebar: in the workspace layout (a top bar), and below 1024 px (a drawer). Phones always draw classic.
   The wall layout implies compact spacing when the user has no density of their own. A locked instance applies
   the instance layout.
 - Settings > Appearance, admin: the instance theme, text size, density, page layout, a custom accent, the lock, and up
