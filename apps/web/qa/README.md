@@ -50,7 +50,7 @@ node qa/visual.mjs --list                            # the whole matrix, without
 
 The full matrix is about 1,000 cases. One run of all of them takes too long for a single check, so the
 matrix is split with `--shard i/n`. Each shard takes every n-th case of the matrix, runs it, and writes
-`reports/shard-i-of-n.json` into the output directory. After each shard the harness rebuilds
+`reports/shard-i-of-n.json` into the output directory. After each shard the harness regenerates
 `index.html` and `report.json` from every report in that directory, so the summary always covers the
 shards run so far. Run all n shards of one set into one directory:
 
@@ -79,11 +79,16 @@ PICKET_QA_USER=... PICKET_QA_PASSWORD=... npm run qa:visual -- --base-url https:
 ```
 
 The harness does not write to the hub. It answers every request other than `GET` with `501` and an
-error code of `qa_read_only`. Two requests pass: starting a live view (`POST /cameras/{id}/live`) and
+error code of `qa_read_only`. Its sign-in request carries the `Origin` header a browser sends, which the
+hub requires. Two requests pass: starting a live view (`POST /cameras/{id}/live`) and
 ending it (`DELETE /live-sessions/{id}`), since the player cannot show a camera without them. So a
 move, a preset, a recording or a save cannot reach the hub, even by mistake. The layout, theme and
 language of each case come from the harness too: it rewrites those fields of the `GET` answers, so the
 account's own settings are not changed.
+
+The cameras of the mock are `cam01` (Front door) and `cam02` (Garage). The scenarios that take the Garage
+camera (`live-offline-camera`, `camera-offline`, `camera-ptz-*`) need it, so against a real hub that has
+other cameras they report `404` and fail. Run the other scenarios there.
 
 A scenario marked `mockOnly` needs a write or a probe to show its state (the recording error, the
 add-camera save step). The harness answers those requests itself, from canned results that never leave
@@ -95,6 +100,8 @@ the browser, and such scenarios run only against the mock.
 
 - `live`, `live-move`, `live-focus`: the live grid, a camera's movement pad in its tile, and the focus
   tile of the workspace layout.
+- `live-one-camera`: the live page with one camera (the list answer keeps only `cam01`), in the classic and
+  workspace layouts. The page must not scroll and the tile must end inside the window, at every viewport.
 - `live-empty`, `live-hub-503`, `live-offline-camera`: no cameras, the hub answering 503, and a camera
   whose node is offline. The empty state must show its text and, for an administrator, the hint and the
   Add camera link; the 503 state must show its message and the Try again button.
@@ -164,9 +171,10 @@ Automatic checks (a failure makes the case `fail`):
 - `horizontal-overflow`: the page is wider than the viewport, or a visible element extends past the
   right edge and is not inside a scroller that contains it.
 - `page-error`: an uncaught exception in the page.
-- `console-error`: a console error. A `501` answer is always allowed: the mock answers `501` for the
-  areas it does not implement, and the harness answers `501` to every write. A scenario may allow a
-  status its state shows (the `503` of the hub-down case). On the sign-in screen a `401` for the account
+- `console-error`: a console error. A `501` is allowed in two cases only: a `GET` of `/events` or `/exports`,
+  which the hub does not implement yet (measured on a real hub), and a write, which the harness answers
+  `501` itself. Any other `501` is reported. A scenario may allow a status its state shows (the `503` of the
+  hub-down case). On the sign-in screen a `401` for the account
   check is allowed too. A `404` from a camera's `capture` route is allowed: the mock answers it while no
   recording runs, which is the idle state.
 - `focus-not-visible`: the focused element is hidden or outside the viewport.

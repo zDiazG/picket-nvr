@@ -58,8 +58,9 @@ const ALLOWED_WRITES = [
   ['POST', /^\/api\/v1\/cameras\/[^/]+\/live$/],
   ['DELETE', /^\/api\/v1\/live-sessions\/[^/]+$/],
 ];
-/** Responses that are expected everywhere: the mock answers 501 for the areas it does not implement. */
-const ALLOWED_STATUS = new Map([[501, 'not implemented, or refused by the read-only harness']]);
+/** A GET the hub answers 501 for, because the route is not implemented yet. Checked by path, not by status alone,
+ *  so any other 501 on a screen is reported. Measured on the real hub: the events and exports lists. */
+const UNIMPLEMENTED_GET = /^\/api\/v1\/(events|exports)$/;
 /** The mock answers 404 capture_not_active while a camera is not recording; that is the normal idle state. */
 const IDLE_CAPTURE = /^\/api\/v1\/cameras\/[^/]+\/capture$/;
 
@@ -302,11 +303,35 @@ const expectPicker = async (page) => {
 const uploadPicture = (page) => page.setInputFiles('input[type="file"]', { name: 'me.png', mimeType: 'image/png', buffer: PICTURE });
 const expectThemeToggle = (page) => expectVisible(page, page.getByRole('button', { name: 'Switch theme', exact: true }), 'the theme toggle');
 
+/** One camera alone fills the live page: the page must not scroll, and the tile must stay in the window. */
+const ONE_CAMERA = { method: 'GET', path: '/api/v1/cameras', edit: (json) => ({ ...json, cameras: json.cameras.filter((c) => c.id === CAM_FRONT) }) };
+const expectSingleTileFits = async (page) => {
+  const r = await page.evaluate(() => {
+    const tiles = document.querySelectorAll('ul.tile-grid > li');
+    const b = tiles[0]?.getBoundingClientRect();
+    return {
+      tiles: tiles.length,
+      scrollBy: document.documentElement.scrollHeight - innerHeight,
+      bottom: b ? Math.round(b.bottom) : null,
+      right: b ? Math.round(b.right) : null,
+      tileHeight: b ? Math.round(b.height) : null,
+      pageBottom: Math.round(document.documentElement.scrollHeight),
+      innerWidth,
+      innerHeight,
+    };
+  });
+  if (r.tiles !== 1) throw new ExpectFailed(`the live page shows ${r.tiles} tiles, not 1`);
+  if (r.scrollBy > 1) throw new ExpectFailed(`the live page scrolls by ${r.scrollBy} px in a ${r.innerHeight} px window (tile ${r.tileHeight} px tall, page ${r.pageBottom} px)`);
+  if (r.bottom > r.innerHeight) throw new ExpectFailed(`the tile ends at ${r.bottom} px, below the ${r.innerHeight} px window`);
+  if (r.right > r.innerWidth) throw new ExpectFailed(`the tile ends at ${r.right} px, past the ${r.innerWidth} px window`);
+};
+
 const SCENARIOS = [
   { id: 'live', group: 'live', route: '/' },
   { id: 'live-empty', group: 'live', route: '/', centred: true, answers: [{ method: 'GET', path: '/api/v1/cameras', body: { cameras: [], next_cursor: null } }], expect: expectEmptyLive },
   { id: 'live-hub-503', group: 'live', route: '/', centred: true, allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', status: 503, body: HUB_503 }], expect: expectHub503 },
   { id: 'live-offline-camera', group: 'live', route: '/', allowStatus: [503], answers: [{ method: 'GET', path: '/api/v1/cameras', edit: offline(CAM_GARAGE) }, nodeDownLive(CAM_GARAGE)] },
+  { id: 'live-one-camera', group: 'live', route: '/', layouts: ['classic', 'workspace'], answers: [ONE_CAMERA], expect: expectSingleTileFits },
   { id: 'live-move', group: 'live', route: '/', layouts: ['classic', 'workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Move camera / })), 'a "Move camera" button') },
   { id: 'live-focus', group: 'live', route: '/', layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /large$/ })), 'the large-focus button of a live tile') },
   { id: 'live-keyboard', group: 'a11y', route: '/', setup: async (page) => { for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); } },
@@ -981,7 +1006,7 @@ async function runCase(browser, opts, c, shotsDir) {
       consoleErrors.push({ text: m.text().slice(0, 300), url });
     });
     page.on('response', (r) => {
-      if (r.status() >= 400) responses.push({ status: r.status(), url: r.url() });
+      if (r.status() >= 400) responses.push({ status: r.status(), url: r.url(), method: r.request().method() });
     });
 
     await context.addInitScript((init) => {
@@ -1025,7 +1050,8 @@ async function runCase(browser, opts, c, shotsDir) {
     });
 
     if (!s.signedOut) {
-      const signIn = await context.request.post(base + '/api/v1/session', { data: opts.account });
+      // The hub checks the Origin of a session request, as the browser sends it on the sign-in form.
+      const signIn = await context.request.post(base + '/api/v1/session', { data: opts.account, headers: { Origin: base } });
       if (!signIn.ok()) throw new Error(`sign-in refused: HTTP ${signIn.status()}`);
     }
     await page.goto(base + '/#' + s.route, { waitUntil: 'load' });
@@ -1074,12 +1100,22 @@ async function runCase(browser, opts, c, shotsDir) {
     result.contrast = measured.contrast;
 
     for (const e of pageErrors) result.issues.push({ check: 'page-error', detail: e });
-    const allowed = new Map([...ALLOWED_STATUS, ...(s.allowStatus ?? []).map((n) => [n, 'expected for this state'])]);
+    const allowed = new Map((s.allowStatus ?? []).map((n) => [n, 'expected for this state']));
     for (const e of consoleErrors) {
       const hit = responses.find((r) => e.url && r.url === e.url);
       const status = hit?.status ?? parseStatus(e.text);
-      if (status === 404 && e.url && IDLE_CAPTURE.test(new URL(e.url).pathname)) {
+      const path = e.url ? new URL(e.url).pathname : '';
+      if (status === 404 && e.url && IDLE_CAPTURE.test(path)) {
         result.consoleAllowed.push({ status, reason: 'no recording is running on this camera', text: e.text, url: e.url });
+        continue;
+      }
+      if (status === 501 && hit?.method === 'GET' && UNIMPLEMENTED_GET.test(path)) {
+        result.consoleAllowed.push({ status, reason: 'the hub does not implement this route yet', text: e.text, url: e.url });
+        continue;
+      }
+      // Writes never reach the hub: the harness answers them 501 itself.
+      if (status === 501 && hit?.method && hit.method !== 'GET') {
+        result.consoleAllowed.push({ status, reason: 'refused by the read-only harness', text: e.text, url: e.url });
         continue;
       }
       if (status && allowed.has(status)) {
