@@ -148,18 +148,23 @@
   :root[data-layout='wall'][data-chrome='hidden'] .app-header {
     transform: translateY(-100%);
   }
+  /* The header is an overlay that slides away, so the page starts at the top edge: no band is kept for it. */
   :root[data-layout='wall'] main {
-    padding: var(--chrome-h) 0 0;
+    padding: 0;
   }
   :root[data-layout='wall'] main:has(.wall-camera) {
     padding-top: 0;
   }
-  /* The tiles fill the screen below the header: the rows share the height, so two cameras fill
-     it, and more cameras split it. auto-fit, not auto-fill: a short row stretches across the screen. */
+  /* The tiles fill the whole screen: the rows share the height, so two cameras fill it, and more
+     cameras split it. The header overlays the top of the grid while it is shown. */
   :root[data-layout='wall'] ul.tile-grid {
     grid-auto-rows: minmax(0, 1fr);
-    height: calc(100dvh - var(--chrome-h));
+    height: 100dvh;
     gap: 0;
+  }
+  /* A picture that does not fill its tile (letterbox, pillarbox) shows the panel surface, not black. */
+  :root[data-layout='wall'] .bg-black {
+    background-color: var(--panel);
   }
   :root[data-layout='wall'] .tile-item {
     display: flex;
@@ -192,7 +197,7 @@
     position: relative;
     height: 100dvh;
     overflow: hidden;
-    background: #000;
+    background: var(--panel);
   }
   :root[data-layout='wall'] .wall-video {
     position: absolute;
