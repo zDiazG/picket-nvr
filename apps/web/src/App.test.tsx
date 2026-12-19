@@ -41,6 +41,13 @@ const liveRoutes = {
   'DELETE /live-sessions/x': () => new Response(null, { status: 204 }),
 };
 
+/** Signs out the way a user does: the account menu, its Sign out item, then the confirmation. */
+async function signOutFromMenu(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: ME.user_name }));
+  await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+  await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+}
+
 describe('session flow', () => {
   it('shows the sign-in form when there is no session and setup is done', async () => {
     stubHub({
@@ -123,7 +130,7 @@ describe('session flow', () => {
     });
     mount();
     expect(await screen.findByText('Front door')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signOutFromMenu(user);
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     const del = hub.find('DELETE', '/session');
     expect(del).toHaveLength(1);
@@ -138,7 +145,7 @@ describe('session flow', () => {
       ...liveRoutes,
     });
     mount();
-    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await signOutFromMenu(user);
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   });
 

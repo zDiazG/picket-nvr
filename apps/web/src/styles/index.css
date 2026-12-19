@@ -318,6 +318,29 @@ body {
   animation: none;
 }
 
+/* The theme icon turns and fades in 200 ms each time the theme changes. It follows the same switches as .reveal. */
+.theme-swap {
+  animation: theme-swap 200ms ease-out;
+}
+@keyframes theme-swap {
+  from {
+    opacity: 0;
+    transform: rotate(-60deg) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion-interface]) .theme-swap {
+    animation: none;
+  }
+}
+[data-motion-interface='off'] .theme-swap {
+  animation: none;
+}
+
 /* Manual recording. RECORD and RECORDING share one red: the outline, the label and the fill
    of RECORDING. The fill and the dot pulse together, the dot's ring grows and fades on each
    pulse, and the sheen crosses the label every few seconds. Only opacity and transform animate. With recording motion off the indicator

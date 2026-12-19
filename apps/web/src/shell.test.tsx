@@ -316,11 +316,12 @@ describe('side menu below 1024 px', () => {
     mount('#/');
     await screen.findByRole('navigation', { name: 'Main' });
     await user.click(menuButton());
-    // The drawer's focusable stops: the page links, then the sign-out button on a phone.
+    // The drawer's focusable stops are its page links; sign out lives in the account menu.
     const stops = [...screen.getByRole('navigation', { name: 'Main' }).querySelectorAll<HTMLElement>('a[href], button:not([disabled])')];
     const first = stops[0]!;
     const last = stops[stops.length - 1]!;
-    expect(last).toHaveTextContent('Sign out');
+    expect(last).toHaveAttribute('href');
+    expect(screen.getByRole('navigation', { name: 'Main' })).not.toHaveTextContent('Sign out');
     last.focus();
     await user.tab();
     expect(first).toHaveFocus();

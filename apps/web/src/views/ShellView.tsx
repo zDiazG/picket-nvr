@@ -3,15 +3,15 @@ import { Link } from 'react-router-dom';
 import { isNavActive } from '../lib/access.ts';
 import { Brand } from '../components/Brand.tsx';
 import { Icon, type IconName } from '../components/Icon.tsx';
+import { AccountMenu } from '../components/AccountMenu.tsx';
 import { NotifyMenu } from '../components/NotifyMenu.tsx';
 import type { ShellModel } from '../hooks/useShell.ts';
 import { tp, useT } from '../i18n/index.ts';
-import { ROLE, labelFor } from '../i18n/labels.ts';
 
 /** Header, side menu or drawer, and the page area. Presents what useShell returns. */
 export function ShellView({ children, ...s }: ShellModel & { children: ReactNode }) {
   const t = useT();
-  const { me, light, resolved, drawerOpen, closeDrawer, menuButton, nav, wide, mode, menuLabel, rail, hiddenMenu, pathname, items, pending, testActive, onMenuClick, onNavKeyDown, toggleTheme, signOut } = s;
+  const { me, light, resolved, drawerOpen, closeDrawer, menuButton, nav, wide, mode, menuLabel, rail, hiddenMenu, pathname, items, pending, testActive, onMenuClick, onNavKeyDown, toggleTheme, signOut, avatar, isAdmin } = s;
   return (
     <div className="flex min-h-screen flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <header className="app-header sticky top-0 z-10 flex h-(--chrome-h) items-center gap-(--space-2) border-b border-line bg-panel px-(--space-3) pt-[env(safe-area-inset-top)] sm:gap-(--space-3)">
@@ -30,32 +30,23 @@ export function ShellView({ children, ...s }: ShellModel & { children: ReactNode
         <Link to="/" className="min-w-0 text-base">
           <Brand />
         </Link>
-        <div className="ml-auto flex items-center gap-(--space-1) sm:gap-(--space-2)">
+        <div className="ml-auto flex min-w-0 items-center gap-(--space-1) sm:gap-(--space-2)">
           <NotifyMenu />
           <button
             type="button"
-            className="btn"
+            className="btn !px-2"
             onClick={toggleTheme}
             disabled={resolved.locked}
             aria-label={t('shell.switchTheme')}
-            title={t('shell.switchTheme')}
+            aria-pressed={!light}
+            title={light ? t('theme.toDark') : t('theme.toLight')}
           >
-            <span className="sm:hidden" aria-hidden="true">
-              <Icon name="theme" />
+            {/* Keyed by the theme, so the icon animates in each time it changes (lib/motion decides whether it runs). */}
+            <span key={light ? 'light' : 'dark'} className="theme-swap flex" aria-hidden="true">
+              <Icon name={light ? 'moon' : 'sun'} />
             </span>
-            <span className="hidden sm:inline">{light ? t('shell.themeDark') : t('shell.themeLight')}</span>
           </button>
-          {me && (
-            <span className="hidden text-muted sm:inline" title={me.roles.map((r) => labelFor(t, ROLE, r)).join(', ')}>
-              {me.display_name ?? me.user_name}
-            </span>
-          )}
-          {/* Wrapped: .btn sets display unlayered, which would override a hidden class on the button itself. */}
-          <span className="hidden sm:inline-flex">
-            <button type="button" className="btn" onClick={() => void signOut()}>
-              {t('common.signOut')}
-            </button>
-          </span>
+          {me && <AccountMenu me={me} avatar={avatar} isAdmin={isAdmin} onSignOut={signOut} />}
         </div>
       </header>
       {testActive && (
@@ -110,14 +101,6 @@ export function ShellView({ children, ...s }: ShellModel & { children: ReactNode
               </Link>
             );
           })}
-          {me && !wide && (
-            <div className="mt-auto border-t border-line pt-2 sm:hidden">
-              <p className="truncate px-(--space-3) pb-(--space-2) text-muted">{me.display_name ?? me.user_name}</p>
-              <button type="button" className="btn w-full" onClick={() => void signOut()}>
-                {t('common.signOut')}
-              </button>
-            </div>
-          )}
         </nav>
         <main className="min-w-0 flex-1 p-(--space-3) pb-[calc(var(--space-3)+env(safe-area-inset-bottom))]">{children}</main>
       </div>

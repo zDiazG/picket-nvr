@@ -30,7 +30,7 @@ export function useShell() {
   const { state, signOut } = useAuth();
   const roles = useRoles();
   const { pathname } = useLocation();
-  const { resolved, saveUserTheme } = useAppearance();
+  const { resolved, saveUserTheme, settings } = useAppearance();
   const light = resolved.base === 'light';
   const me = state.status === 'ready' || state.status === 'pending' ? state.me : null;
   const wide = useWide();
@@ -123,6 +123,8 @@ export function useShell() {
     onNavKeyDown,
     toggleTheme,
     signOut,
+    avatar: settings?.avatar ?? null,
+    isAdmin: roles.includes('admin'),
   };
 }
 
