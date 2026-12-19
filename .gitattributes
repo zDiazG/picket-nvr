@@ -1,0 +1,34 @@
+# Development-only paths. `git archive` omits every path marked export-ignore, so release archives
+# and release trees carry none of them. Nothing at build, install or runtime reads these paths.
+# tools/ci/release-archive-check verifies the list against a real archive.
+
+# Test suites and check entry points: per component, at the root, and under tools and deploy.
+tests                               export-ignore
+ci                                  export-ignore
+
+# Browser QA, from the web branch.
+apps/web/qa                         export-ignore
+
+# Web unit tests and their setup. Only Vitest reads them: the build type-checks the files that
+# exist under src and does not import any test file (the archive build is checked).
+*.test.ts                           export-ignore
+*.test.tsx                          export-ignore
+apps/web/src/test                   export-ignore
+
+# Developer scripts: mock media for mock mode, and the client generated from the contract.
+apps/web/scripts                    export-ignore
+
+# Maintainer tooling: the check runner, the release bundler, the icon generator (its output is
+# committed under apps/web/public/brand) and the soak drill, which runs the integration suite.
+tools/check                         export-ignore
+tools/release                       export-ignore
+tools/brand                         export-ignore
+tools/drills/soak.py                export-ignore
+tools/ci                            export-ignore
+
+# Requirements of the check environments only. The runtime lock files stay.
+apps/hub/requirements-dev.lock      export-ignore
+contracts/requirements-check.txt    export-ignore
+
+# The contract checker. Schemas, OpenAPI documents and fixtures stay: they are the released contract.
+contracts/tools/check_contracts.py  export-ignore
