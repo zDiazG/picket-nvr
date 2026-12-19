@@ -276,6 +276,18 @@ export function clusterMarkers(items: readonly ClipItem[], fromMs: number, toMs:
  * a lowercase am or pm. Portuguese shows "dom, 22/11/2026, 09:22:34" on a 24-hour clock. The layout is built
  * by hand so it stays the same; only the weekday name follows the language.
  */
+/**
+ * A short start time for a list row: "18 Dec 21:41" (day, month, 24-hour clock), one line. The year
+ * is added only for a clip from another year than now.
+ */
+export function compactStamp(ms: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone }).formatToParts(new Date(ms));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const year = zonedParts(ms, timeZone).year;
+  const thisYear = zonedParts(Date.now(), timeZone).year;
+  return `${get('day')} ${get('month')}${year === thisYear ? '' : ` ${year}`} ${get('hour')}:${get('minute')}`;
+}
+
 export function stampOf(ms: number, timeZone: string): string {
   const p = zonedParts(ms, timeZone);
   const weekday = new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone }).format(new Date(ms));

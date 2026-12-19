@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { clipDetail, clipHeading, clipTitle, type ClipItem, type ClipKind } from '../lib/clips.ts';
+import { clipDetail, clipHeading, clipTitle, compactStamp, type ClipItem, type ClipKind } from '../lib/clips.ts';
 import type { Resource } from '../lib/resource.ts';
 import { useT } from '../i18n/index.ts';
 import { MiniSelect } from './MiniSelect.tsx';
@@ -32,7 +32,7 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
         <div className="min-w-0 flex-1">
           <p className="font-medium" title={heading}>
             <span className="block truncate">{title.name}</span>
-            <span className="block break-words text-sm tabular-nums">{title.when}</span>
+            <span className="block whitespace-nowrap text-sm tabular-nums">{compactStamp(clip.startMs, timeZone)}</span>
           </p>
           <p className="truncate text-xs text-muted">{clipDetail(clip)}</p>
         </div>
