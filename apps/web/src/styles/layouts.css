@@ -148,10 +148,12 @@
   :root[data-layout='wall'][data-chrome='hidden'] .app-header {
     transform: translateY(-100%);
   }
-  /* The header is an overlay that slides away, so the page starts at the top edge: no band is kept for it. */
+  /* Pages keep the band under the overlay header; the screens that fill the screen (tile grid, camera)
+     start at the top edge. */
   :root[data-layout='wall'] main {
-    padding: 0;
+    padding: var(--chrome-h) 0 0;
   }
+  :root[data-layout='wall'] main:has(ul.tile-grid),
   :root[data-layout='wall'] main:has(.wall-camera) {
     padding-top: 0;
   }
