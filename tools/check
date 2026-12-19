@@ -5,6 +5,9 @@ A component is a directory in COMPONENTS. Its check is the executable file `ci/c
 that directory. A listed directory without that file fails the run, so an incomplete import
 cannot pass silently. A directory that is not present yet is reported and skipped.
 
+After the components, the maintainer tool suites run, then the release archive check on HEAD
+(tools/ci/release-archive-check, which installs nothing).
+
 Usage: tools/check
 """
 import os
@@ -49,5 +52,33 @@ def run_checks(root: Path = ROOT, components=COMPONENTS, out=print) -> int:
     return 0
 
 
+ROOT_STEPS = [
+    [sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", "discover", "-s", "tools/tests", "-t", "tools/tests"],
+    [sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", "discover", "-s", "tools/drills/tests", "-t", "tools/drills/tests"],
+    [sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", "discover", "-s", "tools/release/tests", "-t", "tools/release/tests"],
+    ["tools/ci/release-archive-check"],
+]
+
+
+def run_root_steps(root: Path = ROOT, steps=ROOT_STEPS, out=print) -> int:
+    failures = 0
+    for command in steps:
+        label = " ".join(command[1:] if command[0] == sys.executable else command)
+        label = label.replace("-W error::ResourceWarning -m unittest discover ", "unittest ")
+        if subprocess.run(command, cwd=root).returncode != 0:
+            out(f"FAIL  {label}")
+            failures += 1
+        else:
+            out(f"ok    {label}")
+    return 1 if failures else 0
+
+
+def main() -> int:
+    code = run_checks()
+    if code != 0:
+        return code
+    return run_root_steps()
+
+
 if __name__ == "__main__":
-    sys.exit(run_checks())
+    sys.exit(main())

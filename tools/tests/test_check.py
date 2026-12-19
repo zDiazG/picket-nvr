@@ -1,6 +1,7 @@
 import importlib.machinery
 import importlib.util
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,6 +78,22 @@ class CheckEntryTests(unittest.TestCase):
             self.assertIn("FAIL  contracts", lines)
             self.assertIn("ok    apps/hub", lines)
             self.assertIn("FAIL  apps/web", lines)
+
+
+class RootStepTests(unittest.TestCase):
+    def test_every_root_step_passing_gives_zero(self) -> None:
+        lines: list[str] = []
+        steps = [[sys.executable, "-c", "import sys; sys.exit(0)"]]
+        self.assertEqual(check.run_root_steps(steps=steps, out=lines.append), 0)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("ok"))
+
+    def test_a_failing_root_step_gives_one_and_is_named(self) -> None:
+        lines: list[str] = []
+        steps = [[sys.executable, "-c", "import sys; sys.exit(0)"],
+                 [sys.executable, "-c", "import sys; sys.exit(3)"]]
+        self.assertEqual(check.run_root_steps(steps=steps, out=lines.append), 1)
+        self.assertEqual(sum(line.startswith("FAIL") for line in lines), 1)
 
 
 if __name__ == "__main__":
