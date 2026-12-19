@@ -144,6 +144,7 @@ export function FloatingBox({ box, onCommit, header, children, label, open, onOp
       <section
         ref={ref}
         aria-label={label}
+        data-floating
         inert={!open}
         style={{ left: shown.x, top: shown.y, width: shown.w }}
         onPointerEnter={() => onHold?.(true)}

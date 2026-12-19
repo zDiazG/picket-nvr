@@ -496,7 +496,17 @@ input[type='date']::-webkit-calendar-picker-indicator:focus-visible {
   .btn.hit,
   .field.hit,
   .record-button.hit,
-  .rec-button.hit {
+  .rec-button.hit,
+  .hit {
+    min-height: var(--control-lg);
+  }
+  .hit {
+    min-width: var(--control-lg);
+  }
+  /* The top bar's own buttons (menu, notifications, sign out) are touch targets too. */
+  .app-header .btn,
+  .menu-toggle {
+    min-width: var(--control-lg);
     min-height: var(--control-lg);
   }
 }
