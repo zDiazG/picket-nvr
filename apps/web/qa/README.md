@@ -30,7 +30,7 @@ Filters narrow the matrix. Each one takes a comma-separated list:
 | `--layout` | `classic`, `workspace`, `wall` | all three |
 | `--theme` | `graphite`, `light` | both |
 | `--viewport` | `1920x1047`, `1440x900`, `1366x768`, `1024x768`, `390x844`, `360x740` | all six |
-| `--route` | a group (`live`, `camera`, `media`, `events`, `exports`, `cameras`, `users`, `settings`, `locale`, `a11y`, `system`, `signin`, `menu`) or a scenario id | all |
+| `--route` | a group (`live`, `camera`, `media`, `events`, `exports`, `cameras`, `users`, `settings`, `locale`, `a11y`, `system`, `signin`, `menu`, `account`) or a scenario id | all |
 | `--out` | output directory | `qa-output/` (ignored by git) |
 | `--jobs` | parallel browser pages | 3 |
 | `--shard` | `i/n`: run every n-th case, starting at case i (see below) | the whole matrix |
@@ -113,11 +113,17 @@ the browser, and such scenarios run only against the mock.
 - `signin`: the sign-in screen, signed out.
 - `menu-side`, `menu-notify`, `menu-wall-drawer`: the side menu toggle, the notifications menu and the
   wall's camera drawer.
+- `account-menu`, `account-signout`, `account-theme-toggle`, `account-avatar-*`, `account-picker`, `account-crop`:
+  the account menu (a popover from 640 px, a bottom sheet below, and the Sign out confirmation), the theme toggle,
+  the avatar in the header (a design, an uploaded picture), the picker on the account page and the crop after an
+  upload. The uploaded picture is answered by the harness (`GET /me/avatar`, a PNG built in the harness).
 
 Each scenario has a `setup` step that clicks what the state needs, and optional:
 
 - `answers`: requests the harness answers itself, for a state such as an empty list or an error. An
   `edit` answer takes the mock's own reply and changes it (an empty list keeps the rest of the reply).
+  A `raw` answer sends bytes with a content type (the uploaded picture).
+- `avatar`: the avatar value the user's settings hold (`null`, `image`, or `generated:<style>:<seed>`).
 - `expect`: a check that runs after the setup, and fails the case when the state does not show what it
   must (see `expectation` below).
 - `init` (local storage before the page loads), `locale`, `motion`, `allowStatus` (a status the state
@@ -200,6 +206,8 @@ Heuristics (a warning, so the case is `warn`):
 Exempt text is not measured and is counted by kind, per case and in the summary (`contrast` in
 `report.json` and the contact sheet header):
 
+- `behind-modal`: text outside an open modal dialog (`role="dialog"` with `aria-modal`). The dialog dims the page behind it
+  by design, and that page is inert while the dialog is open.
 - `dimmed`: text under an element with `opacity` below 1;
 - `disabled`: text in a `disabled` or `aria-disabled="true"` control (WCAG exempts inactive controls);
 - `aria-hidden`: text hidden from assistive technology;

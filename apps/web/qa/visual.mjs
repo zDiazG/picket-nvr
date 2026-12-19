@@ -16,6 +16,8 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import { crc32, deflateSync } from 'node:zlib';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -230,6 +232,76 @@ const expectOffline = async (page) => {
  *  answers: requests the harness answers itself (a list of { method, path, status?, body?, edit? }).
  *  allowStatus: HTTP statuses that the state is meant to show, listed with the console messages.
  *  locale: the interface language for this case. motion: 'no-preference' keeps animations (default: reduced). */
+/** A 64 by 64 PNG with a colour gradient, built here: the harness ships no image files. It stands in for an uploaded picture. */
+function pngPicture(size = 64) {
+  const rows = [];
+  for (let y = 0; y < size; y++) {
+    rows.push(0);
+    for (let x = 0; x < size; x++) rows.push(Math.round((255 * x) / (size - 1)), Math.round((255 * y) / (size - 1)), 160);
+  }
+  const chunk = (type, data) => {
+    const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    td.copy(out, 4);
+    out.writeUInt32BE(crc32(td) >>> 0, 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.from(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+const PICTURE = pngPicture();
+/** The uploaded picture as the hub serves it: an answer to GET /me/avatar. */
+const PICTURE_ANSWER = { method: 'GET', path: '/api/v1/me/avatar', raw: { type: 'image/png', bytes: PICTURE } };
+
+/** The account button of the header. The mock signs in as MOCK_ACCOUNT. */
+const accountButton = (page) => page.getByRole('button', { name: MOCK_ACCOUNT.user_name, exact: true });
+const openAccountMenu = (page) => clickIfPresent(page, accountButton(page));
+const openSignOut = async (page) => {
+  must(await openAccountMenu(page), 'the account button');
+  return clickIfPresent(page, page.getByRole('menuitem', { name: 'Sign out', exact: true }));
+};
+/** The menu is a bottom sheet below 640 px, and a popover under the button from 640 px. */
+async function expectAccountMenu(page) {
+  await expectVisible(page, page.getByRole('menu', { name: 'Account menu' }), 'the account menu');
+  const box = await page.getByRole('menu', { name: 'Account menu' }).boundingBox();
+  const { innerWidth, innerHeight } = await page.evaluate(() => ({ innerWidth: window.innerWidth, innerHeight: window.innerHeight }));
+  if (!box) throw new ExpectFailed('the account menu has no box');
+  if (innerWidth < 640) {
+    if (box.y + box.height < innerHeight - 2) throw new ExpectFailed(`the account sheet ends at ${Math.round(box.y + box.height)} px, not at the bottom edge (${innerHeight} px)`);
+  } else if (box.y > 120) {
+    throw new ExpectFailed(`the account popover starts at ${Math.round(box.y)} px, not under the header`);
+  }
+}
+const expectSignOutDialog = async (page) => {
+  await expectVisible(page, page.getByRole('dialog', { name: 'Sign out of Picket?' }), 'the sign-out confirmation');
+  const focused = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
+  if (focused !== 'Cancel') throw new ExpectFailed(`focus is on "${focused}" in the sign-out confirmation; it must start on Cancel`);
+};
+const expectAvatarPicture = (page) => expectVisible(page, page.locator('button[aria-haspopup="menu"] img[src^="blob:"]'), 'the uploaded picture in the account button');
+const expectAvatarDesign = (page) => expectVisible(page, page.locator('button[aria-haspopup="menu"] img[src^="data:image/svg+xml"]'), 'a generated design in the account button');
+const expectCropDialog = async (page) => {
+  await expectVisible(page, page.getByRole('dialog', { name: 'Crop the picture' }), 'the crop dialog');
+  await expectVisible(page, page.getByRole('img', { name: 'Crop area' }), 'the crop area');
+};
+const expectPicker = async (page) => {
+  await expectVisible(page, page.getByRole('group', { name: 'Avatar' }), 'the avatar grid');
+  await expectVisible(page, page.getByRole('button', { name: 'Shuffle', exact: true }), 'the Shuffle button');
+  const n = await page.getByRole('group', { name: 'Avatar' }).getByRole('button').count();
+  if (n !== 12) throw new ExpectFailed(`the avatar grid offers ${n} designs, not 12`);
+};
+const uploadPicture = (page) => page.setInputFiles('input[type="file"]', { name: 'me.png', mimeType: 'image/png', buffer: PICTURE });
+const expectThemeToggle = (page) => expectVisible(page, page.getByRole('button', { name: 'Switch theme', exact: true }), 'the theme toggle');
+
 const SCENARIOS = [
   { id: 'live', group: 'live', route: '/' },
   { id: 'live-empty', group: 'live', route: '/', centred: true, answers: [{ method: 'GET', path: '/api/v1/cameras', body: { cameras: [], next_cursor: null } }], expect: expectEmptyLive },
@@ -313,6 +385,16 @@ const SCENARIOS = [
   { id: 'menu-side', group: 'menu', route: '/', setup: async (page) => must(await clickIfPresent(page, page.locator('button.menu-toggle')), 'the side menu toggle') },
   { id: 'menu-notify', group: 'menu', route: '/', setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: /^Notifications:/ })), 'the notifications button') },
   { id: 'menu-wall-drawer', group: 'menu', route: `/camera/${CAM_GARAGE}`, layouts: ['wall'], setup: async (page) => must(await openWallDrawer(page), 'the Clips and PTZ drawer button') },
+  // The account menu: a popover from 640 px, a bottom sheet below. Sign out asks first.
+  { id: 'account-menu', group: 'account', route: '/', layouts: ['classic', 'wall'], setup: async (page) => must(await openAccountMenu(page), 'the account button'), expect: expectAccountMenu },
+  { id: 'account-signout', group: 'account', route: '/', layouts: ['classic', 'wall'], setup: async (page) => must(await openSignOut(page), 'the Sign out item'), expect: expectSignOutDialog },
+  { id: 'account-theme-toggle', group: 'account', route: '/', layouts: ['classic'], expect: expectThemeToggle },
+  // The avatar in the header: the default design, a chosen design and an uploaded picture.
+  { id: 'account-avatar-design', group: 'account', route: '/', layouts: ['classic'], avatar: 'generated:rings:k7q2', expect: expectAvatarDesign },
+  { id: 'account-avatar-image', group: 'account', route: '/', layouts: ['classic'], avatar: 'image', answers: [PICTURE_ANSWER], expect: expectAvatarPicture },
+  // The account page: the picker, and the crop after an upload.
+  { id: 'account-picker', group: 'account', route: '/settings/account', layouts: ['classic'], expect: expectPicker },
+  { id: 'account-crop', group: 'account', route: '/settings/account', layouts: ['classic'], setup: uploadPicture, expect: expectCropDialog },
 ];
 
 // ---------------------------------------------------------------- options
@@ -694,7 +776,9 @@ function measure(cfg) {
   };
   const meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   const media = [...document.querySelectorAll('video, img, canvas')].map((m) => visible(m)).filter(Boolean);
-  const exempt = { dimmed: 0, disabled: 0, 'aria-hidden': 0, 'closed-details': 0, covered: 0 };
+  const exempt = { dimmed: 0, disabled: 0, 'aria-hidden': 0, 'closed-details': 0, covered: 0, 'behind-modal': 0 };
+  // A modal dialog dims the page behind it by design: that page is inert, so its text is not read here.
+  const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
   const pixelTargets = [];
   let checked = 0;
   for (const el of document.querySelectorAll('body *')) {
@@ -708,6 +792,10 @@ function measure(cfg) {
     const kind = exemptKind(el);
     if (kind) {
       exempt[kind] += 1;
+      continue;
+    }
+    if (modal && !modal.contains(el)) {
+      exempt['behind-modal'] += 1;
       continue;
     }
     // Text under a surface painted above it, such as a drawer or an opaque overlay, is not on the screen. A translucent
@@ -904,7 +992,7 @@ async function runCase(browser, opts, c, shotsDir) {
 
     // Settings come from the harness, so the layout, theme and language of each case are exact.
     const appearance = { default_layout: layout, default_theme: theme };
-    const userSettings = { layout, theme, ...(s.locale ? { language: s.locale } : {}) };
+    const userSettings = { layout, theme, ...(s.locale ? { language: s.locale } : {}), ...(s.avatar !== undefined ? { avatar: s.avatar } : {}) };
     const answerFor = (req, path) =>
       (s.answers ?? []).find((a) => a.method === req.method() && (typeof a.path === 'string' ? a.path === path : a.path.test(path)));
     await page.route('**/api/v1/**', async (route) => {
@@ -918,6 +1006,7 @@ async function runCase(browser, opts, c, shotsDir) {
           const body = await res.json().catch(() => ({}));
           return route.fulfill({ status: res.status(), contentType: 'application/json', body: JSON.stringify(answer.edit(body)) });
         }
+        if (answer.raw) return route.fulfill({ status: answer.status ?? 200, contentType: answer.raw.type, body: answer.raw.bytes });
         return route.fulfill({ status: answer.status ?? 200, contentType: 'application/json', body: JSON.stringify(answer.body ?? {}) });
       }
       if (req.method() !== 'GET') {
@@ -1078,7 +1167,7 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 /** Adds up the contrast counts of every case: measured in CSS, sampled from pixels, unsampled, and exemptions by kind. */
 function tallyContrast(results) {
-  const t = { checked: 0, sampled: 0, unsampled: 0, exempt: { dimmed: 0, disabled: 0, 'aria-hidden': 0, 'closed-details': 0, covered: 0 } };
+  const t = { checked: 0, sampled: 0, unsampled: 0, exempt: { dimmed: 0, disabled: 0, 'aria-hidden': 0, 'closed-details': 0, covered: 0, 'behind-modal': 0 } };
   for (const r of results) {
     const c = r.contrast;
     if (!c) continue;
@@ -1123,7 +1212,7 @@ header{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap;margin-bottom:1
 ul{margin:4px 0 0;padding-left:16px}li.fail{color:#ff8a86}li.warn{color:#f0c060}li.err{color:#f0c060}li.skip{color:#9aa3b8}
 </style>
 <header><h1 style="font-size:16px;margin:0">Picket visual QA</h1>
-<span>${results.length} cases</span><span>contrast: ${contrast.checked} measured in CSS, ${contrast.sampled} sampled from pixels, ${contrast.unsampled} not sampled. Exempt: dimmed ${contrast.exempt.dimmed}, disabled ${contrast.exempt.disabled}, aria-hidden ${contrast.exempt['aria-hidden']}, closed details ${contrast.exempt['closed-details']}, covered ${contrast.exempt.covered}</span><span class="badge ok">${counts.ok} ok</span><span class="badge warn">${counts.warn} warn</span><span class="badge fail">${counts.fail} fail</span><span class="badge error">${counts.error} error</span><span class="badge skip">${counts.skip} skipped</span></header>
+<span>${results.length} cases</span><span>contrast: ${contrast.checked} measured in CSS, ${contrast.sampled} sampled from pixels, ${contrast.unsampled} not sampled. Exempt: dimmed ${contrast.exempt.dimmed}, disabled ${contrast.exempt.disabled}, aria-hidden ${contrast.exempt['aria-hidden']}, closed details ${contrast.exempt['closed-details']}, covered ${contrast.exempt.covered}, behind a dialog ${contrast.exempt['behind-modal'] ?? 0}</span><span class="badge ok">${counts.ok} ok</span><span class="badge warn">${counts.warn} warn</span><span class="badge fail">${counts.fail} fail</span><span class="badge error">${counts.error} error</span><span class="badge skip">${counts.skip} skipped</span></header>
 <div class="grid">${rows.map(card).join('\n')}</div></html>`;
   return { html, counts, contrast };
 }
@@ -1138,7 +1227,7 @@ async function main() {
   --shard i/n runs every n-th case (1-based i); each shard writes reports/shard-i-of-n.json, and the summary
   is rebuilt from all reports in the output directory. See qa/README.md for the loop over shards.
   --route accepts a group (live, camera, media, events, exports, cameras, users, settings, locale, a11y, system,
-  signin, menu) or a scenario id. Without --base-url the harness starts the mock hub itself; scenarios marked
+  signin, menu, account) or a scenario id. Without --base-url the harness starts the mock hub itself; scenarios marked
   mock-only (a probe, a failure that needs the mock) run only then.
   --base-url targets a running hub: sign in with PICKET_QA_USER and PICKET_QA_PASSWORD. Writes are refused locally.
   PLAYWRIGHT_MODULE, PICKET_CHROMIUM: see qa/README.md.`);
