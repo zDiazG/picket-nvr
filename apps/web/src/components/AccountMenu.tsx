@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import type { Me } from '../api/types.ts';
 import { useT, type MessageKey } from '../i18n/index.ts';
 import { ROLE, labelFor } from '../i18n/labels.ts';
+import { useModal } from '../hooks/useModal.ts';
 import { Avatar } from './Avatar.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 
@@ -179,39 +180,7 @@ export function SignOutDialog({ onCancel, onConfirm }: { onCancel: () => void; o
   const bodyId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    cancel.current?.focus();
-  }, []);
-
-  // Focus that reaches the page behind the dialog (a script, a notification) is brought back to Cancel.
-  useEffect(() => {
-    const onFocus = (e: FocusEvent) => {
-      if (panel.current && !panel.current.contains(e.target as Node)) cancel.current?.focus();
-    };
-    document.addEventListener('focusin', onFocus);
-    return () => document.removeEventListener('focusin', onFocus);
-  }, []);
-
-  function onKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onCancel();
-      return;
-    }
-    if (e.key !== 'Tab') return;
-    const stops = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? []);
-    const first = stops[0];
-    const last = stops[stops.length - 1];
-    if (!first || !last) return;
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
+  const onKeyDown = useModal(panel, cancel, onCancel);
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onKeyDown={onKeyDown}>

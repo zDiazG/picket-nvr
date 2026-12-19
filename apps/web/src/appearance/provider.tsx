@@ -20,6 +20,8 @@ export interface AppearanceApi {
   saveInstance: (change: Partial<AppearanceWrite>) => Promise<void>;
   /** Writes the user's settings. Fields left out of `change` keep their stored values. */
   saveUserSettings: (change: Partial<UserSettings>) => Promise<void>;
+  /** Stores a settings document the hub has already written (its answer to an upload or a removal). */
+  storeUserSettings: (doc: UserSettings) => void;
 }
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
@@ -46,6 +48,7 @@ const FALLBACK: AppearanceApi = {
   saveUserTheme: async () => {},
   saveInstance: async () => {},
   saveUserSettings: async () => {},
+  storeUserSettings: () => {},
 };
 
 const Ctx = createContext<AppearanceApi>(FALLBACK);
@@ -138,6 +141,13 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 
   const saveUserTheme = useCallback((theme: string | null) => saveUserSettings({ theme }), [saveUserSettings]);
 
+  const storeUserSettings = useCallback(
+    (doc: UserSettings) => {
+      if (userId) setLoaded({ id: userId, appearance, settings: doc });
+    },
+    [userId, appearance],
+  );
+
   const saveInstance = useCallback(
     async (change: Partial<AppearanceWrite>) => {
       if (!userId) return;
@@ -148,8 +158,8 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo<AppearanceApi>(
-    () => ({ resolved, appearance, settings, isAdmin, saveUserTheme, saveInstance, saveUserSettings }),
-    [resolved, appearance, settings, isAdmin, saveUserTheme, saveInstance, saveUserSettings],
+    () => ({ resolved, appearance, settings, isAdmin, saveUserTheme, saveInstance, saveUserSettings, storeUserSettings }),
+    [resolved, appearance, settings, isAdmin, saveUserTheme, saveInstance, saveUserSettings, storeUserSettings],
   );
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }
