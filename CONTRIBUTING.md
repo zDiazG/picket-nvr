@@ -4,7 +4,7 @@
 
 - [Branches](#branches)
 - [Commits](#commits)
-- [Checks](#checks)
+- [Tests and checks](#tests-and-checks)
 - [Docs](#docs)
 - [Code from other projects](#code-from-other-projects)
 
@@ -19,16 +19,11 @@
 [Conventional Commits](https://www.conventionalcommits.org/), one logical change each, with the
 component as scope when there is one: `feat(web): ...`, `fix(deploy): ...`. The body says why.
 
-## Checks
+## Tests and checks
 
-Run before opening a pull request:
-
-```sh
-tools/check
-deploy/ci/check   # when deploy/ changed
-```
-
-A pull request needs the `delivery/check` status to pass before it merges.
+Tests live in the repository; release archives leave them out. Run the tests and checks for the
+paths you changed before you open a pull request. [tests/README.md](tests/README.md) lists the
+suites, the commands and how to run them under a memory cap.
 
 ## Docs
 
