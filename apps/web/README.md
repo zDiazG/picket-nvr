@@ -267,7 +267,7 @@ to the hub use UTC.
   `src/styles/index.css`): right, centre or left, with the other tracks kept empty. The toggle in the pad header
   cycles right, centre, left, and the choice is stored as JSON under `picket.ptz.dock.<userId>`
   (`src/lib/ptz-dock.ts`). With no choice the pad starts on the right, or in the centre when the free width is
-  under 360 px. Saved presets stay in the pad's flow, on a row below it.
+  under 310 px (a 360 px screen). Saved presets stay in the pad's flow, on a row below it.
 - A floating pad moves by its header. It snaps to the corners, the bottom centre and the side
   middles of the page area, and to the window's left corner and middle when dropped close to
   one. It resizes from its left and right sides, from 140 to 360 px. The choices stay on this

@@ -45,7 +45,10 @@ describe('docked pad default', () => {
   it('starts on the right when there is room, and in the centre when the space is narrow', () => {
     expect(defaultDockSide(false)).toBe('right');
     expect(defaultDockSide(true)).toBe('centre');
-    expect(DOCK_NARROW_PX).toBe(360);
+    expect(DOCK_NARROW_PX).toBe(310);
+    // The measured free widths: 300 px (360 screen) is narrow, 315 px (375) and 330 px (390) are not.
+    expect(300 < DOCK_NARROW_PX).toBe(true);
+    expect(315 < DOCK_NARROW_PX).toBe(false);
   });
 
   it('a stored choice wins over the width, both ways', () => {

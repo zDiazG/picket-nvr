@@ -6,8 +6,11 @@
 export const DOCK_SIDES = ['right', 'centre', 'left'] as const;
 export type DockSide = (typeof DOCK_SIDES)[number];
 
-/** The free width below which a docked pad starts in the centre. */
-export const DOCK_NARROW_PX = 360;
+/**
+ * The free width below which a docked pad starts in the centre. Measured under the pad's box: 300 px at a 360 px
+ * screen, 315 px at 375 and 330 px at 390. 310 starts 360 px screens in the centre and 375 px and wider on the right.
+ */
+export const DOCK_NARROW_PX = 310;
 
 const key = (userId: string) => `picket.ptz.dock.${userId}`;
 
