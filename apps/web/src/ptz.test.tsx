@@ -233,6 +233,27 @@ describe('floating pad', () => {
     expect(screen.queryByRole('button', { name: 'Dock' })).not.toBeInTheDocument();
   });
 
+  it('docked on a phone, the toggle moves the pad right, centre, left and remembers the place', async () => {
+    localStorage.setItem('picket.ptz.view', JSON.stringify({ floating: false, box: null, pinned: false }));
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    hubFor();
+    const user = userEvent.setup();
+    const { unmount } = mountPad();
+    const row = () => document.querySelector('.ptz-row') as HTMLElement;
+    expect(row()).toHaveAttribute('data-side', 'right');
+    await user.click(screen.getByRole('button', { name: 'Move the pad to the centre' }));
+    expect(row()).toHaveAttribute('data-side', 'centre');
+    await user.click(screen.getByRole('button', { name: 'Move the pad to the left' }));
+    expect(row()).toHaveAttribute('data-side', 'left');
+    await user.click(screen.getByRole('button', { name: 'Move the pad to the right' }));
+    expect(row()).toHaveAttribute('data-side', 'right');
+    await user.click(screen.getByRole('button', { name: 'Move the pad to the centre' }));
+    expect(localStorage.getItem('picket.ptz.dock.')).toBe('"centre"');
+    unmount();
+    mountPad();
+    expect(row()).toHaveAttribute('data-side', 'centre');
+  });
+
   it('moves freely by its header and keeps the place where it was dropped', async () => {
     hubFor();
     mountPad();

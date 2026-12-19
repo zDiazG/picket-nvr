@@ -595,3 +595,38 @@ input[type='date']::-webkit-calendar-picker-indicator:focus-visible {
     color: var(--muted);
   }
 }
+
+/* A docked pad on a phone sits at the right edge, in the centre or at the left edge (data-side, set by the
+   pad's toggle). Three tracks keep the pad's place fixed: the pad takes its own track, and the tracks it does not
+   use stay empty as the reserved slot. The presets, when the camera has them, run on a row of their own below. */
+.ptz-dock-toggle {
+  display: none;
+}
+@media (max-width: 639px) {
+  .ptz-dock-toggle {
+    display: inline-flex;
+  }
+  .ptz-row[data-side] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 9rem minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-3);
+  }
+  .ptz-row[data-side] > .ptz-pad {
+    grid-row: 1;
+    grid-column: 3;
+    justify-self: end;
+  }
+  .ptz-row[data-side='centre'] > .ptz-pad {
+    grid-column: 2;
+    justify-self: center;
+  }
+  .ptz-row[data-side='left'] > .ptz-pad {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .ptz-row[data-side] > .ptz-presets {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}

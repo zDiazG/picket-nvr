@@ -1,8 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { FloatingBox } from './FloatingBox.tsx';
 import { Unavailable } from './ResourceView.tsx';
-import { useT } from '../i18n/index.ts';
+import { useSignedInUserId } from '../auth.tsx';
+import { useT, type MessageKey } from '../i18n/index.ts';
 import { LABEL, type Dir, type PtzModel } from '../hooks/usePtz.ts';
+import { DOCK_NARROW_PX, effectiveDockSide, nextDockSide, readDockSide, writeDockSide, type DockSide } from '../lib/ptz-dock.ts';
 import { Icon, type IconName } from './Icon.tsx';
 
 /**
@@ -12,6 +14,26 @@ import { Icon, type IconName } from './Icon.tsx';
 const SPEED_CONTROL = false;
 
 const ARROW: Record<Dir, IconName> = { up: 'arrow-up', down: 'arrow-down', left: 'arrow-left', right: 'arrow-right', in: 'zoom-in', out: 'zoom-out' };
+
+/** The name of the position the toggle moves the docked pad to. */
+const MOVE_TO: Record<DockSide, MessageKey> = { right: 'ptz.dockMoveRight', centre: 'ptz.dockMoveCentre', left: 'ptz.dockMoveLeft' };
+
+/** The free width of a docked pad, measured by its box; true when it is narrower than DOCK_NARROW_PX. */
+function useNarrow(el: HTMLElement | null): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    // The observer reports the size once it starts, so nothing is set synchronously in this effect.
+    const observer = new ResizeObserver(() => {
+      const style = getComputedStyle(el);
+      const free = el.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+      setNarrow(free < DOCK_NARROW_PX);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return narrow;
+}
 
 interface ViewProps {
   /** The tab that holds this pad is showing. */
@@ -25,6 +47,19 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
   const tr = useT();
   const { camera, view, changeView, floating, canFloat, speed, setSpeed, unavailable, error, note, open, setOpen, setHeld, setUses, presetName, setPresetName, presetBusy, presets, canManage, press, halt, recall, savePreset, removePreset } = m;
   const onOpen = () => { setHeld(false); setUses(0); setOpen(true); };
+
+  // The docked pad's position on narrow screens: the user's choice, else the default for the width.
+  const userId = useSignedInUserId();
+  const [section, setSection] = useState<HTMLElement | null>(null);
+  const narrow = useNarrow(section);
+  const [chosen, setChosen] = useState<{ userId: string; side: DockSide } | null>(null);
+  const stored = chosen && chosen.userId === userId ? chosen.side : readDockSide(userId);
+  const dockSide = effectiveDockSide(stored, narrow);
+  const cycleDock = () => {
+    const next = nextDockSide(dockSide);
+    writeDockSide(userId, next);
+    setChosen({ userId, side: next });
+  };
 
   // Choosing the tab of a floating pad shows the pad again: a hidden pad would leave the tab empty.
   useEffect(() => {
@@ -56,6 +91,17 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
   const header = (
     <div className="flex items-center gap-1">
       <h2 className="mr-auto text-xs font-semibold uppercase tracking-wide text-muted">PTZ</h2>
+      {!floating && (
+        <button
+          type="button"
+          className="btn hit ptz-dock-toggle min-h-11 min-w-11 !px-0"
+          aria-label={tr(MOVE_TO[nextDockSide(dockSide)])}
+          title={tr(MOVE_TO[nextDockSide(dockSide)])}
+          onClick={cycleDock}
+        >
+          <Icon name={nextDockSide(dockSide) === 'right' ? 'arrow-right' : 'arrow-left'} size={16} />
+        </button>
+      )}
       {floating && (
         <button
           type="button"
@@ -92,8 +138,8 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
 
   const body = (
     <>
-      <div className={floating ? 'stack-2' : 'flex flex-wrap items-start gap-4'}>
-        <div className={`stack-1 ${floating ? '' : 'w-36 shrink-0'}`}>
+      <div className={floating ? 'stack-2' : 'ptz-row flex flex-wrap items-start gap-4'} data-side={floating ? undefined : dockSide}>
+        <div className={`stack-1 ${floating ? '' : 'ptz-pad w-36 shrink-0'}`}>
           <div className="grid grid-cols-3 gap-1" role="group" aria-label={tr('ptz.padGroup')}>
             <span />
             {pad('up')}
@@ -132,7 +178,7 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
         )}
 
         {camera.capabilities.presets && (
-          <div className={`stack-1 ${floating ? '' : 'min-w-0 flex-1'}`}>
+          <div className={`stack-1 ${floating ? '' : 'ptz-presets min-w-0 flex-1'}`}>
             {presets.status === 'loading' && <p className="text-xs text-muted">{tr('ptz.presetsLoading')}</p>}
             {presets.status === 'unavailable' && <p className="text-xs text-muted" role="status">{tr('ptz.presetsUnavailable')}</p>}
             {presets.status === 'forbidden' && <p className="text-xs text-muted">{tr('ptz.presetsForbidden')}</p>}
@@ -223,7 +269,7 @@ export function PtzView({ active = false, inPanel = false, ...m }: PtzModel & Vi
     );
   }
   return (
-    <section className="stack-2 rounded-card border border-line bg-panel p-2" aria-label={tr('ptz.title')}>
+    <section ref={setSection} className="stack-2 rounded-card border border-line bg-panel p-2" aria-label={tr('ptz.title')}>
       {header}
       {body}
     </section>

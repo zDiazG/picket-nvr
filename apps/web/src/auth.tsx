@@ -112,3 +112,9 @@ export function useAuth(): AuthApi {
   if (!v) throw new Error('useAuth outside AuthProvider');
   return v;
 }
+
+/** The signed-in user's id, or '' when nobody is signed in or no provider is above (a pad rendered on its own). */
+export function useSignedInUserId(): string {
+  const v = useContext(Ctx);
+  return v?.state.status === 'ready' ? v.state.me.id : '';
+}
