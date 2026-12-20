@@ -225,6 +225,8 @@ class RoleTests(unittest.TestCase):
             (role_text("hub", public_origin='"https://hub.example.net/app"'), "hub.public_origin"),
             (role_text("hub", storage_url='"http://192.0.2.20:8790"'), "hub.storage_url"),
             (role_text("hub", storage_node_id='"Bad Node"'), "hub.storage_node_id"),
+            (role_text("hub", vision_url='"http://vision.local:18690"', vision_node_id='"vision-hub"'), "hub.vision_url"),
+            (role_text("hub", vision_url='"https://vision.local:18690"'), "must be set together"),
             (role_text("hub", credentials='["Bad Name"]'), "hub.credentials"),
         ]
         for text, key in cases:

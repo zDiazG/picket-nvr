@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import ORIGIN, Browser, make_config, running
 from tests.harness.stub_storage import StubStorage
+from picket_hub.config import parse
 from picket_hub.nodes import clean_storage_health
 
 API = "/api/v1"
@@ -75,6 +76,30 @@ def test_node_health_carries_the_snapshot_and_free_space(system):
     assert snapshot["recorders"] == [{"camera_id": "cam01", "state": "recording",
                                       "last_segment_utc": "2026-11-14T10:00:00Z"}]
     assert system.get(f"{API}/nodes/other/health").status_code == 404
+
+
+def test_optional_vision_node_exposes_fallback_conditions_through_the_node_routes(tmp_path, pki, media):
+    certificate, key = pki.authority.issue("vision", "vision-hub", usage="serverAuth")
+    with StubStorage(certificate, key, pki.ca, media.files, media.intervals, role="vision") as vision:
+        raw = {
+            "listen": {"host": "127.0.0.1", "port": 18800}, "data_dir": str(tmp_path / "data"),
+            "public_origin": ORIGIN,
+            "storage": {"base_url": "https://127.0.0.1:9", "node_id": "storage-test",
+                        "client_cert": str(pki.hub_cert), "client_key": str(pki.hub_key), "ca": str(pki.ca)},
+            "vision": {"base_url": vision.url, "node_id": "vision-hub"}, "nodes": {"poll_seconds": 1},
+            "cameras": [{"id": "cam01", "name": "Front door"}],
+        }
+        config = parse(raw, tmp_path)
+        with running(config) as (_app, browser):
+            assert browser.setup(config).status_code == 201
+            nodes = browser.get(f"{API}/nodes").json()["nodes"]
+            assert {(node["node_id"], node["role"]) for node in nodes} == {
+                ("storage-test", "storage"), ("vision-hub", "vision")}
+            health = browser.get(f"{API}/nodes/vision-hub/health").json()
+            assert health["snapshot"]["cameras"][0]["fallback"] == {
+                "enabled": True, "sessions": 1, "state": "recording"}
+            overview = browser.get(f"{API}/health/overview").json()
+            assert {node["node_id"] for node in overview["nodes"]} == {"storage-test", "vision-hub"}
 
 
 def test_overview_has_nodes_reserve_and_camera_states(system):

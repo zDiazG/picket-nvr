@@ -128,9 +128,10 @@ class Hub:
         self.signup_throttle = Throttle(limit=5, window=3600)
         self.setup_token_path = config.data_dir / "setup-token"
         self.storage = StorageClient(config.storage)
+        self.vision = StorageClient(config.vision) if config.vision is not None else None
         self.archive = Archive(self.storage, config.archive.segment_seconds)
         self.live = LiveManager(config.data_dir / "live", self.camera, self.storage, config.live)
-        self.nodes = NodeMonitor(self.db, config, self.storage)
+        self.nodes = NodeMonitor(self.db, config, self.storage, self.vision)
         self.preferences = Preferences(self.db)
         self.notify = NotifyPreferences(self.db)
         self.avatars = Avatars(self.db)
@@ -166,6 +167,8 @@ class Hub:
         await self.nodes.close()
         await self.live.close()
         await self.storage.aclose()
+        if self.vision is not None:
+            await self.vision.aclose()
 
     async def storage_health(self) -> dict | None:
         """Storage /v1/health, cached briefly. None when the node cannot be reached."""

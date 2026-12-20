@@ -54,7 +54,7 @@ ROLE_KEYS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     # apps/hub/src/picket_hub/config.py: listen, data_dir, public_origin, storage peer
     "hub": (frozenset({"release_source", "release_version", "listen_address", "port", "public_origin",
                        "storage_url", "storage_node_id", "service_user", "memory_max", "credentials", "unit_kind",
-                       "python"}),
+                       "python", "vision_url", "vision_node_id"}),
             frozenset({"release_source", "release_version", "listen_address", "port", "public_origin",
                        "storage_url", "storage_node_id"})),
 }
@@ -287,6 +287,11 @@ def _role_fields(role: str, section: dict) -> dict[str, Any]:
         settings["public_origin"] = _origin(section["public_origin"], "hub.public_origin", ("http", "https"))
         settings["storage_url"] = _origin(section["storage_url"], "hub.storage_url", ("https",))
         settings["storage_node_id"] = _string(section["storage_node_id"], "hub.storage_node_id", NODE_ID)
+        if ("vision_url" in section) != ("vision_node_id" in section):
+            raise DescriptorError("hub.vision_url and hub.vision_node_id must be set together")
+        if "vision_url" in section:
+            settings["vision_url"] = _origin(section["vision_url"], "hub.vision_url", ("https",))
+            settings["vision_node_id"] = _string(section["vision_node_id"], "hub.vision_node_id", NODE_ID)
     fields["settings"] = settings
     return fields
 

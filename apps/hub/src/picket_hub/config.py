@@ -31,6 +31,20 @@ class StorageNode:
 
 
 @dataclass(frozen=True)
+class VisionNode:
+    base_url: str
+    node_id: str
+    client_cert: Path
+    client_key: Path
+    ca: Path
+    timeout_seconds: float = 15.0
+
+    @property
+    def expected_san(self) -> str:
+        return f"urn:picket:node:vision:{self.node_id}"
+
+
+@dataclass(frozen=True)
 class CameraConfig:
     id: str
     name: str
@@ -80,6 +94,7 @@ class Config:
     web_dist: Path | None
     trust_forwarded_for: bool
     storage: StorageNode
+    vision: VisionNode | None
     cameras: tuple[CameraConfig, ...]
     live: LiveConfig
     session: SessionConfig
@@ -135,7 +150,7 @@ def _path(value: object, name: str, base: Path) -> Path:
 
 def parse(data: dict, base: Path) -> Config:
     extra = set(data) - {"listen", "data_dir", "public_origin", "extra_origins", "web_dist",
-                         "trust_forwarded_for", "storage", "cameras", "live", "session", "archive", "nodes"}
+                         "trust_forwarded_for", "storage", "vision", "cameras", "live", "session", "archive", "nodes"}
     if extra:
         raise ConfigError(f"unknown keys: {', '.join(sorted(extra))}")
     listen = _table(data, "listen", {"host", "port"}, {"host", "port"})
@@ -155,6 +170,24 @@ def parse(data: dict, base: Path) -> Config:
         client_key=_path(storage["client_key"], "storage.client_key", base),
         ca=_path(storage["ca"], "storage.ca", base),
         timeout_seconds=float(_int(storage.get("timeout_seconds", 15), "storage.timeout_seconds", 1, 300)))
+
+    vision = None
+    if "vision" in data:
+        vision_raw = _table(data, "vision", {"base_url", "node_id", "timeout_seconds"}, {"base_url", "node_id"})
+        vision_url = vision_raw["base_url"]
+        vision_parts = urlsplit(vision_url) if isinstance(vision_url, str) else None
+        if vision_parts is None or vision_parts.scheme != "https" or not vision_parts.netloc \
+                or vision_parts.path not in ("", "/") or vision_parts.username or vision_parts.query \
+                or vision_parts.fragment:
+            raise ConfigError("vision.base_url must be an https URL without a path")
+        if not isinstance(vision_raw["node_id"], str) or not NODE_ID.match(vision_raw["node_id"]):
+            raise ConfigError("vision.node_id is not a valid node ID")
+        if vision_raw["node_id"] == node.node_id:
+            raise ConfigError("vision.node_id must differ from storage.node_id")
+        vision = VisionNode(
+            base_url=f"{vision_parts.scheme}://{vision_parts.netloc}", node_id=vision_raw["node_id"],
+            client_cert=node.client_cert, client_key=node.client_key, ca=node.ca,
+            timeout_seconds=float(_int(vision_raw.get("timeout_seconds", 15), "vision.timeout_seconds", 1, 300)))
 
     cameras_raw = data.get("cameras", [])
     if not isinstance(cameras_raw, list):
@@ -233,7 +266,7 @@ def parse(data: dict, base: Path) -> Config:
         extra_origins=tuple(_origin(o, "extra_origins") for o in extra_origins),
         web_dist=_path(web_dist, "web_dist", base) if web_dist else None,
         trust_forwarded_for=trust, storage=node, cameras=tuple(cameras), live=live, session=session,
-        archive=archive, nodes=nodes)
+        archive=archive, nodes=nodes, vision=vision)
 
 
 def load(path: str | Path) -> Config:
