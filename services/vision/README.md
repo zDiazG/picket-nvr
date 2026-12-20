@@ -29,6 +29,15 @@ Built and tested:
 - **Activity reporting.** Activity windows (motion, object, event) wait in an outbox beside
   the spool and go to `POST /v1/activity`. Nothing in the running service creates windows
   yet, so the running node sends none.
+- **Storage outage recording.** A camera marked `fallback_only = true` remains idle while storage
+  answers. After `spool.fallback_after_seconds` of failed health checks, the vision node captures
+  its main stream with AAC audio and writes bounded segments to the existing spool. When storage
+  returns, it keeps capture open for one segment, then stops it; spool uploads can finish later.
+  The per-camera `fallback_sessions` setting accepts 0 or 1 and defaults to 1; zero disables
+  fallback.
+- **Health endpoint.** `GET /v1/health` serves the latest `status.json` snapshot over mutual TLS.
+  It accepts a client identity with the `hub` role and exposes fallback state, retry delay,
+  spool usage, and open alert count.
 - **Local mode fallback.** When storage stays unreachable until the spool is 90 percent
   full by bytes or by age, the node raises `local-mode-fallback` until storage answers.
   Detection is not built, so the fallback keeps every segment in the spool in every mode,
@@ -71,6 +80,7 @@ The code is in `src/picket_vision/`:
 - `media.py`: probes finished media with `ffprobe` and computes digests.
 - `service.py`: start-up order, supervision, the maintenance tick, `status.json` and the
   command-line entry point.
+- `health_server.py`: read-only mutual-TLS health endpoint for the hub.
 - `alerts.py`: alert state and the desktop and ntfy channels.
 - `backup.py`: `create`, `verify` and `restore` of the configuration and the small state
   (`alerts.json`, the layout marker); the spool and cache are left out. The deploy tool runs it

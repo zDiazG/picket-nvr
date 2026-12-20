@@ -70,6 +70,53 @@ def clean_storage_health(data: object) -> dict | None:
             "open_alerts": alerts}
 
 
+def clean_vision_health(data: object) -> dict | None:
+    """Keep the public Vision health fields and reject malformed camera conditions."""
+    if not isinstance(data, dict) or data.get("role") != "vision":
+        return None
+    instance, version, ready = data.get("instance_id"), data.get("version"), data.get("ready")
+    cameras, spool, alerts = data.get("cameras"), data.get("spool"), data.get("open_alerts")
+    if not (isinstance(instance, str) and _UUID.match(instance) and isinstance(version, str) and len(version) <= 40
+            and isinstance(ready, bool) and isinstance(cameras, list) and isinstance(spool, dict)
+            and _count(spool.get("used_bytes")) and _count(spool.get("max_bytes")) and spool["max_bytes"] > 0
+            and isinstance(spool.get("storage_reachable"), bool) and isinstance(spool.get("fallback_active"), bool)
+            and _count(alerts)):
+        return None
+    cleaned = []
+    for item in cameras:
+        if not (isinstance(item, dict) and isinstance(item.get("camera_id"), str) and _ID.match(item["camera_id"])
+                and item.get("capture") in ("capturing", "stalled", "unreachable", "stopped")
+                and item.get("recording") in ("recording", "caching", "spooling", "stopped")
+                and item.get("detection") in ("running", "off", "unavailable", "degraded")):
+            return None
+        last = item.get("last_frame_utc")
+        if last is not None and not (isinstance(last, str) and _TIME.match(last)):
+            return None
+        result = {"camera_id": item["camera_id"], "capture": item["capture"], "recording": item["recording"],
+                  "detection": item["detection"], "last_frame_utc": last}
+        fallback = item.get("fallback")
+        if fallback is not None:
+            if not (isinstance(fallback, dict) and isinstance(fallback.get("enabled"), bool)
+                    and fallback.get("sessions") in (0, 1) and not isinstance(fallback.get("sessions"), bool)
+                    and fallback.get("state") in ("disabled", "waiting", "recording", "draining", "refused")):
+                return None
+            result["fallback"] = {"enabled": fallback["enabled"], "sessions": fallback["sessions"],
+                                  "state": fallback["state"]}
+            retry = fallback.get("retry_after_seconds")
+            if retry is not None:
+                if not _count(retry):
+                    return None
+                result["fallback"]["retry_after_seconds"] = retry
+        cleaned.append(result)
+    clean_spool = {key: spool[key] for key in ("used_bytes", "max_bytes", "storage_reachable", "fallback_active")}
+    if spool.get("oldest_utc") is not None:
+        if not isinstance(spool["oldest_utc"], str) or not _TIME.match(spool["oldest_utc"]):
+            return None
+        clean_spool["oldest_utc"] = spool["oldest_utc"]
+    return {"role": "vision", "instance_id": instance, "version": version, "ready": ready, "cameras": cleaned,
+            "spool": clean_spool, "open_alerts": alerts}
+
+
 def camera_state(recorder: dict | None, *, reachable: bool, as_of: str | None, stale: bool,
                  offline_since: str | None = None) -> dict:
     """The contract's CameraState from the recorder entry of a storage snapshot."""
@@ -88,8 +135,11 @@ def _seconds(text: str) -> float:
 class NodeMonitor:
     """Polls the configured storage node and keeps its last known state in SQLite."""
 
-    def __init__(self, db: Database, config: Config, client: StorageClient, now=time.time) -> None:
+    def __init__(self, db: Database, config: Config, client: StorageClient, vision_client=None, now=time.time) -> None:
         self.db, self.config, self.client, self.now = db, config, client, now
+        self.clients = {config.storage.node_id: (client, "storage")}
+        if config.vision is not None and vision_client is not None:
+            self.clients[config.vision.node_id] = (vision_client, "vision")
         self.node_id = config.storage.node_id
         self._lock = asyncio.Lock()
         self._attempted = False
@@ -99,6 +149,12 @@ class NodeMonitor:
                          "VALUES (?, 'storage', ?, 'unreachable', ?)",
                          (self.node_id, config.storage.base_url, utc(self.now())))
             conn.execute("UPDATE nodes SET endpoint=? WHERE node_id=?", (config.storage.base_url, self.node_id))
+            if config.vision is not None and vision_client is not None:
+                conn.execute("INSERT OR IGNORE INTO nodes(node_id, role, endpoint, state, enrolled_utc) "
+                             "VALUES (?, 'vision', ?, 'unreachable', ?)",
+                             (config.vision.node_id, config.vision.base_url, utc(self.now())))
+                conn.execute("UPDATE nodes SET endpoint=? WHERE node_id=?",
+                             (config.vision.base_url, config.vision.node_id))
 
     # -- polling -----------------------------------------------------------------------------
     def start(self) -> None:
@@ -125,33 +181,39 @@ class NodeMonitor:
 
     async def poll(self) -> None:
         async with self._lock:
-            try:
-                data, fingerprint = await self.client.health_with_fingerprint()
-                snapshot = clean_storage_health(data)
-                if snapshot is None:
-                    raise StorageUnavailable("the storage node sent an answer without the health shape")
-            except StorageRefused as exc:
-                log.warning("storage node %s refused: %s", self.node_id, exc)
-                await run_in_threadpool(self._miss, "refused")
-            except (StorageUnavailable, StorageStatus) as exc:
-                log.info("storage node %s did not answer: %s", self.node_id, exc)
-                await run_in_threadpool(self._miss, None)
-            else:
-                await run_in_threadpool(self._hit, snapshot, fingerprint)
+            await asyncio.gather(*(self._poll_one(node_id, client, role)
+                                   for node_id, (client, role) in self.clients.items()))
             self._attempted = True
 
-    def _hit(self, snapshot: dict, fingerprint: str | None) -> None:
+    async def _poll_one(self, node_id: str, client: StorageClient, role: str) -> None:
+        try:
+            data, fingerprint = await client.health_with_fingerprint()
+            snapshot = clean_storage_health(data) if role == "storage" else clean_vision_health(data)
+            if snapshot is None:
+                raise StorageUnavailable(f"the {role} node sent an answer without the health shape")
+        except StorageRefused as exc:
+            log.warning("%s node %s refused: %s", role, node_id, exc)
+            await run_in_threadpool(self._miss, "refused", node_id)
+        except (StorageUnavailable, StorageStatus) as exc:
+            log.info("%s node %s did not answer: %s", role, node_id, exc)
+            await run_in_threadpool(self._miss, None, node_id)
+        else:
+            await run_in_threadpool(self._hit, snapshot, fingerprint, node_id)
+
+    def _hit(self, snapshot: dict, fingerprint: str | None, node_id: str | None = None) -> None:
+        node_id = node_id or self.node_id
         stamp = utc(self.now())
         with self.db.connect() as conn:
             conn.execute("UPDATE nodes SET state=?, missed_polls=0, last_contact_utc=?, observed_utc=?, snapshot=?, "
                          "instance_id=?, version=?, fingerprint=COALESCE(?, fingerprint) WHERE node_id=?",
                          ("reachable" if snapshot["ready"] else "not_ready", stamp, stamp,
                           json.dumps(snapshot, separators=(",", ":")), snapshot["instance_id"], snapshot["version"],
-                          fingerprint, self.node_id))
+                          fingerprint, node_id))
 
-    def _miss(self, forced: str | None) -> None:
+    def _miss(self, forced: str | None, node_id: str | None = None) -> None:
+        node_id = node_id or self.node_id
         with self.db.connect() as conn:
-            row = conn.execute("SELECT state, missed_polls FROM nodes WHERE node_id=?", (self.node_id,)).fetchone()
+            row = conn.execute("SELECT state, missed_polls FROM nodes WHERE node_id=?", (node_id,)).fetchone()
             missed = row["missed_polls"] + 1
             if forced:
                 state = forced
@@ -159,12 +221,12 @@ class NodeMonitor:
                 state = "unreachable"
             else:
                 state = row["state"]
-            conn.execute("UPDATE nodes SET state=?, missed_polls=? WHERE node_id=?", (state, missed, self.node_id))
+            conn.execute("UPDATE nodes SET state=?, missed_polls=? WHERE node_id=?", (state, missed, node_id))
 
     # -- reads -------------------------------------------------------------------------------
-    def row(self) -> dict:
+    def row(self, node_id: str | None = None) -> dict:
         with self.db.connect() as conn:
-            row = conn.execute("SELECT * FROM nodes WHERE node_id=?", (self.node_id,)).fetchone()
+            row = conn.execute("SELECT * FROM nodes WHERE node_id=?", (node_id or self.node_id,)).fetchone()
         return dict(row)
 
     def is_stale(self, row: dict) -> bool:
@@ -199,10 +261,16 @@ class NodeMonitor:
         states = self.camera_states(row, [cid for cid, _ in cameras])
         nodes = []
         if include_nodes:
-            nodes.append({"node_id": row["node_id"], "role": row["role"], "state": row["state"],
-                          "last_contact_utc": row["last_contact_utc"], "stale": stale,
-                          "open_alerts": snapshot["open_alerts"] if snapshot else 0,
-                          "reserve": snapshot["reserve"] if snapshot else None})
+            with self.db.connect() as conn:
+                rows = conn.execute("SELECT * FROM nodes WHERE node_id IN ({}) ORDER BY role, node_id".format(
+                    ",".join("?" for _ in self.clients)), tuple(self.clients)).fetchall()
+            for node in rows:
+                item = dict(node)
+                item_snapshot = self.snapshot_of(item)
+                nodes.append({"node_id": item["node_id"], "role": item["role"], "state": item["state"],
+                              "last_contact_utc": item["last_contact_utc"], "stale": self.is_stale(item),
+                              "open_alerts": item_snapshot["open_alerts"] if item_snapshot else 0,
+                              "reserve": item_snapshot.get("reserve") if item_snapshot else None})
         return {"generated_utc": utc(self.now()), "nodes": nodes,
                 "cameras": [{"camera_id": cid, "name": name, "state": states[cid]} for cid, name in cameras]}
 
@@ -217,15 +285,19 @@ def node_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep) -> None:
 
     async def current(node_id: str | None = None) -> tuple[NodeMonitor, dict]:
         monitor = hub_ref().nodes
-        if node_id is not None and node_id != monitor.node_id:
+        if node_id is not None and node_id not in monitor.clients:
             raise ApiError(404, "not_found", "no such node")
         await monitor.ensure()
-        return monitor, await run_in_threadpool(monitor.row)
+        return monitor, await run_in_threadpool(monitor.row, node_id)
 
     @api.get("/nodes")
     async def list_nodes(_admin: Admin):
         monitor, row = await current()
-        return {"nodes": [monitor.node_body(row)]}
+        with monitor.db.connect() as conn:
+            rows = [dict(row) for row in conn.execute(
+                "SELECT * FROM nodes WHERE node_id IN ({}) ORDER BY role, node_id".format(
+                    ",".join("?" for _ in monitor.clients)), tuple(monitor.clients)).fetchall()]
+        return {"nodes": [monitor.node_body(item) for item in rows]}
 
     @api.get("/nodes/{node_id}")
     async def get_node(node_id: str, _admin: Admin):

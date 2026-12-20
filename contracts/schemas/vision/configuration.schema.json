@@ -234,6 +234,18 @@
             "description": "Name of the camera's source inside the restreamer. A name, never an address."
           },
           "credential": { "$ref": "#/$defs/credentialName" },
+          "fallback_only": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, Vision stays idle while Storage answers and records only after Storage has been unreachable for spool.fallback_after_seconds."
+          },
+          "fallback_sessions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1,
+            "default": 1,
+            "description": "Maximum additional camera sessions this fallback camera may use. Zero disables fallback; one permits one fallback session."
+          },
           "recording": { "$ref": "#/$defs/recording" },
           "motion": {
             "type": "object",

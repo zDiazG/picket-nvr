@@ -120,6 +120,12 @@ class HubUnitTests(unittest.TestCase):
         self.assertNotIn("ExecCondition=", self.text)
         self.assertEqual(directive_lines(self.text, "LoadCredential"), [])
 
+    def test_hub_config_can_poll_a_local_vision_role(self) -> None:
+        text = unit.render_role_config(parse(tomllib.loads(HUB.replace(
+            'storage_node_id = "storage-01"',
+            'storage_node_id = "storage-01"\nvision_url = "https://127.0.0.1:18690"\nvision_node_id = "vision-hub"'))), "ignored")
+        self.assertIn('[vision]\nbase_url = "https://127.0.0.1:18690"\nnode_id = "vision-hub"', text)
+
 
 class VenvUnitTests(unittest.TestCase):
     """python = "venv" runs the role's own interpreter through the current link, and nothing else changes."""

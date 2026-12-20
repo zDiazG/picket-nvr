@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
@@ -63,7 +63,9 @@ class Camera:
     restreamer_source: str
     credential: str
     recording: RecordingPolicy
-    raw: dict[str, Any]
+    fallback_only: bool = False
+    fallback_sessions: int = 1
+    raw: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -275,6 +277,8 @@ CAMERA_FIELDS: dict[str, Check] = {
     "profile": choice("main"),
     "restreamer_source": text(1, 63, SOURCE_NAME, "a source name, never an address"),
     "credential": text(1, 63, CREDENTIAL, "a credential name"),
+    "fallback_only": boolean,
+    "fallback_sessions": integer(0, 1),
     "recording": _subtable(RECORDING_FIELDS),
     "motion": _subtable({
         "enabled": boolean,
@@ -451,7 +455,8 @@ def parse(data: dict[str, Any]) -> Config:
                                  own.get("post_capture_seconds", default.post_capture_seconds))
         cameras.append(Camera(id=entry["id"], name=entry["name"], onvif=entry["onvif"], profile=entry["profile"],
                               restreamer_source=entry["restreamer_source"], credential=entry["credential"],
-                              recording=policy, raw=entry))
+                              recording=policy, fallback_only=entry.get("fallback_only", False),
+                              fallback_sessions=entry.get("fallback_sessions", 1), raw=entry))
     spool = checked["spool"]
     cache = checked.get("cache", {})
     notify = checked.get("notify", {})

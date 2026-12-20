@@ -52,6 +52,22 @@ def test_node_polling_defaults_to_thirty_seconds():
     assert cfg.parse(data, Path("/srv/hub")).nodes.poll_seconds == 10
 
 
+def test_optional_vision_node_uses_the_hub_identity_and_checks_its_endpoint():
+    data = base()
+    data["vision"] = {"base_url": "https://127.0.0.1:18690", "node_id": "vision-hub"}
+    config = cfg.parse(data, Path("/srv/hub"))
+    assert config.vision.node_id == "vision-hub"
+    assert config.vision.expected_san == "urn:picket:node:vision:vision-hub"
+    assert config.vision.client_cert == config.storage.client_cert
+    for bad in ({"base_url": "http://127.0.0.1:1", "node_id": "vision-hub"},
+                {"base_url": "https://127.0.0.1:1/path", "node_id": "vision-hub"},
+                {"base_url": "https://127.0.0.1:1", "node_id": "Bad Id"},
+                {"base_url": "https://127.0.0.1:1", "node_id": "storage-01"}):
+        data["vision"] = bad
+        with pytest.raises(cfg.ConfigError, match="vision"):
+            cfg.parse(data, Path("/srv/hub"))
+
+
 def test_cameras_are_optional_and_a_restream_url_is_an_override():
     data = base()
     data["cameras"] = [{"id": "cam01", "name": "Front"}]

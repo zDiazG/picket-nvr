@@ -252,4 +252,7 @@ def _hub_config(desc: Descriptor) -> str:
         f"client_key = {q(desc.etc_dir + '/tls/hub-client.key')}",
         f"ca = {q(desc.etc_dir + '/pki/ca.crt')}",
     ]
+    if "vision_url" in s:
+        lines.extend(["", "[vision]", f"base_url = {q(s['vision_url'])}",
+                      f"node_id = {q(s['vision_node_id'])}"])
     return "\n".join(lines) + "\n"

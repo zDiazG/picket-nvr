@@ -28,8 +28,8 @@ def fmt(moment: datetime) -> str:
 
 class StubStorage:
     def __init__(self, certificate: Path, key: Path, ca: Path, files: dict[str, Path],
-                 intervals: list[dict], camera: str = "cam01", page_size: int = 1) -> None:
-        self.files, self.intervals, self.camera, self.page_size = files, intervals, camera, page_size
+                 intervals: list[dict], camera: str = "cam01", page_size: int = 1, role: str = "storage") -> None:
+        self.files, self.intervals, self.camera, self.page_size, self.role = files, intervals, camera, page_size, role
         self.requests: list[dict] = []
         # Camera writes: (method, path) -> (status, body). Received bodies are kept in `writes`.
         self.answers: dict[tuple[str, str], tuple[int, dict]] = {}
@@ -210,6 +210,13 @@ class StubStorage:
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
     def health(self) -> dict:
+        if self.role == "vision":
+            return {"role": "vision", "instance_id": self.instance_id, "version": "0.1.0", "ready": self.ready,
+                    "cameras": [{"camera_id": self.camera, "capture": "capturing", "recording": "spooling",
+                                 "detection": "off", "last_frame_utc": fmt(BASE),
+                                 "fallback": {"enabled": True, "sessions": 1, "state": "recording"}}],
+                    "spool": {"used_bytes": 1024, "max_bytes": 100000, "storage_reachable": False,
+                              "fallback_active": True}, "open_alerts": self.open_alerts}
         return {"role": "storage", "instance_id": self.instance_id, "version": "0.1.0", "ready": self.ready,
                 "recorders": [{"camera_id": self.camera, "state": self.recorder_state, "last_segment_utc": fmt(BASE)}],
                 "reserve": {"free_bytes": self.free_bytes, "reserve_bytes": self.reserve_bytes},
