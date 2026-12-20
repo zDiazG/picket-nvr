@@ -1,14 +1,15 @@
-"""Live video for the browser without HLS segments.
+"""Shared SD and HD live feeds for Media Source Extensions.
 
-HLS cuts a segment at a keyframe, and the cameras send one every few seconds, so an HLS picture is
-always a segment or two behind. The storage node already streams the camera as fragmented MP4 in
-real time. This module reads that stream once per camera and hands the same fragments to every
-viewer, who plays them with Media Source Extensions a fraction of a second behind the camera.
+The storage node streams each camera profile as fragmented MP4 in real time. This module reads each
+profile once per camera and hands the same fragments to every viewer, who plays them with Media
+Source Extensions a fraction of a second behind the camera. When Hub uses a direct RTSP fallback,
+one FFmpeg process creates the fragmented MP4 stream for the shared profile.
 
 A viewer gets the initial segment (`ftyp` and `moov`), then fragments from the first one that
 starts on a keyframe, so its decoder never starts in the middle of a picture. A viewer that falls
-behind is dropped rather than buffered without limit; its player reconnects. The reader stops when
-the last viewer leaves. Nothing is decoded or re-encoded here.
+behind is dropped rather than buffered without limit; its player reconnects. SD remains open and
+reconnects after a source failure. HD stays open for its configured idle period after the last
+viewer leaves. Storage MP4 bytes pass through unchanged.
 """
 
 from __future__ import annotations
@@ -98,6 +99,7 @@ class Subscriber:
 @dataclass(eq=False)
 class Feed:
     camera_id: str
+    profile: str = "hd"
     init: bytes = b""
     ended: bool = False
     reaper: asyncio.Task | None = None
@@ -136,22 +138,54 @@ class Feed:
 
 
 class FeedSet:
-    """One reader of the node's stream per camera, shared by its viewers."""
+    """One reader of each camera profile, shared by its viewers."""
 
     def __init__(self, storage, start_timeout: float, linger: float = 0.0) -> None:
         self.storage = storage
         self.start_timeout = start_timeout
         self.linger = linger      # seconds a feed with no viewer stays open, so the next one starts at once
-        self.feeds: dict[str, Feed] = {}
+        self.feeds: dict[tuple[str, str], Feed] = {}
+        self.linger_by_profile = {"sd": linger, "hd": linger}
+        self.never_stop_hd = False
         self._lock = asyncio.Lock()
+        self.reconnect_seconds = 5.0
 
-    async def subscribe(self, camera_id: str) -> tuple[Feed, Subscriber]:
+    def set_linger(self, profile: str, seconds: float) -> None:
+        if profile not in ("sd", "hd") or seconds < 0:
+            raise ValueError("invalid profile linger")
+        self.linger_by_profile[profile] = seconds
+        if profile == "hd":
+            self.never_stop_hd = seconds == 0
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        for feed in self.feeds.values():
+            if feed.profile != profile or feed.subscribers or feed.waiting:
+                continue
+            if feed.reaper is not None and not feed.reaper.done():
+                feed.reaper.cancel()
+            if profile != "sd" and seconds > 0 and not feed.ended:
+                feed.reaper = loop.create_task(self._reap(feed))
+
+    def state(self, camera_id: str, profile: str) -> str:
+        feed = self.feeds.get((camera_id, profile))
+        if feed is None:
+            return "idle"
+        if feed.ended:
+            return "unavailable"
+        return "ready" if feed.init and feed.gop else "starting"
+
+    async def subscribe(self, camera_id: str, profile: str = "hd") -> tuple[Feed, Subscriber]:
         """Joins the camera's feed, starting it when nobody has. Raises FeedUnavailable."""
+        if profile not in ("sd", "hd"):
+            raise ValueError("profile must be sd or hd")
+        key = (camera_id, profile)
         async with self._lock:
-            feed = self.feeds.get(camera_id)
+            feed = self.feeds.get(key)
             if feed is None or feed.ended:
-                feed = self.feeds[camera_id] = Feed(camera_id)
-                feed.task = asyncio.create_task(self._read(feed), name=f"live-feed-{camera_id}")
+                feed = self.feeds[key] = Feed(camera_id, profile)
+                feed.task = asyncio.create_task(self._read(feed), name=f"live-feed-{camera_id}-{profile}")
             feed.waiting += 1
         try:
             await asyncio.wait_for(feed.ready.wait(), self.start_timeout)
@@ -174,6 +208,15 @@ class FeedSet:
         feed.subscribers.add(sub)
         return feed, sub
 
+    async def warm(self, camera_id: str, profile: str) -> bool:
+        """Start a shared profile pool and leave it ready under its normal idle policy."""
+        try:
+            feed, sub = await self.subscribe(camera_id, profile)
+        except FeedUnavailable:
+            return False
+        await self.unsubscribe(feed, sub)
+        return True
+
     async def unsubscribe(self, feed: Feed, sub: Subscriber) -> None:
         feed.subscribers.discard(sub)
         await self._release(feed)
@@ -182,40 +225,45 @@ class FeedSet:
         """Stops the feed when nobody is on it and nobody is waiting to join."""
         if feed.subscribers or feed.waiting:
             return
-        if self.linger > 0 and not feed.ended:
+        linger = self.linger_by_profile[feed.profile]
+        if not feed.ended and (feed.profile == "sd" or (feed.profile == "hd" and self.never_stop_hd)):
+            return                         # SD stays warm; the admin can keep HD warm too
+        if linger > 0 and not feed.ended:
             feed.idle_since = asyncio.get_running_loop().time()
             if feed.reaper is None or feed.reaper.done():
                 feed.reaper = asyncio.create_task(self._reap(feed))
             return
         async with self._lock:
-            if feed.subscribers or feed.waiting or self.feeds.get(feed.camera_id) is not feed:
+            if feed.subscribers or feed.waiting or self.feeds.get((feed.camera_id, feed.profile)) is not feed:
                 return
-            del self.feeds[feed.camera_id]
+            del self.feeds[(feed.camera_id, feed.profile)]
         await self._stop(feed)
 
     async def _reap(self, feed: Feed) -> None:
         """Closes the feed once it has been without a viewer for `linger` seconds."""
         loop = asyncio.get_running_loop()
         while True:
-            wait = feed.idle_since + self.linger - loop.time()
+            linger = self.linger_by_profile[feed.profile]
+            wait = feed.idle_since + linger - loop.time()
             if wait > 0:
                 await asyncio.sleep(wait)
                 continue
             async with self._lock:
                 if feed.subscribers or feed.waiting:
                     return                 # a viewer came back; the next release starts a new wait
-                if self.feeds.get(feed.camera_id) is feed:
-                    del self.feeds[feed.camera_id]
+                if self.feeds.get((feed.camera_id, feed.profile)) is feed:
+                    del self.feeds[(feed.camera_id, feed.profile)]
             await self._stop(feed, reaping=True)
             return
 
     async def forget(self, camera_id: str) -> None:
-        feed = self.feeds.pop(camera_id, None)
-        if feed is not None:
-            await self._stop(feed)
+        for profile in ("sd", "hd"):
+            feed = self.feeds.pop((camera_id, profile), None)
+            if feed is not None:
+                await self._stop(feed)
 
     async def close(self) -> None:
-        for camera_id in list(self.feeds):
+        for camera_id in {key[0] for key in self.feeds}:
             await self.forget(camera_id)
 
     @staticmethod
@@ -231,7 +279,10 @@ class FeedSet:
     async def _read(self, feed: Feed) -> None:
         response = None
         try:
-            response = await self.storage.open_live(feed.camera_id)
+            if callable(self.storage):
+                response = await self.storage(feed.camera_id, feed.profile)
+            else:
+                response = await self.storage.open_live(feed.camera_id, feed.profile)
             buffer, init, moof = bytearray(), bytearray(), b""
             async for chunk in response.aiter_raw():
                 buffer += chunk
@@ -246,9 +297,23 @@ class FeedSet:
                         feed.publish(moof + box, starts_with_sync_sample(moof))
                         moof = b""
         except (StorageUnavailable, StorageStatus, httpx.HTTPError, OSError, ValueError) as exc:
-            log.warning("live feed camera=%s ended: %s", feed.camera_id, type(exc).__name__)
+            log.warning("live feed camera=%s profile=%s ended: %s", feed.camera_id, feed.profile, type(exc).__name__)
+        except FeedUnavailable as exc:
+            log.warning("live feed camera=%s profile=%s ended: %s", feed.camera_id, feed.profile, exc)
         finally:
             feed.finish()
             if response is not None:
                 with contextlib.suppress(Exception):
                     await response.aclose()
+            if feed.profile == "sd" and self.feeds.get((feed.camera_id, feed.profile)) is feed:
+                feed.reaper = asyncio.create_task(self._recover_sd(feed),
+                                                  name=f"live-feed-recover-{feed.camera_id}-sd")
+
+    async def _recover_sd(self, feed: Feed) -> None:
+        await asyncio.sleep(self.reconnect_seconds)
+        key = (feed.camera_id, "sd")
+        async with self._lock:
+            if self.feeds.get(key) is not feed or feed.subscribers or feed.waiting:
+                return
+            del self.feeds[key]
+        await self.warm(feed.camera_id, "sd")

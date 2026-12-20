@@ -66,6 +66,26 @@ def test_contrast_matches_known_wcag_values():
     assert preferences.ratio("#d29922", "#0d1117") == preferences.ratio("#0d1117", "#d29922")
 
 
+def test_live_settings_are_admin_only_recently_confirmed_and_apply_hd_linger(admin, viewer):
+    hub = admin.app.state.hub
+    assert admin.get(f"{API}/settings/live").json() == {"hd_idle_seconds": 10800}
+    assert viewer.get(f"{API}/settings/live").status_code == 403
+
+    with hub.db.connect() as db:
+        db.execute("UPDATE sessions SET recent_until=0")
+    denied = admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 3600})
+    assert denied.status_code == 403 and denied.json()["code"] == "recent_sign_in_required"
+
+    assert admin.sign_in("owner", PASSWORD).status_code == 200
+    response = admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 3600})
+    assert response.status_code == 200 and response.json() == {"hd_idle_seconds": 3600}
+    assert hub.live.feeds.linger_by_profile["hd"] == 3600
+
+    invalid = admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 299})
+    assert invalid.status_code == 400
+    assert admin.get(f"{API}/settings/live").json() == {"hd_idle_seconds": 3600}
+
+
 def test_the_built_in_themes_pass_their_own_rule():
     from_adr = {"graphite": GRAPHITE,
                 "amoled": {"bg": "#000000", "surface": "#0b0d10", "raised": "#15181d", "text": "#e2e6ea",

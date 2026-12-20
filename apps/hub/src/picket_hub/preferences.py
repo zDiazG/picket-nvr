@@ -37,7 +37,7 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints, field_validator
 
 from .auth import Session, utc
 from .avatars import AvatarValue
@@ -76,6 +76,7 @@ MIN_DURATION_SECONDS, MAX_DURATION_SECONDS = 5, 28800
 MIN_PART_SECONDS, MAX_PART_SECONDS = 300, 3600
 DEFAULT_TIME_ZONE = "UTC"
 DEFAULT_CAPTURE = {"default_part_seconds": 900, "default_duration_seconds": 1800}
+DEFAULT_LIVE_SETTINGS = {"hd_idle_seconds": 10800}
 DEFAULT_APPEARANCE = {"default_theme": "graphite", "default_scale": 100, "accent": None, "locked": False,
                       "palettes": [], "motion": DEFAULT_MOTION, "time_zone": DEFAULT_TIME_ZONE,
                       "capture": DEFAULT_CAPTURE, "default_language": None, "default_density": "comfortable",
@@ -175,6 +176,17 @@ class CaptureDefaultsIn(Strict):
     default_duration_seconds: Annotated[StrictInt, Field(ge=MIN_DURATION_SECONDS, le=MAX_DURATION_SECONDS)]
 
 
+class LiveSettingsIn(Strict):
+    hd_idle_seconds: Annotated[StrictInt, Field(ge=0, le=604800)]
+
+    @field_validator("hd_idle_seconds")
+    @classmethod
+    def valid_idle_timeout(cls, value: int) -> int:
+        if value != 0 and value < 300:
+            raise ValueError("must be 0 or at least 300 seconds")
+        return value
+
+
 class AppearanceIn(Strict):
     default_theme: ThemeRef
     default_scale: Scale
@@ -270,6 +282,16 @@ class Preferences:
     def capture_defaults(self) -> dict:
         return self.appearance()["capture"]
 
+    def live(self) -> dict:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key='live'").fetchone()
+        return json.loads(row["value"]) if row else dict(DEFAULT_LIVE_SETTINGS)
+
+    def put_live(self, document: dict) -> None:
+        with self.db.connect() as conn:
+            conn.execute("INSERT INTO settings(key, value) VALUES ('live', ?) "
+                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(document),))
+
     def check_appearance(self, document: dict) -> tuple[dict, list[dict], str | None]:
         """The document to store, the violations that refuse it and the code for them."""
         violations: list[dict] = []
@@ -346,8 +368,29 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
 
     Admin = Annotated[Session, Depends(require_admin)]
 
+    def require_recent_admin(session: Admin) -> Session:
+        if session.recent_until <= time.time():
+            raise ApiError(403, "recent_sign_in_required", "confirm your password first")
+        return session
+
+    RecentAdmin = Annotated[Session, Depends(require_recent_admin)]
+
     def refuse(code: str, message: str, violations: list[dict]) -> ApiError:
         return ApiError(422, code, message, extra={"violations": violations[:200]})
+
+    @api.get("/settings/live")
+    def get_live_settings(_admin: Admin):
+        return hub_ref().preferences.live()
+
+    @api.put("/settings/live")
+    def put_live_settings(body: LiveSettingsIn, request: Request, admin: RecentAdmin):
+        hub = hub_ref()
+        document = body.model_dump()
+        hub.preferences.put_live(document)
+        hub.live.feeds.set_linger("hd", document["hd_idle_seconds"])
+        hub.accounts.audit("settings.live", "success", actor=admin.user, address=client_key(request),
+                           target=("setting", "live"), request_id=request.state.request_id)
+        return document
 
     @api.get("/settings/appearance")
     def get_appearance(_session: SessionDep):

@@ -77,12 +77,14 @@ class FakeResponse:
 class FakeStorage:
     def __init__(self, response=None, error=None) -> None:
         self.response, self.error, self.opened = response, error, 0
+        self.profiles = []
 
-    async def open_live(self, camera_id: str):
+    async def open_live(self, camera_id: str, profile: str = "hd"):
         self.opened += 1
+        self.profiles.append((camera_id, profile))
         if self.error:
             raise self.error
-        return self.response
+        return self.response.get(profile) if isinstance(self.response, dict) else self.response
 
 
 async def collect(feeds: FeedSet, sub, count: int):
@@ -104,7 +106,7 @@ def test_a_viewer_gets_the_init_and_then_starts_on_a_keyframe(stream):
         assert starts_with_sync_sample(first[:int.from_bytes(first[:4], "big")])
         gate.set()
         await feeds.unsubscribe(feed, sub)
-        assert response.closed and "cam01" not in feeds.feeds
+        assert response.closed and ("cam01", "hd") not in feeds.feeds
 
     asyncio.run(scenario())
 
@@ -116,9 +118,9 @@ def test_subscribe_waits_for_the_first_keyframe_after_the_init_segment(stream):
         response = FakeResponse(stream, gate, gate_after=len(init))
         feeds = FeedSet(FakeStorage(response), 5)
         subscribe = asyncio.create_task(feeds.subscribe("cam01"))
-        while not feeds.feeds.get("cam01") or not feeds.feeds["cam01"].init:
+        while not feeds.feeds.get(("cam01", "hd")) or not feeds.feeds[("cam01", "hd")].init:
             await asyncio.sleep(0)
-        feed = feeds.feeds["cam01"]
+        feed = feeds.feeds[("cam01", "hd")]
         assert not feed.ready.is_set()
         assert not subscribe.done(), "moov alone must not release a viewer"
         gate.set()
@@ -150,10 +152,47 @@ def test_two_viewers_share_one_read_of_the_node(stream):
         b_feed, b = await feeds.subscribe("cam01")
         assert a_feed is b_feed and storage.opened == 1
         await feeds.unsubscribe(a_feed, a)
-        assert "cam01" in feeds.feeds                 # one viewer is left, the read goes on
+        assert ("cam01", "hd") in feeds.feeds         # one viewer is left, the read goes on
         await feeds.unsubscribe(b_feed, b)
-        assert "cam01" not in feeds.feeds
+        assert ("cam01", "hd") not in feeds.feeds
         gate.set()
+
+    asyncio.run(scenario())
+
+
+def test_sd_and_hd_have_independent_shared_feeds(stream):
+    async def scenario():
+        gate = asyncio.Event()
+        storage = FakeStorage({"sd": FakeResponse(stream, gate), "hd": FakeResponse(stream, gate)})
+        feeds = FeedSet(storage, 5)
+        sd_feed, sd = await feeds.subscribe("cam01", "sd")
+        sd_again, sd2 = await feeds.subscribe("cam01", "sd")
+        hd_feed, hd = await feeds.subscribe("cam01", "hd")
+        assert sd_feed is sd_again and sd_feed is not hd_feed
+        assert storage.opened == 2
+        assert sorted(storage.profiles) == [("cam01", "hd"), ("cam01", "sd")]
+        await feeds.unsubscribe(sd_feed, sd)
+        await feeds.unsubscribe(sd_feed, sd2)
+        await feeds.unsubscribe(hd_feed, hd)
+        gate.set()
+        await feeds.close()
+
+    asyncio.run(scenario())
+
+
+def test_sd_feed_stays_open_after_its_last_viewer(stream):
+    async def scenario():
+        gate = asyncio.Event()
+        storage = FakeStorage(FakeResponse(stream, gate))
+        feeds = FeedSet(storage, 5)
+        feed, sub = await feeds.subscribe("cam01", "sd")
+        await feeds.unsubscribe(feed, sub)
+        again, next_sub = await feeds.subscribe("cam01", "sd")
+        assert again is feed and storage.opened == 1
+        assert not next_sub.queue.empty()
+        await feeds.unsubscribe(again, next_sub)
+        gate.set()
+        await feeds.close()
 
     asyncio.run(scenario())
 
@@ -197,13 +236,46 @@ def test_a_feed_stays_open_for_a_while_after_the_last_viewer_so_the_next_one_sta
         feed, sub = await feeds.subscribe("cam01")
         await asyncio.sleep(0.05)                           # the reader has the stream's pictures by now
         await feeds.unsubscribe(feed, sub)
-        assert "cam01" in feeds.feeds                       # nobody watches, the read goes on
+        assert ("cam01", "hd") in feeds.feeds               # nobody watches, the read goes on
         again, sub2 = await feeds.subscribe("cam01")
         assert again is feed and storage.opened == 1
         assert not sub2.queue.empty()                       # the current group of pictures, at once
         await feeds.unsubscribe(again, sub2)
         await asyncio.sleep(0.5)
-        assert "cam01" not in feeds.feeds                   # idle for the whole wait: closed
+        assert ("cam01", "hd") not in feeds.feeds           # idle for the whole wait: closed
+        gate.set()
+        await feeds.close()
+
+    asyncio.run(scenario())
+
+
+def test_reducing_hd_linger_applies_to_an_already_idle_pool(stream):
+    async def scenario():
+        gate = asyncio.Event()
+        storage = FakeStorage(FakeResponse(stream, gate))
+        feeds = FeedSet(storage, 5, linger=60)
+        feed, sub = await feeds.subscribe("cam01", "hd")
+        await feeds.unsubscribe(feed, sub)
+        feeds.set_linger("hd", 0.1)
+        await asyncio.sleep(0.05)
+        assert ("cam01", "hd") in feeds.feeds
+        await asyncio.sleep(0.1)
+        assert ("cam01", "hd") not in feeds.feeds
+        gate.set()
+        await feeds.close()
+
+    asyncio.run(scenario())
+
+
+def test_zero_hd_linger_disables_idle_shutdown(stream):
+    async def scenario():
+        gate = asyncio.Event()
+        feeds = FeedSet(FakeStorage(FakeResponse(stream, gate)), 5)
+        feeds.set_linger("hd", 0)
+        feed, sub = await feeds.subscribe("cam01", "hd")
+        await feeds.unsubscribe(feed, sub)
+        await asyncio.sleep(0.05)
+        assert feeds.feeds[("cam01", "hd")] is feed
         gate.set()
         await feeds.close()
 
