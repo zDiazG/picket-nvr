@@ -10,6 +10,7 @@ from pathlib import Path
 
 import deploy_fakes as fakes
 from picket_deploy import unit
+from picket_deploy import plan
 from picket_deploy.descriptor import parse
 
 VISION = """
@@ -148,6 +149,8 @@ class StorageUnitTests(unittest.TestCase):
         text = unit.render_unit(fakes.make_descriptor())
         self.assertIn("Description=Picket storage node", text)
         self.assertIn("RequiresMountsFor=/srv/picket-media", text)
+        self.assertIn("ExecStartPre=/usr/bin/python3 -c ", text)
+        self.assertIn("s.bind(('192.0.2.20',0))", text)
         self.assertNotIn("WorkingDirectory=", text)
 
     def test_every_role_stops_its_children_through_the_service(self) -> None:
@@ -174,6 +177,56 @@ class HelperAcceptsUnitsTests(unittest.TestCase):
         text = render(HUB).replace("[Service]\n", "[Service]\nWorkingDirectory=/opt/picket/hub/current\n")
         with self.assertRaises(self.sandbox.helper_module.Refused):
             self.sandbox.helper.validate_unit(text)
+
+    def test_storage_unit_boot_network_check_passes_root_helper_allowlist(self) -> None:
+        media = fakes.MEDIA
+        self.sandbox.helper._ismount = lambda path: True
+        self.sandbox.helper.real(media).mkdir(parents=True, exist_ok=True)
+        self.sandbox.helper.real("/etc/picket").mkdir(parents=True, exist_ok=True)
+        self.sandbox.helper.verb_register_media_root(media)
+        self.sandbox.helper.validate_unit(unit.render_unit(fakes.make_descriptor()), "storage")
+
+    def test_root_helper_allows_only_manager_reexec_without_a_unit(self) -> None:
+        calls = []
+        self.sandbox.helper._run = lambda argv: calls.append(argv)
+        self.assertEqual(self.sandbox.helper.verb_systemctl("daemon-reexec"), "done")
+        self.assertEqual(calls, [["systemctl", "daemon-reexec"]])
+        with self.assertRaises(self.sandbox.helper_module.Refused):
+            self.sandbox.helper.verb_systemctl("daemon-reexec", "picket-storage.service")
+
+
+class RuntimeWatchdogPlanTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sandbox = fakes.Sandbox()
+        self.addCleanup(self.sandbox.close)
+        self.desc = fakes.make_descriptor()
+
+    def test_default_off_does_not_create_a_manager_dropin(self) -> None:
+        item = plan._watchdog_item(self.desc, self.sandbox.host)
+        self.assertEqual(item.state, "keep")
+        self.assertEqual(item.steps, ())
+
+    def test_enabled_requires_watchdog_device_and_reexecs_systemd(self) -> None:
+        enabled = dataclasses.replace(self.desc, settings={"runtime_watchdog": True})
+        item = plan._watchdog_item(enabled, self.sandbox.host)
+        self.assertEqual(item.state, "blocked")
+        device = self.sandbox.host.real("/dev/watchdog0")
+        device.parent.mkdir(parents=True, exist_ok=True)
+        device.touch()
+        item = plan._watchdog_item(enabled, self.sandbox.host)
+        self.assertEqual(item.state, "change")
+        self.assertEqual(item.steps[-1].verb, "systemctl")
+        self.assertEqual(item.steps[-1].args, ("daemon-reexec",))
+        self.assertIn("RuntimeWatchdogSec=30s", item.steps[-2].args[1].content)
+
+    def test_disabling_an_existing_setting_writes_zero(self) -> None:
+        target = self.sandbox.host.real(plan.WATCHDOG_DROPIN)
+        target.parent.mkdir(parents=True)
+        target.write_text("[Manager]\nRuntimeWatchdogSec=30s\n")
+        item = plan._watchdog_item(self.desc, self.sandbox.host)
+        self.assertEqual(item.state, "change")
+        self.assertNotIn("RuntimeWatchdogSec=30s", item.steps[-2].args[1].content)
+        self.assertEqual(item.steps[-1].args, ("daemon-reexec",))
 
 
 if __name__ == "__main__":

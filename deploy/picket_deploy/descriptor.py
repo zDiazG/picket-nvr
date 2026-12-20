@@ -43,7 +43,8 @@ DEFAULT_SPOOL_AGE = 86400
 # role -> (keys allowed in its table, keys required in its table). Values mirror the component's loader.
 ROLE_KEYS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "storage": (frozenset({"port", "service_user", "read_group", "release_source", "release_version",
-                           "memory_max", "reserve_bytes", "instance_id", "credentials", "unit_kind"}),
+                           "memory_max", "reserve_bytes", "instance_id", "credentials", "unit_kind",
+                           "runtime_watchdog"}),
                 frozenset({"release_source", "release_version"})),
     # services/vision/src/picket_vision/config.py: listen, storage peer, spool, instance_id, node_id
     "vision": (frozenset({"release_source", "release_version", "listen_address", "port", "node_id",
@@ -188,6 +189,12 @@ def _integer(value: Any, key: str, low: int, high: int | None = None) -> int:
     return value
 
 
+def _boolean(value: Any, key: str) -> bool:
+    if not isinstance(value, bool):
+        raise DescriptorError(f"{key} must be a boolean")
+    return value
+
+
 def _string(value: Any, key: str, pattern: re.Pattern[str]) -> str:
     if not isinstance(value, str) or not pattern.match(value):
         raise DescriptorError(f"{key} has an invalid format")
@@ -259,8 +266,10 @@ def _role_fields(role: str, section: dict) -> dict[str, Any]:
                 "release_source": _path(section["release_source"], "storage.release_source"),
                 "release_version": _string(section["release_version"], "storage.release_version", VERSION),
                 "instance_id": _string(section["instance_id"], "storage.instance_id", UUID) if "instance_id" in section else None,
+                "settings": {"runtime_watchdog": _boolean(section.get("runtime_watchdog", False),
+                                                            "storage.runtime_watchdog")},
                 "python": "system",
-                "settings": {}}
+                }
     settings: dict[str, Any] = {}
     fields = {
         "port": _integer(section["port"], f"{role}.port", 1024, 65535),

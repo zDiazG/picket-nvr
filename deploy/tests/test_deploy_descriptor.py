@@ -42,6 +42,13 @@ class DescriptorTests(unittest.TestCase):
         self.assertEqual(desc.memory_max, "1G")
         self.assertEqual(desc.install_dir, "/opt/picket/storage/0.1.0")
         self.assertEqual(desc.config_path, "/etc/picket/storage.toml")
+        self.assertFalse(desc.settings["runtime_watchdog"])
+
+    def test_runtime_watchdog_is_storage_only_and_boolean(self) -> None:
+        enabled = parse_text(fakes.DESCRIPTOR_TEXT.replace("[storage]\n", "[storage]\nruntime_watchdog = true\n"))
+        self.assertTrue(enabled.settings["runtime_watchdog"])
+        self.refused(fakes.DESCRIPTOR_TEXT.replace("[storage]\n", "[storage]\nruntime_watchdog = \"yes\"\n"),
+                     "storage.runtime_watchdog")
 
     def refused(self, text: str, key: str) -> str:
         with self.assertRaises(DescriptorError) as ctx:

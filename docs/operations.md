@@ -192,6 +192,27 @@ error name, and the node records without the API. The node retries the bind on e
 API starts by itself within a minute of the address appearing and no restart is needed. To confirm,
 look for the listener on `listen.port` with `ss -ltn` on the storage node.
 
+The storage unit also checks its configured listen address before starting. If that address has not
+arrived yet, `ExecStartPre` fails and systemd retries the unit after five seconds. Check
+`systemctl status picket-storage` and `journalctl -u picket-storage` for repeated pre-start failures,
+then verify the address with `ip address` and check the network service that assigns it. The unit
+still waits for `network-online.target`; the pre-start check covers systems where that target is
+reached before the configured address exists.
+
+### Runtime watchdog
+
+The storage host descriptor can opt into the systemd runtime watchdog with
+`runtime_watchdog = true` under `[storage]`. Deploy refuses this setting when `/dev/watchdog0` is
+absent. When enabled, it writes the Picket-owned manager drop-in
+`/etc/systemd/system.conf.d/50-picket-storage-watchdog.conf` with a 30-second timeout and re-execs
+systemd to apply it. The watchdog is disabled by default. To roll it back, set the value to `false`
+and apply the descriptor; the same drop-in is cleared of its watchdog setting, followed by a systemd
+re-exec. This leaves any other system manager watchdog configuration in effect. This is a host-level
+reboot watchdog, so enable it only after confirming that the platform watchdog driver is stable.
+Verify with `systemctl show --property=RuntimeWatchdogUSec`
+and inspect the system journal after a controlled host reboot. This setting is separate from the
+service's restart policy.
+
 ## Upgrade and rollback between releases
 
 Set `release_version` (and `release_source`) in the descriptor to the new release, then run

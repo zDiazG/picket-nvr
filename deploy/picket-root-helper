@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import grp
 import hashlib
+import ipaddress
 import json
 import os
 import pwd
@@ -131,7 +132,7 @@ SYSTEMCTL_ACTIONS = {"enable", "disable", "start", "stop", "restart"}
 
 UNIT_KEYS = {
     "Unit": {"Description", "After", "Wants", "RequiresMountsFor"},
-    "Service": {"Type", "User", "Group", "ExecCondition", "ExecStart", "Environment", "StateDirectory",
+    "Service": {"Type", "User", "Group", "ExecCondition", "ExecStartPre", "ExecStart", "Environment", "StateDirectory",
                 "StateDirectoryMode", "CacheDirectory", "ReadWritePaths", "LoadCredential", "NoNewPrivileges",
                 "ProtectSystem", "ProtectHome", "PrivateTmp", "PrivateDevices", "ProtectKernelTunables",
                 "ProtectKernelModules", "ProtectControlGroups", "RestrictAddressFamilies", "RestrictRealtime",
@@ -140,7 +141,7 @@ UNIT_KEYS = {
                 "TimeoutStopSec"},
     "Install": {"WantedBy"},
 }
-EXEC_KEYS = {"ExecCondition", "ExecStart"}
+EXEC_KEYS = {"ExecCondition", "ExecStartPre", "ExecStart"}
 
 
 def check_lock(text: str) -> None:
@@ -613,6 +614,16 @@ class Helper:
                 raise Refused("unit KillMode must be mixed or control-group")
             if key == "TimeoutStopSec" and not (re.fullmatch(r"[1-9][0-9]{0,2}", value) and int(value) <= 600):
                 raise Refused("unit TimeoutStopSec must be whole seconds up to 600")
+            if key == "ExecStartPre":
+                check = re.fullmatch(
+                    r"/usr/bin/python3 -c \"import socket; s=socket.socket\(socket\.AF_INET6 if ':' in '([^']+)' "
+                    r"else socket\.AF_INET\); s\.bind\(\('\1',0\)\); s\.close\(\)\"", value)
+                try:
+                    valid_address = check is not None and ipaddress.ip_address(check.group(1))
+                except ValueError:
+                    valid_address = False
+                if role != "storage" or not valid_address:
+                    raise Refused("ExecStartPre is reserved for the storage listen-address check")
             if key in EXEC_KEYS:
                 program = value.split()[0] if value.split() else ""
                 if program.startswith("/opt/picket/"):
@@ -1190,6 +1201,11 @@ class Helper:
             if unit:
                 raise Refused("daemon-reload takes no unit")
             self._run(["systemctl", "daemon-reload"])
+            return "done"
+        if action == "daemon-reexec":
+            if unit:
+                raise Refused("daemon-reexec takes no unit")
+            self._run(["systemctl", "daemon-reexec"])
             return "done"
         if action not in SYSTEMCTL_ACTIONS:
             raise Refused("systemctl action is not allowed")
