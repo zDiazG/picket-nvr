@@ -85,6 +85,9 @@ class Generation(Base):
         self.assertNotIn("other", text)
         self.assertIn("@192.0.2.21:554/onvif2", text)
         self.assertIn("@192.0.2.21:554/onvif1", text)
+        self.assertIn('cam01_live_sd: ["rtsp://127.0.0.1:8554/cam01_sub?video=h264,h265", '
+                      '"rtsp://127.0.0.1:8554/cam01_main?audio=aac"]', text)
+        self.assertIn("#audio=aac#raw=-ar 48000 -ac 1", text)
         self.assertNotIn(PASSWORD, text)   # present only percent-encoded
         self.assertIn("s3cr3t%3Apw%2Fwith%40odd%20chars", text)
 
@@ -94,6 +97,8 @@ class Generation(Base):
             c = camera("cam01", profile)
             self.assertEqual(restreamer.stream_name(c), f"cam01_{suffix}")
             self.assertTrue(restream_url(8554, c).endswith(f"/cam01_{suffix}"))
+        self.assertEqual(restreamer.live_stream_name(camera("cam01"), "sd"), "cam01_live_sd")
+        self.assertEqual(restreamer.live_stream_name(camera("cam01"), "hd"), "cam01_main")
 
     def test_each_profile_uses_its_own_configured_path(self) -> None:
         self.credential("cam01")

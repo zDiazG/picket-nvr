@@ -1,8 +1,9 @@
 """The storage-local restreamer: protected go2rtc configuration and child supervision.
 
 The restreamer registers the configured main and sub profiles for each camera. The
-24/7 recorder reads the configured recording profile; live readers share the main
-profile source. A reader of an already active profile does not add a camera session.
+24/7 recorder reads the configured recording profile; HD live shares the main source,
+and SD live combines sub-profile video with AAC audio from main. Readers share each
+named source, so another reader does not add a camera session.
 
 Credentials stay out of process arguments, logs and exceptions:
 
@@ -60,14 +61,24 @@ class RestreamerError(RuntimeError):
     """Configuration could not be built. The message never contains credential content."""
 
 
-def _digest(url: str) -> str:
+def _digest(url: str | list[str]) -> str:
     """Compare sources without keeping their credentials around."""
-    return hashlib.sha256(url.encode("utf-8")).hexdigest()
+    value = url if isinstance(url, str) else json.dumps(url, separators=(",", ":"))
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def stream_name(camera: Camera) -> str:
     """Stream name served on the loopback listener: ``<id>_main`` or ``<id>_sub``."""
     return f"{camera.id}_{'main' if camera.is_main else 'sub'}"
+
+
+def live_stream_name(camera: Camera, profile: str) -> str:
+    """The hub live pool name for an explicit SD or HD profile."""
+    if profile == "hd":
+        return stream_name(replace(camera, profile="main"))
+    if profile == "sd":
+        return f"{camera.id}_live_sd"
+    raise RestreamerError("live profile must be sd or hd")
 
 
 def camera_stream_path(camera: Camera) -> str:
@@ -122,7 +133,7 @@ class UnixHTTPConnection(http.client.HTTPConnection):
         self.sock = sock
 
 
-def render_config(port: int, streams: dict[str, str], api_socket: Path | str | None = None) -> str:
+def render_config(port: int, streams: dict[str, str | list[str]], api_socket: Path | str | None = None) -> str:
     """go2rtc YAML. Values are JSON strings, which are valid YAML scalars."""
     if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
         raise RestreamerError("restream port must be between 1 and 65535")
@@ -192,7 +203,7 @@ class Restreamer:
         self._reload = False
         self._wake = threading.Event()
         self._sync_lock = threading.Lock()
-        self._applied: dict[str, str] = {}   # stream name -> digest of the source the child runs with
+        self._applied: dict[str, str] = {}   # stream name -> digest of source(s) the child runs with
         # The control API is used only on a socket the kernel can address; otherwise a stream
         # change restarts the child.
         self.api_socket: Path | None = None
@@ -209,10 +220,10 @@ class Restreamer:
             self._applied = {name: _digest(url) for name, url in streams.items()}
         return render_config(self.port, streams, self.api_socket)
 
-    def _collect(self) -> dict[str, str]:
+    def _collect(self) -> dict[str, str | list[str]]:
         """Stream name to source URL (credentials included) for the cameras that can be
         restreamed now. Raises RestreamerError when none can."""
-        streams: dict[str, str] = {}
+        streams: dict[str, str | list[str]] = {}
         secrets: list[str] = []
         problems: list[str] = []
         for camera in self.cameras:
@@ -235,7 +246,13 @@ class Restreamer:
             main = replace(camera, profile="main")
             raw = f"{stream_name(main)}_raw"
             streams[raw] = camera_url(main, user, password)
-            streams[stream_name(main)] = f"ffmpeg:rtsp://127.0.0.1:{self.port}/{raw}#video=copy#audio=aac"
+            streams[stream_name(main)] = (f"ffmpeg:rtsp://127.0.0.1:{self.port}/{raw}"
+                                          "#video=copy#audio=aac#raw=-ar 48000 -ac 1")
+            sub = replace(camera, profile="sub")
+            streams[live_stream_name(camera, "sd")] = [
+                f"rtsp://127.0.0.1:{self.port}/{stream_name(sub)}?video=h264,h265",
+                f"rtsp://127.0.0.1:{self.port}/{stream_name(main)}?audio=aac",
+            ]
             secrets += [password, quote(password, safe=""), user, quote(user, safe="")]
         with self._lock:
             self._secrets = [s for s in set(secrets) if len(s) >= 3]
@@ -294,11 +311,11 @@ class Restreamer:
 
     # -- control API -----------------------------------------------------------------------
 
-    def _api(self, method: str, path: str, query: dict[str, str]) -> bytes:
+    def _api(self, method: str, path: str, query: dict[str, str | list[str]]) -> bytes:
         assert self.api_socket is not None
         connection = UnixHTTPConnection(self.api_socket)
         try:
-            connection.request(method, f"{path}?{urlencode(query, quote_via=quote)}" if query else path)
+            connection.request(method, f"{path}?{urlencode(query, doseq=True, quote_via=quote)}" if query else path)
             response = connection.getresponse()
             data = response.read()
             if response.status != 200:

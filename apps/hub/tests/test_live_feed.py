@@ -54,17 +54,21 @@ def test_a_partial_box_waits_for_the_rest(stream):
 
 
 class FakeResponse:
-    def __init__(self, data: bytes, gate: asyncio.Event | None = None) -> None:
-        self.data, self.gate, self.closed = data, gate, False
+    def __init__(self, data: bytes, gate: asyncio.Event | None = None, gate_after: int | None = None) -> None:
+        self.data, self.gate, self.gate_after, self.closed = data, gate, gate_after, False
 
     async def aiter_raw(self, size: int | None = None):
         assert size is None, "a chunk size makes the HTTP client wait until it has that many bytes"
         step = 4096
-        for at in range(0, len(self.data), step):
-            yield self.data[at:at + step]
+        gate_after = len(self.data) if self.gate_after is None else self.gate_after
+        for at in range(0, gate_after, step):
+            yield self.data[at:min(at + step, gate_after)]
             await asyncio.sleep(0)
         if self.gate is not None:
             await self.gate.wait()
+        for at in range(gate_after, len(self.data), step):
+            yield self.data[at:at + step]
+            await asyncio.sleep(0)
 
     async def aclose(self) -> None:
         self.closed = True
@@ -90,7 +94,7 @@ async def collect(feeds: FeedSet, sub, count: int):
 
 def test_a_viewer_gets_the_init_and_then_starts_on_a_keyframe(stream):
     async def scenario():
-        init, found = fragments(stream)
+        init, _ = fragments(stream)
         gate = asyncio.Event()
         response = FakeResponse(stream, gate)
         feeds = FeedSet(FakeStorage(response), 5)
@@ -101,6 +105,38 @@ def test_a_viewer_gets_the_init_and_then_starts_on_a_keyframe(stream):
         gate.set()
         await feeds.unsubscribe(feed, sub)
         assert response.closed and "cam01" not in feeds.feeds
+
+    asyncio.run(scenario())
+
+
+def test_subscribe_waits_for_the_first_keyframe_after_the_init_segment(stream):
+    async def scenario():
+        init, _ = fragments(stream)
+        gate = asyncio.Event()
+        response = FakeResponse(stream, gate, gate_after=len(init))
+        feeds = FeedSet(FakeStorage(response), 5)
+        subscribe = asyncio.create_task(feeds.subscribe("cam01"))
+        while not feeds.feeds.get("cam01") or not feeds.feeds["cam01"].init:
+            await asyncio.sleep(0)
+        feed = feeds.feeds["cam01"]
+        assert not feed.ready.is_set()
+        assert not subscribe.done(), "moov alone must not release a viewer"
+        gate.set()
+        joined, sub = await subscribe
+        assert joined is feed and feed.gop
+        first = sub.queue.get_nowait()
+        assert starts_with_sync_sample(first[:int.from_bytes(first[:4], "big")])
+        await feeds.unsubscribe(feed, sub)
+
+    asyncio.run(scenario())
+
+
+def test_a_stream_ending_after_init_but_before_any_keyframe_is_unavailable(stream):
+    async def scenario():
+        init, _ = fragments(stream)
+        feeds = FeedSet(FakeStorage(FakeResponse(init)), 1)
+        with pytest.raises(FeedUnavailable, match="no keyframe"):
+            await feeds.subscribe("cam01")
 
     asyncio.run(scenario())
 

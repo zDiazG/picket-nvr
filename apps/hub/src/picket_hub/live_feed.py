@@ -111,6 +111,7 @@ class Feed:
     def publish(self, fragment: bytes, keyframe: bool) -> None:
         if keyframe:
             self.gop = [fragment]
+            self.ready.set()
         elif self.gop:
             self.gop.append(fragment)
         for sub in list(self.subscribers):
@@ -162,6 +163,9 @@ class FeedSet:
         if not feed.init:
             await self._release(feed)
             raise FeedUnavailable("the node's stream has no initial segment")
+        if not feed.gop:
+            await self._release(feed)
+            raise FeedUnavailable("the node's stream has no keyframe")
         # Joined and filled in one step: the viewer starts on the keyframe the camera sent last, so
         # the picture appears at once, and its player skips ahead to the live edge.
         sub = Subscriber(started=bool(feed.gop))
@@ -236,7 +240,6 @@ class FeedSet:
                         init += box
                         if kind == b"moov":
                             feed.init = bytes(init)
-                            feed.ready.set()
                     elif kind == b"moof":
                         moof = box
                     elif kind == b"mdat" and moof:

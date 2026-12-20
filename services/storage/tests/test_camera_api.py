@@ -807,12 +807,15 @@ class WithRestreamerApi(CameraApiFixture):
         status, _r, body = self.create()
         self.assertEqual(status, 201, body)
         self.assertFalse(body["applied"]["restreamer_restarted"])
-        self.assertEqual(self.calls(), [("PUT", "cam02_main"), ("PUT", "cam02_main_raw"), ("PUT", "cam02_sub")])
+        self.assertEqual(self.calls(), [("PUT", "cam02_live_sd"), ("PUT", "cam02_main"),
+                                        ("PUT", "cam02_main_raw"), ("PUT", "cam02_sub")])
         status, _r, body = self.call("DELETE", "/v1/cameras/cam02")
         self.assertEqual(status, 200, body)
         self.assertFalse(body["restreamer_restarted"])
-        self.assertEqual(self.calls(), [("PUT", "cam02_main"), ("PUT", "cam02_main_raw"), ("PUT", "cam02_sub"),
-                                        ("DELETE", "cam02_main"), ("DELETE", "cam02_main_raw"), ("DELETE", "cam02_sub")])
+        self.assertEqual(self.calls(), [("PUT", "cam02_live_sd"), ("PUT", "cam02_main"),
+                                        ("PUT", "cam02_main_raw"), ("PUT", "cam02_sub"),
+                                        ("DELETE", "cam02_live_sd"), ("DELETE", "cam02_main"),
+                                        ("DELETE", "cam02_main_raw"), ("DELETE", "cam02_sub")])
         self.assertEqual(len(list(self.record.glob("start-*.json"))), 1)
 
 

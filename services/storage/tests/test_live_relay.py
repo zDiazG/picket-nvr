@@ -38,6 +38,7 @@ class LiveRelay(unittest.TestCase):
         self.fake = fake_restreamer.make(base, self.record)
         self.camera = self.service.config.cameras[0]
         (self.record / f'stream-{restreamer.stream_name(dataclasses.replace(self.camera, profile="main"))}.mp4').write_bytes(PAYLOAD)
+        (self.record / "stream-cam01_live_sd.mp4").write_bytes(PAYLOAD)
         self.restreamer = restreamer.Restreamer(
             binary=str(self.fake), state_dir=self.service.state_dir, cameras=[self.camera],
             credentials_dir=[self.creds], api_socket=self.service.restreamer_api_socket, stable_after=0.2)
@@ -74,6 +75,20 @@ class LiveRelay(unittest.TestCase):
             connection.close()
         self.assertEqual([c["method"] for c in self.calls() if c["method"] == "GET"], ["GET"])
         self.assertEqual(self.calls()[0]["name"], "cam01_main")
+
+    def test_sd_live_uses_its_shared_combined_profile(self) -> None:
+        connection, response = self.open(self.path + "?profile=sd")
+        try:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.read(), PAYLOAD)
+        finally:
+            connection.close()
+        self.assertEqual(self.calls()[0]["name"], "cam01_live_sd")
+
+    def test_unknown_live_profile_is_refused_before_a_relay_slot_is_used(self) -> None:
+        status, _headers, body = self.node.call("GET", self.path + "?profile=main", "hub")
+        self.assertEqual((status, body["code"]), (400, "invalid_profile"))
+        self.assertEqual(self.calls(), [])
 
     def test_only_the_hub_role_may_read_live(self) -> None:
         status, _headers, body = self.node.call("GET", self.path, "vision")
