@@ -27,10 +27,11 @@ def node_hub(tmp_path, pki, storage, **overrides):
     return running(make_config(tmp_path, pki, storage.url, cameras=NO_RESTREAM, **overrides))
 
 
-def open_session(browser, camera_id="cam01"):
+def open_session(browser, camera_id="cam01", profile_preference="auto"):
     session_id = str(uuid.uuid4())
     response = browser.post(f"{API}/cameras/{camera_id}/live",
-                            json={"session_id": session_id, "accept_video_codecs": ["h264"]})
+                            json={"session_id": session_id, "accept_video_codecs": ["h264"],
+                                  "profile_preference": profile_preference})
     return session_id, response
 
 
@@ -59,11 +60,24 @@ def test_live_is_read_from_the_node_without_a_restream_url(tmp_path, pki, storag
         session_id, response = open_session(browser)
         assert response.status_code == 201, response.text
         assert response.json()["video_codec"] == "h264"
+        assert response.json()["profile_preference"] == "auto"
+        assert response.json()["sd_path"].endswith(f"/{session_id}/sd")
+        assert response.json()["hd_path"].endswith(f"/{session_id}/hd")
         check_playlist(browser, response.json())
-        assert storage.live_requests == ["cam01"]
+        assert storage.live_requests[:2] == ["cam01", "cam01"]
+        assert storage.live_profiles[:2] == ["sd", "hd"]
         assert all(any(u.startswith("urn:picket:node:hub:") for u in uris) for uris in storage.clients)
         stream = app.state.hub.live.streams["cam01"]
         assert stream.source_kind == "node"
+        upgraded = browser.post(f"{API}/live-sessions/{session_id}/upgrade")
+        assert upgraded.status_code == 200 and upgraded.json()["hd_state"] in ("starting", "ready")
+        pools = browser.get(f"{API}/live-pools")
+        assert pools.status_code == 200 and pools.json()["pools"][0]["camera_id"] == "cam01"
+        with browser.client.stream("GET", f"{API}/live-sessions/{session_id}/sd/live.mp4",
+                                   headers={"Origin": "https://picket.test"}) as media:
+            assert media.status_code == 200
+            assert next(media.iter_bytes())[4:8] == b"ftyp"
+        assert storage.live_profiles.count("sd") == 2 and "hd" in storage.live_profiles
         assert browser.delete(f"{API}/live-sessions/{session_id}").status_code == 204
         # No viewer left: the hub stops FFmpeg, which closes its read of the node.
         assert wait_until(lambda: storage.live_closed == 1, 20)
@@ -84,7 +98,8 @@ def test_a_camera_added_through_the_api_has_live_view(tmp_path, pki, storage, ne
         _session, response = open_session(browser, "cam03")
         assert response.status_code == 201, response.text
         check_playlist(browser, response.json())
-        assert storage.live_requests == ["cam03"]
+        assert storage.live_requests[:2] == ["cam03", "cam03"]
+        assert storage.live_profiles[:2] == ["sd", "hd"]
         still = browser.get(f"{API}/cameras/cam03/still?max_width=160")
         assert still.status_code == 200 and still.content.startswith(b"\xff\xd8")
 
@@ -107,10 +122,14 @@ def test_the_fallback_restreamer_is_used_when_the_node_cannot_serve(tmp_path, pk
         assert browser.setup(app.state.hub.config).status_code == 201
         if failure == "unreachable":
             storage.stop()
-        _session, response = open_session(browser)
+        session_id, response = open_session(browser)
         assert response.status_code == 201, response.text
         check_playlist(browser, response.json())
         assert app.state.hub.live.streams["cam01"].source_kind == "fallback"
+        with browser.client.stream("GET", f"{API}/live-sessions/{session_id}/sd/live.mp4",
+                                   headers={"Origin": "https://picket.test"}) as media:
+            assert media.status_code == 200
+            assert next(media.iter_bytes())[4:8] == b"ftyp"
 
 
 def test_without_a_fallback_the_existing_error_is_returned(tmp_path, pki, storage):

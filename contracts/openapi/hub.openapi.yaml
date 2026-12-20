@@ -2464,7 +2464,7 @@ paths:
       description: >
         The SD and HD paths share one session and grant. `live.mp4` is a fragmented
         MP4 stream for Media Source Extensions. `index.m3u8`, `init.mp4` and segment
-        names are the HLS variant for browsers that need it. The hub shares each
+        names are available for SD only, for browsers that need HLS. The hub shares each
         profile pool per camera and starts a new subscriber from the cached latest
         GOP once one is available.
       x-access:
@@ -6087,7 +6087,7 @@ components:
     LiveSession:
       type: object
       required: [session_id, camera_id, container, profile_preference, sd_path, hd_path,
-                 sd_playlist_path, hd_playlist_path, sd_video_codec, hd_state,
+                 sd_playlist_path, sd_video_codec, hd_state,
                  audio_codec, audio_sample_rate_hz, audio_channels, source, connect_path, playlist_path,
                  expires_utc, recheck_seconds]
       additionalProperties: false
@@ -6130,11 +6130,11 @@ components:
           pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/sd/index\\.m3u8$"
         playlist_path:
           type: string
-          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/sd/index\\.m3u8$"
+          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/index\\.m3u8$"
           description: Compatibility alias for the SD HLS playlist.
         hd_playlist_path:
-          type: string
-          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/hd/index\\.m3u8$"
+          type: [string, "null"]
+          description: Null until the hub serves HD HLS.
         hd_state:
           enum: [idle, starting, ready, unavailable]
         hd_reason:
