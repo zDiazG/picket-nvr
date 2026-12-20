@@ -590,6 +590,27 @@ class LiveRelayAndDeleteTests(unittest.TestCase):
             with self.subTest(route=route):
                 self.assertIn("storage GET /v1/cameras/{camera}/live", paths[route][method]["x-node-call"])
 
+    def test_live_profiles_share_a_session_and_the_hub_reports_pool_state(self) -> None:
+        hub, storage = self.spec("hub"), self.spec("storage")
+        create = hub["paths"]["/cameras/{camera_id}/live"]["post"]
+        request = create["requestBody"]["content"]["application/json"]["schema"]
+        self.assertEqual(request["$ref"], "#/components/schemas/LiveSessionRequest")
+        live_request = hub["components"]["schemas"]["LiveSessionRequest"]
+        self.assertEqual(live_request["properties"]["profile_preference"]["enum"], ["auto", "sd", "hd"])
+        self.assertEqual(live_request["properties"]["profile_preference"]["default"], "auto")
+        live = hub["components"]["schemas"]["LiveSession"]["properties"]
+        self.assertIn("sd_path", live)
+        self.assertIn("hd_path", live)
+        self.assertEqual(live["audio_codec"]["const"], "aac")
+        self.assertEqual(live["audio_sample_rate_hz"]["const"], 48000)
+        self.assertEqual(live["audio_channels"]["const"], 1)
+        self.assertIn("cached latest GOP", hub["paths"]["/live-sessions/{session_id}/{profile}/{name}"]["get"]["description"])
+        self.assertIn("/live-pools", hub["paths"])
+        self.assertIn("/settings/live", hub["paths"])
+        profile = next(p for p in storage["paths"]["/v1/cameras/{camera}/live"]["get"]["parameters"]
+                       if p.get("name") == "profile")
+        self.assertEqual((profile["schema"]["enum"], profile["schema"]["default"]), (["sd", "hd"], "hd"))
+
 
 class PtzTests(unittest.TestCase):
     """PTZ through the storage node for the hub (contracts 0.9.0)."""

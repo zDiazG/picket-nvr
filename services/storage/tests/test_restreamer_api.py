@@ -92,12 +92,19 @@ class Control(unittest.TestCase):
         self.assertFalse(r.reconfigure([self.one, self.two]))
         self.assertEqual(self.starts(), 1, "the process must not restart")
         added = [c for c in self.calls() if c["method"] == "PUT"]
-        self.assertEqual(sorted(c["name"] for c in added), ["cam02_main", "cam02_main_raw", "cam02_sub"])
+        self.assertEqual(sorted(c["name"] for c in added),
+                         ["cam02_live_sd", "cam02_main", "cam02_main_raw", "cam02_sub"])
         raw = next(c for c in added if c["name"] == "cam02_main_raw")
         self.assertEqual(raw["src"], "rtsp://admin:pw-one@192.0.2.2:554/onvif1")
         encoded = next(c for c in added if c["name"] == "cam02_main")["src"]
-        self.assertTrue(encoded.startswith("ffmpeg:rtsp://127.0.0.1:") and encoded.endswith("/cam02_main_raw#video=copy#audio=aac"))
+        self.assertTrue(encoded.startswith("ffmpeg:rtsp://127.0.0.1:") and
+                        encoded.endswith("/cam02_main_raw#video=copy#audio=aac#raw=-ar 48000 -ac 1"))
         self.assertNotIn("pw-one", encoded, "the encoder's address never carries the login")
+        sd = next(c for c in added if c["name"] == "cam02_live_sd")["src"]
+        self.assertEqual(sd, [
+            f"rtsp://127.0.0.1:{r.port}/cam02_sub?video=h264,h265",
+            f"rtsp://127.0.0.1:{r.port}/cam02_main?audio=aac",
+        ])
         self.assertEqual(r.state()["restarts"], 0)
         self.assertTrue(r.state()["running"])
 
@@ -105,7 +112,8 @@ class Control(unittest.TestCase):
         r = self.start([self.one, self.two])
         self.assertFalse(r.reconfigure([self.two]))
         self.assertEqual(sorted((c["method"], c["name"]) for c in self.calls()),
-                         sorted([("DELETE", "cam01_main"), ("DELETE", "cam01_main_raw"), ("DELETE", "cam01_sub")]))
+                         sorted([("DELETE", "cam01_live_sd"), ("DELETE", "cam01_main"),
+                                 ("DELETE", "cam01_main_raw"), ("DELETE", "cam01_sub")]))
         self.assertEqual(self.starts(), 1)
 
     def test_only_a_changed_source_is_replaced(self) -> None:
@@ -137,8 +145,10 @@ class Control(unittest.TestCase):
         self.assertTrue(r.state()["running"])
         self.assertFalse(r.reconfigure([self.two]))
         self.assertEqual(sorted((c["method"], c["name"]) for c in self.calls()),
-                         sorted([("DELETE", "cam01_main"), ("DELETE", "cam01_main_raw"), ("DELETE", "cam01_sub"),
-                                 ("PUT", "cam02_main"), ("PUT", "cam02_main_raw"), ("PUT", "cam02_sub")]))
+                         sorted([("DELETE", "cam01_live_sd"), ("DELETE", "cam01_main"),
+                                 ("DELETE", "cam01_main_raw"), ("DELETE", "cam01_sub"),
+                                 ("PUT", "cam02_live_sd"), ("PUT", "cam02_main"),
+                                 ("PUT", "cam02_main_raw"), ("PUT", "cam02_sub")]))
         self.assertEqual(self.starts(), 1)
 
     def test_a_credential_that_cannot_be_read_removes_only_that_stream(self) -> None:
@@ -146,7 +156,8 @@ class Control(unittest.TestCase):
         broken = config.Camera("cam02", "b", "g", "192.0.2.2:80", "main", "missing")
         self.assertFalse(r.reconfigure([self.one, broken]))
         self.assertEqual(sorted((c["method"], c["name"]) for c in self.calls()),
-                         sorted([("DELETE", "cam02_main"), ("DELETE", "cam02_main_raw"), ("DELETE", "cam02_sub")]))
+                         sorted([("DELETE", "cam02_live_sd"), ("DELETE", "cam02_main"),
+                                 ("DELETE", "cam02_main_raw"), ("DELETE", "cam02_sub")]))
 
     def test_without_a_usable_socket_the_process_restarts(self) -> None:
         far = self.base / ("x" * 120) / "api.sock"   # longer than a Unix socket path may be

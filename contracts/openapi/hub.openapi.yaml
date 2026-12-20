@@ -2367,13 +2367,13 @@ paths:
       tags: [cameras]
       summary: Create a live session for one camera after checking the grant.
       description: >
-        The hub checks the view_live grant, starts the camera's stream if it is not already
-        running, and returns the session. The browser chooses the session ID; repeating the
-        request with the same ID and camera returns the existing session with 200. The answer
-        has connect_path, the session's status, and playlist_path, the HLS playlist. The video
-        is read from the session's file route (getLiveSessionFile). The hub does not transcode.
-        If the browser cannot play the stream's codec the answer is 409 with code
-        codec_unsupported and no session exists.
+        The hub checks the view_live grant, starts the shared SD profile, and returns the
+        session. `auto` also starts the shared HD profile without delaying the SD response;
+        `sd` does not request HD. The browser chooses the session ID; repeating the request
+        with the same ID and camera returns the existing session with 200. SD and HD have
+        separate MSE and HLS paths on that same session. A new subscriber starts with the
+        latest cached GOP when available. Both profiles carry AAC audio at 48 kHz mono.
+        If neither profile's video codec is playable the answer is 409 `codec_unsupported`.
         Where the video comes from: the hub reads the camera's stream from its storage node
         over mutual TLS (storage GET /v1/cameras/{camera}/live), so it holds no camera
         credential and needs no shared host with the restreamer. When the storage node cannot
@@ -2424,6 +2424,122 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           description: The camera stream is not available (code camera_offline).
+  /live-sessions/{session_id}/upgrade:
+    post:
+      operationId: upgradeLiveSession
+      tags: [cameras]
+      summary: Wake or join the shared HD live pool for this session.
+      description: >
+        Reuses the existing authorized session. SD remains available while the HD
+        pool starts. A starting answer includes a retry interval; GET of the session
+        renews it and reports the latest HD state. Calling this route for a session
+        pinned to SD returns 409 profile_pinned.
+      x-access:
+        auth: session
+        grants: [view_live]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: {$ref: "#/components/schemas/Uuid"}
+      responses:
+        "200":
+          description: HD is ready or its current start state.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LiveUpgrade"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/NodeUnreachable"}
+  /live-sessions/{session_id}/{profile}/{name}:
+    get:
+      operationId: getLiveProfileFile
+      tags: [cameras]
+      summary: Read one profile stream or HLS file for an authorized live session.
+      description: >
+        The SD and HD paths share one session and grant. `live.mp4` is a fragmented
+        MP4 stream for Media Source Extensions. `index.m3u8`, `init.mp4` and segment
+        names are the HLS variant for browsers that need it. The hub shares each
+        profile pool per camera and starts a new subscriber from the cached latest
+        GOP once one is available.
+      x-access:
+        auth: session
+        grants: [view_live]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: {$ref: "#/components/schemas/Uuid"}
+        - name: profile
+          in: path
+          required: true
+          schema: {enum: [sd, hd]}
+        - name: name
+          in: path
+          required: true
+          schema: {type: string, pattern: "^(live\\.mp4|index\\.m3u8|init\\.mp4|seg[0-9]{1,9}\\.m4s)$"}
+      responses:
+        "200": {description: The selected live profile stream or file.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /live-pools:
+    get:
+      operationId: getLivePools
+      tags: [cameras]
+      summary: Read shared SD and HD pool state for each camera.
+      x-access: {auth: session, roles: [admin]}
+      responses:
+        "200":
+          description: Current pool state and effective HD idle timeout.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LivePools"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /settings/live:
+    get:
+      operationId: getLiveSettings
+      tags: [settings]
+      summary: Read administrator live pool settings.
+      x-access: {auth: session, roles: [admin]}
+      responses:
+        "200":
+          description: Effective shared live pool settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LiveSettings"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    put:
+      operationId: putLiveSettings
+      tags: [settings]
+      summary: Replace administrator live pool settings.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      x-access: {auth: session, roles: [admin], recent_sign_in: true}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LiveSettings"}
+      responses:
+        "200":
+          description: The stored settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LiveSettings"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /live-sessions/{session_id}:
     get:
       operationId: connectLiveSession
@@ -2432,9 +2548,9 @@ paths:
       description: >
         Returns the session with 200. Each call renews the session, so a browser that calls
         it while it plays keeps the session open. The video is not on this route: it is at
-        /live-sessions/{session_id}/live.mp4 for Media Source Extensions, and the HLS playlist
-        is at /live-sessions/{session_id}/index.m3u8. expires_utc says when the session ends
-        without another renewal. A revoked grant ends the session and the call answers 403.
+        SD and HD media paths are returned separately for Media Source Extensions and HLS.
+        expires_utc says when the session ends without another renewal. A revoked grant ends
+        the session and the call answers 403.
       x-access:
         auth: session
         grants: [view_live]
@@ -5963,9 +6079,17 @@ components:
             type: string
             pattern: "^[a-z0-9]{2,16}$"
           description: Codecs the browser can play, in order of preference.
+        profile_preference:
+          type: string
+          enum: [auto, sd, hd]
+          default: auto
+          description: Auto starts SD and requests HD in parallel; SD never requests HD.
     LiveSession:
       type: object
-      required: [session_id, camera_id, container, video_codec, expires_utc, connect_path, recheck_seconds]
+      required: [session_id, camera_id, container, profile_preference, sd_path, hd_path,
+                 sd_playlist_path, hd_playlist_path, sd_video_codec, hd_state,
+                 audio_codec, audio_sample_rate_hz, audio_channels, source, connect_path, playlist_path,
+                 expires_utc, recheck_seconds]
       additionalProperties: false
       properties:
         session_id:
@@ -5974,25 +6098,125 @@ components:
           $ref: "#/components/schemas/Identifier"
         container:
           const: fmp4
-        video_codec:
+        profile_preference:
           type: string
+          enum: [auto, sd, hd]
+        sd_video_codec:
+          type: string
+          pattern: "^[a-z0-9]{2,16}$"
+        hd_video_codec:
+          type: [string, "null"]
           pattern: "^[a-z0-9]{2,16}$"
         audio_codec:
+          const: aac
+        audio_sample_rate_hz:
+          const: 48000
+        audio_channels:
+          const: 1
+        sd_path:
           type: string
-          pattern: "^[a-z0-9]{2,16}$"
-        expires_utc:
-          $ref: "#/components/schemas/UtcTimestamp"
+          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/sd$"
+          description: Append /live.mp4 for MSE playback.
         connect_path:
           type: string
           pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}$"
-          description: The session's status. A GET returns the session and renews it. The video is at connect_path followed by /live.mp4.
+          description: Compatibility alias for the session status path; append /sd/live.mp4 for SD MSE playback.
+        hd_path:
+          type: string
+          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/hd$"
+          description: Append /live.mp4 for MSE playback; it remains usable while HD is idle.
+        sd_playlist_path:
+          type: string
+          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/sd/index\\.m3u8$"
         playlist_path:
           type: string
-          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/index\\.m3u8$"
-          description: The HLS playlist of the session, for a browser that plays HLS.
+          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/sd/index\\.m3u8$"
+          description: Compatibility alias for the SD HLS playlist.
+        hd_playlist_path:
+          type: string
+          pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/hd/index\\.m3u8$"
+        hd_state:
+          enum: [idle, starting, ready, unavailable]
+        hd_reason:
+          oneOf:
+            - {$ref: "#/components/schemas/LiveUnavailableReason"}
+            - type: "null"
+        source:
+          enum: [storage, hub_direct]
+        degraded_reason:
+          oneOf:
+            - {$ref: "#/components/schemas/LiveDegradedReason"}
+            - type: "null"
+        expires_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
         recheck_seconds:
           const: 30
           description: How often the hub checks the grant while the stream is open.
+    LiveUnavailableReason:
+      enum: [pool_disabled, camera_hd_down, camera_sd_down, storage_down_budget_exhausted,
+             fallback_unavailable, unsupported_profile]
+    LiveDegradedReason:
+      enum: [storage_unreachable, storage_live_unavailable]
+    LiveUpgrade:
+      type: object
+      required: [hd_state, retry_after_ms, hd_path, hd_playlist_path, hd_reason, source, degraded_reason]
+      additionalProperties: false
+      properties:
+        hd_state: {enum: [starting, ready, unavailable]}
+        retry_after_ms: {type: integer, minimum: 0, maximum: 5000}
+        hd_path: {type: string, pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/hd$"}
+        hd_playlist_path: {type: string, pattern: "^/api/v1/live-sessions/[0-9a-f-]{36}/hd/index\\.m3u8$"}
+        hd_reason:
+          oneOf:
+            - {$ref: "#/components/schemas/LiveUnavailableReason"}
+            - type: "null"
+        source: {enum: [storage, hub_direct]}
+        degraded_reason:
+          oneOf:
+            - {$ref: "#/components/schemas/LiveDegradedReason"}
+            - type: "null"
+    LiveSettings:
+      type: object
+      required: [hd_idle_seconds]
+      additionalProperties: false
+      properties:
+        hd_idle_seconds:
+          type: integer
+          minimum: 0
+          maximum: 604800
+          default: 10800
+          description: 0 keeps HD available without an idle timeout; otherwise 300 seconds to seven days.
+    LivePools:
+      type: object
+      required: [pools]
+      additionalProperties: false
+      properties:
+        pools:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            required: [camera_id, sd_state, sd_viewers, hd_state, hd_viewers, hd_idle_seconds]
+            additionalProperties: false
+            properties:
+              camera_id: {$ref: "#/components/schemas/Identifier"}
+              sd_state: {enum: [idle, starting, ready, unavailable]}
+              sd_viewers: {type: integer, minimum: 0}
+              hd_state: {enum: [idle, starting, ready, unavailable]}
+              hd_viewers: {type: integer, minimum: 0}
+              hd_idle_seconds: {type: integer, minimum: 0, maximum: 604800}
+              hd_last_viewer_utc:
+                oneOf:
+                  - {$ref: "#/components/schemas/UtcTimestamp"}
+                  - type: "null"
+              hd_idle_deadline_utc:
+                oneOf:
+                  - {$ref: "#/components/schemas/UtcTimestamp"}
+                  - type: "null"
+              hd_reason:
+                oneOf:
+                  - {$ref: "#/components/schemas/LiveUnavailableReason"}
+                  - type: "null"
     MotionPage:
       type: object
       required: [camera_id, bars, next_cursor]

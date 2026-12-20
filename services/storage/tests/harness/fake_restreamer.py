@@ -49,8 +49,8 @@ if count < __CRASHES__:
 
 streams = {}
 for line in config.splitlines():
-    m = re.match(r"^  ([A-Za-z0-9_-]+): (\\".*\\")$", line)
-    if m:
+    m = re.match(r"^  ([A-Za-z0-9_-]+): (.*)$", line)
+    if m and m.group(2)[:1] in ('"', '['):
         streams[m.group(1)] = json.loads(m.group(2))
 
 def note(**fields):
@@ -105,9 +105,10 @@ class Api(BaseHTTPRequestHandler):
     def do_PUT(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
-        name, src = query.get("name", [""])[0], query.get("src", [""])[0]
-        if url.path != "/api/streams" or not name or not src:
+        name, sources = query.get("name", [""])[0], query.get("src", [])
+        if url.path != "/api/streams" or not name or not sources:
             return self.reply(400, b"{}")
+        src = sources[0] if len(sources) == 1 else sources
         streams[name] = src
         note(method="PUT", name=name, src=src)
         self.reply(200)
