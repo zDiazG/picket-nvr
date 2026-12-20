@@ -95,7 +95,7 @@ export function liveSession(cameraId: string, id: string) {
     sd_path: `/api/v1/live-sessions/${id}/sd`,
     hd_path: `/api/v1/live-sessions/${id}/hd`,
     sd_playlist_path: `/api/v1/live-sessions/${id}/sd/index.m3u8`,
-    hd_playlist_path: `/api/v1/live-sessions/${id}/hd/index.m3u8`,
+    hd_playlist_path: null,
     hd_state: 'unavailable',
     hd_reason: 'camera_hd_down',
     source: 'storage',

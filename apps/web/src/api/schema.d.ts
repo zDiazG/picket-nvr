@@ -1026,7 +1026,7 @@ export interface paths {
         };
         /**
          * Read one profile stream or HLS file for an authorized live session.
-         * @description The SD and HD paths share one session and grant. `live.mp4` is a fragmented MP4 stream for Media Source Extensions. `index.m3u8`, `init.mp4` and segment names are the HLS variant for browsers that need it. The hub shares each profile pool per camera and starts a new subscriber from the cached latest GOP once one is available.
+         * @description The SD and HD paths share one session and grant. `live.mp4` is a fragmented MP4 stream for Media Source Extensions. `index.m3u8`, `init.mp4` and segment names are available for SD only, for browsers that need HLS. The hub shares each profile pool per camera and starts a new subscriber from the cached latest GOP once one is available.
          */
         get: operations["getLiveProfileFile"];
         put?: never;
@@ -2473,7 +2473,8 @@ export interface components {
             sd_playlist_path: string;
             /** @description Compatibility alias for the SD HLS playlist. */
             playlist_path: string;
-            hd_playlist_path: string;
+            /** @description Null until the hub serves HD HLS. */
+            hd_playlist_path?: string | null;
             /** @enum {unknown} */
             hd_state: "idle" | "starting" | "ready" | "unavailable";
             hd_reason?: components["schemas"]["LiveUnavailableReason"] | null;

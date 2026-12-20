@@ -50,6 +50,8 @@ interface Props {
   src: string | null;
   /** Live streams chase the edge with low latency settings; VOD buffers further. */
   live?: boolean;
+  /** This stream has no HLS representation and must fail instead of falling back. */
+  mseOnly?: boolean;
   muted?: boolean;
   controls?: boolean;
   /**
@@ -135,7 +137,7 @@ export function backoffMs(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 15_000);
 }
 
-export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, audioMuted, showAudioControl = true, className, statusMessage, mediaRef, onFrame, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
+export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, controls = true, audioId, audioMuted, showAudioControl = true, className, statusMessage, mediaRef, onFrame, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
   const tr = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const setVideo = useCallback(
@@ -408,11 +410,15 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       });
     };
 
-    // Live video goes through the hub's low-latency stream when the browser can play it; HLS is
-    // the fallback, and it is what a browser without Media Source Extensions uses.
+    // Live SD prefers the hub's low-latency stream and falls back to HLS. HD has no HLS form.
     let stopMse: (() => void) | null = null;
     let mseRetries = 0;
-    const mseUrl = live && mseSupported() && src.endsWith('/index.m3u8') ? src.replace(/index\.m3u8$/, 'live.mp4') : null;
+    const supportedMse = live && mseSupported();
+    const mseUrl = supportedMse
+      ? mseOnly && src.endsWith('/live.mp4') ? src
+        : !mseOnly && src.endsWith('/index.m3u8') ? src.replace(/index\.m3u8$/, 'live.mp4')
+          : null
+      : null;
     const beginMse = (url: string) => {
       set(mseRetries === 0 ? 'loading' : 'reconnecting');
       stopMse = startMse(video, url, {
@@ -420,12 +426,17 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
         onFail: (wasPlaying) => {
           stopMse = null;
           if (disposed) return;
+          if (mseOnly) {
+            fail({ httpStatus: null, message: 'MSE live stream failed' });
+            return;
+          }
           if (wasPlaying && mseRetries++ < 3) retryTimer = setTimeout(() => beginMse(url), 500);
           else start();
         },
       });
     };
-    if (mseUrl) beginMse(mseUrl);
+    if (mseOnly && !mseUrl) fail({ httpStatus: null, message: 'MSE is unavailable for this stream' });
+    else if (mseUrl) beginMse(mseUrl);
     else start();
 
     return () => {
@@ -444,7 +455,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       video.removeAttribute('src');
       video.load();
     };
-  }, [src, live]);
+  }, [src, live, mseOnly]);
 
   return (
     <div className={`relative ${hasPlayed ? 'bg-black' : 'bg-neutral-900'} ${className ?? ''}`} onPointerMove={audioId === undefined ? undefined : wake} onPointerDown={audioId === undefined ? undefined : wake}>

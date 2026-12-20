@@ -23,6 +23,7 @@ function mount() {
 
 beforeEach(() => {
   resetHls();
+  localStorage.clear();
   setCsrfToken(null);
   window.location.hash = '';
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
@@ -49,6 +50,22 @@ async function signOutFromMenu(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('session flow', () => {
+  it('keeps SD on HLS and does not request HD when MSE is unavailable', async () => {
+    localStorage.setItem(`picket.live-profile.${ME.id}`, 'hd');
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
+    const hub = stubHub({
+      'GET /me': () => json(200, ME),
+      ...liveRoutes,
+    });
+
+    mount();
+
+    expect(await screen.findByRole('status', { name: 'HD is not available in this browser.' })).toBeInTheDocument();
+    await waitFor(() => expect(hub.find('POST', '/cameras/cam01/live')).toHaveLength(1));
+    expect((hub.find('POST', '/cameras/cam01/live')[0]?.body as { profile_preference: string }).profile_preference).toBe('sd');
+    expect(hub.calls.some((call) => call.path.endsWith('/upgrade'))).toBe(false);
+  });
+
   it('shows the sign-in form when there is no session and setup is done', async () => {
     stubHub({
       'GET /me': () => apiError(401, 'unauthorized'),

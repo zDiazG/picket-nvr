@@ -232,6 +232,7 @@ export const en = {
   'live.retryIn': '{message} Retrying in {seconds} s.',
   'live.quality.sd': 'SD',
   'live.quality.hd': 'HD',
+  'live.quality.hdUnavailable': 'HD is not available in this browser.',
   'live.quality.hdStarting': 'HD starting',
   'live.quality.hdReady': 'HD is live.',
   'live.quality.hdStartingSd': 'HD is starting; showing SD.',

@@ -1124,7 +1124,7 @@ async function runCase(browser, opts, c, shotsDir) {
             hd_state: 'unavailable',
             retry_after_ms: 0,
             hd_path: `/api/v1/live-sessions/${sessionId}/hd`,
-            hd_playlist_path: `/api/v1/live-sessions/${sessionId}/hd/index.m3u8`,
+            hd_playlist_path: null,
             hd_reason: 'pool_disabled',
             source: 'storage',
             degraded_reason: null,

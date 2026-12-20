@@ -3,6 +3,7 @@ import { HubError, upgradeLiveSession } from '../api/client.ts';
 import type { LiveDegradedReason, LiveProfilePreference, LiveSession, LiveUnavailableReason } from '../api/types.ts';
 import { acquireLiveSession, type LiveSessionLease as Lease } from '../lib/liveSessionCache.ts';
 import { crossfadeLiveAudio } from '../lib/liveAudio.ts';
+import { mseSupported } from '../lib/mse.ts';
 import { HlsPlayer, backoffMs, type PlayerFailure } from './HlsPlayer.tsx';
 import { useT, type MessageKey } from '../i18n/index.ts';
 import { describeHubError } from '../lib/errors.ts';
@@ -47,6 +48,8 @@ export function LiveView(props: Props) {
 
 function LiveViewSession({ cameraId, className, controls = false, mediaRef, profilePreference = 'sd', onPlaying }: Props) {
   const tr = useT();
+  const canPlayHd = mseSupported();
+  const effectivePreference = canPlayHd ? profilePreference : 'sd';
   const [phase, setPhase] = useState<Phase>('starting');
   const [failure, setFailure] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -155,7 +158,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
       }
     };
 
-    acquireLiveSession(cameraId, ctl.signal, profilePreference)
+    acquireLiveSession(cameraId, ctl.signal, effectivePreference)
       .then((lease) => {
         if (ctl.signal.aborted) {
           lease.release();
@@ -177,7 +180,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
         fallback.current = false;
         handoff.current = false;
         hdLastFrame.current = 0;
-        if (profilePreference === 'sd') return;
+        if (effectivePreference === 'sd') return;
         setUpgradeState(lease.session.hd_state);
         setUpgradeReason(lease.session.hd_reason ?? null);
         if (lease.session.hd_state === 'ready') {
@@ -209,7 +212,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
       leaseRef.current = null;
       lease?.release();
     };
-  }, [cameraId, generation, profilePreference, onPlaying, tr]);
+  }, [cameraId, generation, effectivePreference, onPlaying, tr]);
 
   const onFailure = useCallback((profile: Profile, failureEvent: PlayerFailure) => {
     if (profile === 'hd' && activeProfile === 'hd') {
@@ -219,6 +222,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
     if (profile === 'hd') {
       setUpgradeState('unavailable');
       setUpgradeReason('camera_hd_down');
+      setShowHd(false);
       return;
     }
     leaseRef.current?.release(false);
@@ -237,13 +241,15 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
     if (profile === activeProfile) onPlaying?.(status === 'playing');
   }, [activeProfile, onPlaying]);
 
-  const hlsPath = (profile: Profile) => profile === 'sd' ? session?.sd_playlist_path : session?.hd_playlist_path;
+  const sdPlaylistPath = session?.sd_playlist_path;
   const source = session?.source;
   const degraded = session?.degraded_reason ? tr(DEGRADED_REASON_KEY[session.degraded_reason]) : null;
   const reason = upgradeReason ? tr(HD_REASON_KEY[upgradeReason]) : null;
-  const quality = activeProfile === 'hd' ? tr('live.quality.hd') : upgradeState === 'starting' ? tr('live.quality.hdStarting') : tr('live.quality.sd');
+  const quality = !canPlayHd
+    ? tr('live.quality.hdUnavailable')
+    : activeProfile === 'hd' ? tr('live.quality.hd') : upgradeState === 'starting' ? tr('live.quality.hdStarting') : tr('live.quality.sd');
   const tooltip = [
-    activeProfile === 'hd' ? tr('live.quality.hdReady') : upgradeState === 'starting' ? tr('live.quality.hdStartingSd') : tr('live.quality.sdSelected'),
+    !canPlayHd ? tr('live.quality.hdUnavailable') : activeProfile === 'hd' ? tr('live.quality.hdReady') : upgradeState === 'starting' ? tr('live.quality.hdStartingSd') : tr('live.quality.sdSelected'),
     reason,
     degraded,
     source === 'hub_direct' ? tr('live.source.hubDirect') : null,
@@ -255,10 +261,10 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
 
   return (
     <div className={`relative overflow-hidden bg-neutral-900 ${className ?? ''}`}>
-      {showFrame && showSd && hlsPath('sd') && (
+      {showFrame && showSd && sdPlaylistPath && (
         <div className={`absolute inset-0 transition-opacity duration-150 motion-reduce:transition-none ${visibleProfile === 'sd' ? 'opacity-100' : 'opacity-0'}`} aria-hidden={visibleProfile !== 'sd'}>
           <HlsPlayer
-            src={hlsPath('sd') ?? null}
+            src={sdPlaylistPath}
             live
             controls={controls}
             audioId={activeProfile === 'sd' ? cameraId : undefined}
@@ -272,10 +278,11 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
           />
         </div>
       )}
-      {showFrame && showHd && hdReady && hlsPath('hd') && (
+      {canPlayHd && showFrame && showHd && hdReady && (
         <div className={`absolute inset-0 transition-opacity duration-150 motion-reduce:transition-none ${visibleProfile === 'hd' ? 'opacity-100' : 'opacity-0'}`} aria-hidden={visibleProfile !== 'hd'}>
           <HlsPlayer
-            src={hlsPath('hd') ?? null}
+            src={`${session.hd_path}/live.mp4`}
+            mseOnly
             live
             controls={false}
             audioId={activeProfile === 'hd' ? cameraId : undefined}

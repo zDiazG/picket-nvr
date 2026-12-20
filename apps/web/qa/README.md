@@ -137,8 +137,8 @@ each browser context closes, the probe deletes the live sessions it opened.
   with its side panel open and collapsed, its tabs, the movement pad floating, docked and pinned, an
   offline camera, a camera with no clips, and a failed recording request (mock only).
 - `camera-live-hd-quality` and `camera-live-degraded`: the focused view's HD quality control and the
-  SD fallback reason. These mock-only cases use canned upgrade responses; the real hub harness
-  suppresses upgrade writes.
+  SD fallback reason. The mock HD case uses a canned MSE upgrade response; the real hub harness
+  suppresses upgrade writes. A browser without MSE stays on SD and is covered by the web unit tests.
 - `media`, `media-empty`, `events`, `exports`, `cameras`, `cameras-new`, `cameras-new-login`,
   `cameras-new-probe`, `cameras-new-save` (mock only), `cameras-import`, `camera-detail`, `users`,
   `users-create`, `system`, `not-found`: the other routes and their states. The add-camera form is

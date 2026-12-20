@@ -234,6 +234,7 @@ export const ptBR: Record<MessageKey, string> = {
   'live.retryIn': '{message} Nova tentativa em {seconds} s.',
   'live.quality.sd': 'SD',
   'live.quality.hd': 'HD',
+  'live.quality.hdUnavailable': 'HD não está disponível neste navegador.',
   'live.quality.hdStarting': 'HD iniciando',
   'live.quality.hdReady': 'HD ao vivo.',
   'live.quality.hdStartingSd': 'HD está iniciando; exibindo SD.',
