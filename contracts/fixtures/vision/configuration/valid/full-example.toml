@@ -68,6 +68,8 @@ onvif = "192.0.2.21:5000"
 profile = "main"
 restreamer_source = "cam01-main"
 credential = "camera-cam01"
+fallback_only = true
+fallback_sessions = 1
 
 [camera.recording]
 mode = "motion"
