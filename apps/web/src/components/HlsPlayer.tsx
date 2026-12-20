@@ -59,6 +59,8 @@ interface Props {
    */
   audioId?: string;
   className?: string;
+  /** Accessible text to show while reconnecting after the owning live session failed. */
+  statusMessage?: string;
   /** Gives the parent the video element, for its own transport controls. */
   mediaRef?: (el: HTMLVideoElement | null) => void;
   /**
@@ -127,7 +129,7 @@ export function backoffMs(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 15_000);
 }
 
-export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, mediaRef, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
+export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, statusMessage, mediaRef, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
   const tr = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const setVideo = useCallback(
@@ -138,6 +140,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     [mediaRef],
   );
   const [status, setStatus] = useState<PlayerStatus>('loading');
+  const [hasPlayed, setHasPlayed] = useState(false);
   // Callbacks change on every render; keep the latest in refs so the stream is not rebuilt.
   const cb = useRef({ onTime, onFailure, onStatus, seekAt, onRunEnd });
   useEffect(() => {
@@ -239,6 +242,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     const onPlaying = () => {
       attempt = 0;
       mediaRecovered = false;
+      setHasPlayed(true);
       disarmStall();
       set('playing');
     };
@@ -427,7 +431,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
   }, [src, live]);
 
   return (
-    <div className={`relative bg-black ${className ?? ''}`} onPointerMove={audioId === undefined ? undefined : wake} onPointerDown={audioId === undefined ? undefined : wake}>
+    <div className={`relative ${hasPlayed ? 'bg-black' : 'bg-neutral-900'} ${className ?? ''}`} onPointerMove={audioId === undefined ? undefined : wake} onPointerDown={audioId === undefined ? undefined : wake}>
       <video
         ref={setVideo}
         className="h-full w-full object-contain"
@@ -438,12 +442,14 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       />
       {src && status !== 'playing' && (
         <div
-          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/75 text-sm text-white"
+          className={hasPlayed
+            ? 'pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-2 rounded-control bg-black/70 px-2 py-1 text-xs text-white'
+            : 'pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-neutral-900 text-sm text-white/80'}
           role="status"
+          aria-live="polite"
         >
-          {status === 'loading' && tr('player.loading')}
-          {status === 'reconnecting' && tr('player.reconnecting')}
-          {status === 'error' && tr('player.unavailable')}
+          <span className="size-3 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
+          {statusMessage ?? (status === 'loading' ? tr('player.loading') : status === 'reconnecting' ? tr('player.reconnecting') : tr('player.unavailable'))}
         </div>
       )}
       {silentRun && (

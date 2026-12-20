@@ -1,5 +1,5 @@
 import { presentEnd, spanEnding } from './lib/window.ts';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
@@ -182,7 +182,7 @@ describe('live grid', () => {
     await waitFor(() => expect(loaded).toHaveLength(1));
     expect(hub.calls.filter((c) => c.method === 'POST' && c.path === '/cameras/cam02/live')).toHaveLength(0);
     unmount();
-    await waitFor(() => expect(hub.calls.some((c) => c.method === 'DELETE' && c.path.startsWith('/live-sessions/'))).toBe(true));
+    expect(hub.calls.some((c) => c.method === 'DELETE' && c.path.startsWith('/live-sessions/'))).toBe(false);
   });
 
   it('asks for a new session when the stream is refused', async () => {
@@ -199,6 +199,53 @@ describe('live grid', () => {
     await waitFor(() => expect(instances).toHaveLength(1));
     instances[0]?.emit('hlsError', { fatal: true, type: 'networkError', details: 'manifestLoadError', response: { code: 404 } });
     await waitFor(() => expect(n).toBe(2), { timeout: 4000 });
+    expect(hub.find('POST', '/cameras/cam01/live')).toHaveLength(2);
+  });
+
+  it('uses a neutral placeholder while the first live session is starting', async () => {
+    let answer!: () => void;
+    const hub = stubHub({
+      'GET /me': () => json(200, ME),
+      'GET /cameras': () => json(200, { cameras: [camera('cam01', 'Front door')], next_cursor: null }),
+      'POST /cameras/cam01/live': ({ body }) => new Promise<Response>((resolve) => {
+        answer = () => resolve(json(201, liveSession('cam01', (body as { session_id: string }).session_id)));
+      }),
+    });
+    mount();
+    await screen.findByText('Front door');
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('Starting live view');
+    expect(status.className).toContain('bg-neutral-900');
+    expect(status.className).not.toContain('bg-black/75');
+    expect(status.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    answer();
+    await waitFor(() => expect(hub.find('POST', '/cameras/cam01/live')).toHaveLength(1));
+  });
+
+  it('keeps the last decoded frame when a replacement live session fails', async () => {
+    let starts = 0;
+    const hub = stubHub({
+      'GET /me': () => json(200, ME),
+      'GET /cameras': () => json(200, { cameras: [camera('cam01', 'Front door')], next_cursor: null }),
+      'POST /cameras/cam01/live': ({ body }) => {
+        starts++;
+        if (starts > 1) return apiError(503, 'unavailable', 'Hub is unavailable.');
+        return json(201, liveSession('cam01', (body as { session_id: string }).session_id));
+      },
+    });
+    mount();
+    await waitFor(() => expect(instances).toHaveLength(1));
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'paused', { value: false, configurable: true });
+    act(() => video.dispatchEvent(new Event('playing')));
+    act(() => instances[0]!.emit('hlsError', { fatal: true, type: 'networkError', details: 'manifestLoadError', response: { code: 404 } }));
+
+    await waitFor(() => expect(starts).toBe(2), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/Retrying in \d+ s/));
+    expect(document.querySelector('video')).toBe(video);
+    expect(video).toBeVisible();
+    expect(screen.getByRole('status').className).toContain('right-2');
+    expect(screen.getByRole('status').className).not.toContain('inset-0');
     expect(hub.find('POST', '/cameras/cam01/live')).toHaveLength(2);
   });
 

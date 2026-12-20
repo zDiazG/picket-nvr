@@ -2,10 +2,12 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import { forgetNotBuilt } from '../api/client.ts';
+import { clearLiveSessionCache } from '../lib/liveSessionCache.ts';
 
 // Each test starts with no remembered 501: the memo is per session, and a session is per test.
 afterEach(() => {
   cleanup();
+  clearLiveSessionCache();
   forgetNotBuilt();
 });
 

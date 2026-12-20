@@ -94,6 +94,27 @@ A scenario marked `mockOnly` needs a write or a probe to show its state (the rec
 add-camera save step). The harness answers those requests itself, from canned results that never leave
 the browser, and such scenarios run only against the mock.
 
+## Live startup probe
+
+`qa:ttff` measures navigation to the first decoded video frame with `requestVideoFrameCallback`.
+It runs camera first open, a warm return to the camera page, a full page reload and the live grid
+for each iteration. It also records how many `POST /cameras/{id}/live` requests were made and the
+time to the response headers for those requests and `GET .../live.mp4`. Header timings are per
+request; the table reports their median. Besides sign-in, it only opens and deletes its own live
+sessions. It never sends PTZ commands or other writes.
+
+```sh
+npm run qa:ttff                         # starts the mock hub
+npm run qa:ttff -- --runs 5
+PICKET_QA_USER=... PICKET_QA_PASSWORD=... npm run qa:ttff -- --base-url https://hub.example
+```
+
+Options are `--runs` (1 to 20, default 3), `--base-url` (otherwise the mock hub is started), and
+`--out` (default `qa-output/`). The mock account is the same synthetic account used by the visual
+harness. The report is written to `qa-output/live-ttff.json`; it includes every run and a summary
+table with median first-frame time, total POST count, and median response-header timings. Before
+each browser context closes, the probe deletes the live sessions it opened.
+
 ## Scenarios
 
 `--list` prints the matrix. The scenarios are in `SCENARIOS` in `qa/visual.mjs`:

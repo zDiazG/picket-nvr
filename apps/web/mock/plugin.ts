@@ -157,6 +157,7 @@ export function mockHub(): Plugin {
     process.env.PICKET_MOCK_FIRST_RUN === '1' ? null : { user: DEMO_USER, password: DEMO_PASSWORD, role: ROLE as Role },
     process.env.PICKET_MOCK_REAUTH === '1',
   );
+  const liveReaders = new Map<string, Set<ServerResponse>>();
   if (ROLE === 'viewer') {
     const demo = accounts.users[0];
     if (demo) demo.grants = CAMERAS.map((c) => ({ camera_id: c.id, actions: ['view_live', 'view_archive'] }));
@@ -549,7 +550,7 @@ export function mockHub(): Plugin {
             video_codec: 'h264',
             expires_utc: iso(Date.now() + 3600_000),
             connect_path: `/api/v1/live-sessions/${id}`,
-            playlist_path: `/api/v1/mock-media/live-${camera.id}.m3u8`,
+            playlist_path: `/api/v1/live-sessions/${id}/index.m3u8`,
             recheck_seconds: 30,
           });
         }
@@ -575,8 +576,30 @@ export function mockHub(): Plugin {
         }
       }
 
-      const live = /^\/live-sessions\/[^/]+$/.exec(path);
-      if (live && method === 'DELETE') return send(res, 204);
+      const live = /^\/live-sessions\/([^/]+)(?:\/(index\.m3u8|live\.mp4))?$/.exec(path);
+      if (live && method === 'DELETE' && !live[2]) {
+        for (const reader of liveReaders.get(live[1]!) ?? []) reader.end();
+        liveReaders.delete(live[1]!);
+        return send(res, 204);
+      }
+      if (live && method === 'GET' && live[2] === 'index.m3u8') {
+        const first = Math.floor(Date.now() / 1000 / SEG_SECONDS);
+        return send(res, 200, m3u8(first, 4, { live: true }), { 'Cache-Control': 'no-store' });
+      }
+      if (live && method === 'GET' && live[2] === 'live.mp4') {
+        const file = join(MEDIA_DIR, 'live.mp4');
+        if (!existsSync(file)) return err(res, 404, 'not_found', 'Run `npm run mock:media` to create the test video.');
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Cache-Control', 'no-store');
+        const readers = liveReaders.get(live[1]!) ?? new Set<ServerResponse>();
+        readers.add(res);
+        liveReaders.set(live[1]!, readers);
+        res.once('close', () => {
+          readers.delete(res);
+          if (readers.size === 0) liveReaders.delete(live[1]!);
+        });
+        return res.write(readFileSync(file));
+      }
 
       const media = /^\/mock-media\/(.+)$/.exec(path);
       if (media && method === 'GET') {

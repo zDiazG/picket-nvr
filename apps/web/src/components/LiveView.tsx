@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { HubError, createLiveSession, deleteLiveSession, newSessionId } from '../api/client.ts';
+import { HubError } from '../api/client.ts';
 import type { LiveSession } from '../api/types.ts';
+import { acquireLiveSession, type LiveSessionLease } from '../lib/liveSessionCache.ts';
 import { HlsPlayer, backoffMs, type PlayerFailure } from './HlsPlayer.tsx';
 import { t, useT } from '../i18n/index.ts';
 import { describeHubError } from '../lib/errors.ts';
@@ -25,14 +26,16 @@ interface Props {
 }
 
 /**
- * Owns the live session of one camera: creates it, plays it, ends it on unmount and
- * asks for a new one when the stream is refused or the hub cannot be reached.
+ * Owns one exclusive live session lease and asks for a new session when playback is refused.
  */
 export function LiveView({ cameraId, className, controls = false, mediaRef, onPlaying }: Props) {
   const tr = useT();
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' });
   const [generation, setGeneration] = useState(0);
+  const [lastSrc, setLastSrc] = useState<string | null>(null);
+  const [hasPlayed, setHasPlayed] = useState(false);
   const failures = useRef(0);
+  const leaseRef = useRef<LiveSessionLease | null>(null);
 
   // Nothing is playing until the player says so; leaving the camera clears the report.
   useEffect(() => () => onPlaying?.(false), [onPlaying]);
@@ -44,12 +47,18 @@ export function LiveView({ cameraId, className, controls = false, mediaRef, onPl
 
   useEffect(() => {
     const ctl = new AbortController();
-    const sessionId = newSessionId();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
-    createLiveSession(cameraId, sessionId, ctl.signal)
-      .then((s) => {
-        if (!ctl.signal.aborted) setPhase({ kind: 'ready', src: liveManifestPath(s) });
+    acquireLiveSession(cameraId, ctl.signal)
+      .then((lease) => {
+        if (ctl.signal.aborted) {
+          lease.release();
+          return;
+        }
+        leaseRef.current = lease;
+        const src = liveManifestPath(lease.session);
+        setLastSrc(src);
+        setPhase({ kind: 'ready', src });
       })
       .catch((err: unknown) => {
         if (ctl.signal.aborted) return;
@@ -74,29 +83,41 @@ export function LiveView({ cameraId, className, controls = false, mediaRef, onPl
     return () => {
       ctl.abort();
       clearTimeout(timer);
-      // Best effort: the hub also ends sessions that nobody reads for a while.
-      void deleteLiveSession(sessionId).catch(() => undefined);
+      const lease = leaseRef.current;
+      leaseRef.current = null;
+      lease?.release();
     };
   }, [cameraId, generation]);
 
   const onFailure = useCallback((_f: PlayerFailure) => {
-    // Refused or out of retries: start over with a fresh session.
+    // A failed stream cannot be reused; end it before the retry effect starts.
+    leaseRef.current?.release(false);
+    leaseRef.current = null;
     const wait = backoffMs(failures.current++);
     setTimeout(() => setGeneration((g) => g + 1), wait);
   }, []);
 
   const onStatus = useCallback(
     (s: string) => {
-      if (s === 'playing') failures.current = 0;
+      if (s === 'playing') {
+        failures.current = 0;
+        setHasPlayed(true);
+      }
       onPlaying?.(s === 'playing');
     },
     [onPlaying],
   );
 
-  if (phase.kind === 'ready') {
+  const retryMessage = phase.kind === 'failed'
+    ? phase.retryIn === null
+      ? phase.message
+      : tr('live.retryIn', { message: phase.message, seconds: phase.retryIn })
+    : undefined;
+
+  if (phase.kind === 'ready' || (phase.kind === 'failed' && hasPlayed && lastSrc !== null)) {
     return (
       <HlsPlayer
-        src={phase.src}
+        src={phase.kind === 'ready' ? phase.src : lastSrc}
         live
         controls={controls}
         audioId={cameraId}
@@ -104,19 +125,21 @@ export function LiveView({ cameraId, className, controls = false, mediaRef, onPl
         className={className}
         onFailure={onFailure}
         onStatus={onStatus}
+        statusMessage={retryMessage}
       />
     );
   }
+  const message = phase.kind === 'starting' ? tr('live.starting') : retryMessage;
   return (
     <div
-      className={`flex items-center justify-center bg-black px-3 text-center text-sm text-white/80 ${className ?? ''}`}
+      className={`flex items-center justify-center gap-2 bg-neutral-900 px-3 text-center text-sm text-white/80 ${className ?? ''}`}
       role="status"
+      aria-live="polite"
     >
-      {phase.kind === 'starting'
-        ? tr('live.starting')
-        : phase.retryIn === null
-          ? phase.message
-          : tr('live.retryIn', { message: phase.message, seconds: phase.retryIn })}
+      {(phase.kind === 'starting' || phase.retryIn !== null) && (
+        <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
+      )}
+      {message}
     </div>
   );
 }
