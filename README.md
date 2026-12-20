@@ -7,7 +7,7 @@ recorded video, accounts and camera administration to a browser. Storage keeps r
 hub is down, and has an emergency viewer of its own.
 
 > **Status: pre-release.** Storage and hub have run together with a physical camera. Archive
-> playback and recording continuity still have open acceptance checks. The hub expects a TLS
+> playback and recording continuity are not yet verified in regular use. The hub expects a TLS
 > proxy on a private network. There is no signed release yet.
 
 ## Contents
@@ -15,13 +15,13 @@ hub is down, and has an emergency viewer of its own.
 - [Features](#features)
 - [Components](#components)
 - [Get started](#get-started)
+- [Install from a release archive](#install-from-a-release-archive)
 - [Documentation](#documentation)
-- [Development](#development)
 - [License](#license)
 
 ## Features
 
-- 24/7 recording with a media index, retention and integrity checks. Storage backups include
+- 24/7 recording with a media index, retention and integrity verification. Storage backups include
   state and explicitly selected media. See the [backup scope](docs/operations.md#backup-and-restore).
 - Live view (low-latency MP4, HLS fallback) with sound, archive playback on a timeline, and a
   Media page that lists clips and 24/7 recording by hour.
@@ -59,6 +59,15 @@ For a local UI preview with sample data, run `npm ci` and `npm run dev:mock` in
 FFmpeg installed. For real cameras, follow the [storage setup](docs/operations.md#installing-a-storage-node),
 then the [hub setup](docs/operations.md#hub-role) and [first admin setup](docs/user-guide.md#first-admin-setup).
 
+## Install from a release archive
+
+A release archive is `git archive` of a promoted commit. It holds the components, the deploy
+tool and the documentation. Development material stays in the repository; see
+[CONTRIBUTING.md](CONTRIBUTING.md) for a clone.
+
+Requirements to run the components: Python 3.11+, Node.js 22+ with npm for the web interface,
+FFmpeg with ffprobe for storage and vision, and openssl for the certificates.
+
 ## Documentation
 
 | For | Read |
@@ -68,20 +77,7 @@ then the [hub setup](docs/operations.md#hub-role) and [first admin setup](docs/u
 | How it fits together | [Architecture](docs/architecture.md), [Security](docs/security.md) |
 | Everything else | [docs/](docs/README.md) |
 
-Each component directory has a README with its configuration, commands and tests.
-
-## Development
-
-Requires Python 3.11+, Node.js 22+ with npm, FFmpeg with ffprobe, and openssl. The deploy check
-also needs `shellcheck`.
-
-```sh
-tools/check       # every component's ci/check, plus the storage and hub integration test
-deploy/ci/check   # deploy tool and root helper
-```
-
-`dev` is the integration branch and `main` holds promoted states. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Each component directory has a README with its configuration and commands.
 
 ## License
 
