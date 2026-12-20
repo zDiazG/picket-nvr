@@ -16,6 +16,7 @@ read once from a staged file that root or the sudo caller owns.
   install-tree SRC DEST
   write-unit NAME SRC
   write-tmpfiles NAME SRC
+  write-watchdog on|off
   register-media-root PATH
   install-packages PACKAGE...
   install-package-file SRC NAME SHA256
@@ -118,6 +119,10 @@ COMPONENT_MODULES = {
     "hub": {"backup": "picket_hub.backup", "verify": "picket_hub.backup", "restore": "picket_hub.backup"},
     "vision": {"backup": "picket_vision.backup", "verify": "picket_vision.backup", "restore": "picket_vision.backup"},
 }
+WATCHDOG_DROPIN = "/etc/systemd/system.conf.d/50-picket-storage-watchdog.conf"
+WATCHDOG_ON = "[Manager]\nRuntimeWatchdogSec=30s\n"
+WATCHDOG_OFF = "[Manager]\n# Runtime watchdog disabled by Picket\n"
+
 COMPONENT_ARITY = {"backup": (7, 10), "verify": (3, 3), "restore": (6, 7), "migrate": (4, 4)}
 CONFIG_FILE_MAX = 1024 * 1024
 # verify and restore stage an archive of at most this size. A larger archive is still written by
@@ -588,6 +593,18 @@ class Helper:
         dest = folder / f"{name}.conf"
         self._write_atomic(dest, text.encode(), 0o644, "root", "root", False)
         self._run(["systemd-tmpfiles", "--create", str(dest)])
+        return "done"
+
+    def verb_write_watchdog(self, state: str) -> str:
+        """Write the one systemd manager drop-in Picket owns for the runtime watchdog, then re-exec
+        systemd so the manager setting applies. The path and the content are fixed here."""
+        if state not in ("on", "off"):
+            raise Refused("watchdog state must be on or off")
+        text = WATCHDOG_ON if state == "on" else WATCHDOG_OFF
+        folder = self.real(os.path.dirname(WATCHDOG_DROPIN))
+        folder.mkdir(parents=True, exist_ok=True)
+        self._write_atomic(self.real(WATCHDOG_DROPIN), text.encode(), 0o644, "root", "root", False)
+        self._run(["systemctl", "daemon-reexec"])
         return "done"
 
     def validate_unit(self, text: str, role: str | None = None) -> None:
@@ -1218,7 +1235,7 @@ class Helper:
 ARITY = {
     "create-group": (1, 1), "create-user": (1, 1), "install-file": (5, 6), "make-dir": (4, 4), "make-venv": (2, 2),
     "set-owner-mode": (4, 4), "set-symlink": (2, 2), "install-tree": (2, 2), "write-unit": (2, 2),
-    "write-tmpfiles": (2, 2), "register-media-root": (1, 1), "install-packages": (1, 8), "install-package-file": (3, 3), "install-restreamer": (3, 3),
+    "write-tmpfiles": (2, 2), "write-watchdog": (1, 1), "register-media-root": (1, 1), "install-packages": (1, 8), "install-package-file": (3, 3), "install-restreamer": (3, 3),
     "ping": (0, 0), "run-component": (2, 11), "read-state-file": (1, 1),
     "systemctl": (1, 2),
 }

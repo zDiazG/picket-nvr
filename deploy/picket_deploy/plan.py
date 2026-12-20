@@ -204,13 +204,8 @@ def _watchdog_item(desc: Descriptor, host: Host) -> Item:
     desired = "[Manager]\nRuntimeWatchdogSec=30s\n" if enabled else "[Manager]\n# Runtime watchdog disabled by Picket\n"
     if current == desired:
         return Item("keep", f"runtime watchdog {'enabled at 30 seconds' if enabled else 'disabled'}")
-    steps: list[Step] = []
-    if not host.is_dir("/etc/systemd/system.conf.d"):
-        steps.append(Step("create system manager drop-in directory", "make-dir",
-                          ("/etc/systemd/system.conf.d", "root", "root", "0755")))
-    steps.extend((Step("write runtime watchdog setting", "install-file",
-                       (WATCHDOG_DROPIN, Stage("storage-watchdog.conf", desired), "root", "root", "0644")),
-                  Step("re-exec systemd to apply manager setting", "systemctl", ("daemon-reexec",))))
+    steps = (Step("write runtime watchdog setting and re-exec systemd", "write-watchdog",
+                  ("on" if enabled else "off",)),)
     return Item("change", f"{'enable' if enabled else 'disable'} 30-second runtime watchdog", tuple(steps))
 
 
