@@ -50,24 +50,34 @@ export interface MseHandlers {
 export function startMse(video: HTMLVideoElement, url: string, handlers: MseHandlers): () => void {
   const ctl = new AbortController();
   let stopped = false;
+  let preservingFrame = false;
   let playing = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let objectUrl: string | null = null;
 
   const fail = () => {
     if (stopped) return;
-    stop();
+    stop(playing);
     handlers.onFail(playing);
   };
 
-  function stop() {
-    if (stopped) return;
-    stopped = true;
-    clearInterval(timer);
-    ctl.abort();
-    video.removeAttribute('src');
-    video.load();
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  function stop(preserveFrame = false) {
+    if (!stopped) {
+      stopped = true;
+      clearInterval(timer);
+      ctl.abort();
+    }
+    if (preserveFrame && playing) {
+      preservingFrame = true;
+      return;
+    }
+    if (preservingFrame || objectUrl) {
+      video.removeAttribute('src');
+      video.load();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = null;
+      preservingFrame = false;
+    }
   }
 
   void (async () => {

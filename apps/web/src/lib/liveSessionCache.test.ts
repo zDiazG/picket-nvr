@@ -113,6 +113,17 @@ describe('live session cache', () => {
     second.release(false);
   });
 
+  it('reuses the camera session across profile preferences during its grace period', async () => {
+    const hub = mockHub();
+    const sd = await acquireLiveSession('cam01', undefined, 'sd');
+    sd.release();
+    const auto = await acquireLiveSession('cam01', undefined, 'auto');
+    expect(auto.session.session_id).toBe(sd.session.session_id);
+    expect(hub.find('POST', '/cameras/cam01/live')).toHaveLength(1);
+    auto.release(false);
+    expect(hub.find('DELETE', `/live-sessions/${sd.session.session_id}`)).toHaveLength(1);
+  });
+
   it('clears idle sessions on sign-out and prevents active sessions from returning to the cache', async () => {
     const hub = mockHub();
     const active = await acquireLiveSession('cam01');

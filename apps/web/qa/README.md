@@ -136,11 +136,15 @@ each browser context closes, the probe deletes the live sessions it opened.
   `camera-ptz-pinned`, `camera-offline`, `camera-clips-empty`, `camera-record-error`: the camera page
   with its side panel open and collapsed, its tabs, the movement pad floating, docked and pinned, an
   offline camera, a camera with no clips, and a failed recording request (mock only).
+- `camera-live-hd-quality` and `camera-live-degraded`: the focused view's HD quality control and the
+  SD fallback reason. These mock-only cases use canned upgrade responses; the real hub harness
+  suppresses upgrade writes.
 - `media`, `media-empty`, `events`, `exports`, `cameras`, `cameras-new`, `cameras-new-login`,
   `cameras-new-probe`, `cameras-new-save` (mock only), `cameras-import`, `camera-detail`, `users`,
   `users-create`, `system`, `not-found`: the other routes and their states. The add-camera form is
   shown at its login step, its probe step and its save step.
-- `settings-*`: each settings section.
+- `settings-*`: each settings section, including the admin-only live pool idle setting and pool
+  state table.
 - `live-pt-br`, `settings-general-pt-br`: the Portuguese interface, in the `locale` group.
 - `signin`: the sign-in screen, signed out.
 - `menu-side`, `menu-notify`, `menu-wall-drawer`: the side menu toggle, the notifications menu and the

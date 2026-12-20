@@ -58,11 +58,17 @@ interface Props {
    * native controls are replaced by the sound control, and `muted` and `controls` do not apply.
    */
   audioId?: string;
+  /** Overrides the stored sound preference for synchronized multi-profile playback. */
+  audioMuted?: boolean;
+  /** Hides the camera sound control while this profile is in the background. */
+  showAudioControl?: boolean;
   className?: string;
   /** Accessible text to show while reconnecting after the owning live session failed. */
   statusMessage?: string;
   /** Gives the parent the video element, for its own transport controls. */
   mediaRef?: (el: HTMLVideoElement | null) => void;
+  /** Called for decoded frames, or once on `playing` where frame callbacks are unavailable. */
+  onFrame?: (video: HTMLVideoElement) => void;
   /**
    * Called about once a second while playing, with the position in seconds of
    * playlist time and, when the playlist carries EXT-X-PROGRAM-DATE-TIME, the wall
@@ -129,7 +135,7 @@ export function backoffMs(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 15_000);
 }
 
-export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, statusMessage, mediaRef, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
+export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, audioMuted, showAudioControl = true, className, statusMessage, mediaRef, onFrame, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
   const tr = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const setVideo = useCallback(
@@ -142,9 +148,9 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
   const [status, setStatus] = useState<PlayerStatus>('loading');
   const [hasPlayed, setHasPlayed] = useState(false);
   // Callbacks change on every render; keep the latest in refs so the stream is not rebuilt.
-  const cb = useRef({ onTime, onFailure, onStatus, seekAt, onRunEnd });
+  const cb = useRef({ onTime, onFailure, onStatus, onFrame, seekAt, onRunEnd });
   useEffect(() => {
-    cb.current = { onTime, onFailure, onStatus, seekAt, onRunEnd };
+    cb.current = { onTime, onFailure, onStatus, onFrame, seekAt, onRunEnd };
   });
   // Audio presence of the stream, keyed by source so a new playlist starts with no answer yet.
   const [codecs, setCodecs] = useState<{ src: string; silent: boolean } | null>(null);
@@ -166,7 +172,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
   }, []);
   useEffect(() => () => clearTimeout(idleTimer.current), []);
   const soundBlocked = audible && blocked;
-  const effectiveMuted = audioId === undefined ? muted : !(audible && !blocked);
+  const effectiveMuted = audioMuted ?? (audioId === undefined ? muted : !(audible && !blocked));
 
   const enableSound = useCallback(() => {
     const video = videoRef.current;
@@ -220,6 +226,13 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     let resumeAt: number | null = cb.current.seekAt ?? null;
     // Set once this attempt has been moved to resumeAt, so the seek runs once per (re)build.
     let seeked = false;
+    let frameCallback: number | undefined;
+    const reportFrame = () => {
+      cb.current.onFrame?.(video);
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        frameCallback = video.requestVideoFrameCallback(reportFrame);
+      }
+    };
 
     const set = (s: PlayerStatus) => {
       setStatus(s);
@@ -243,6 +256,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       attempt = 0;
       mediaRecovered = false;
       setHasPlayed(true);
+      if (typeof video.requestVideoFrameCallback !== 'function') cb.current.onFrame?.(video);
       disarmStall();
       set('playing');
     };
@@ -274,6 +288,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     let runStartAt = Number.NEGATIVE_INFINITY;
     let nextRunAt: number | null = null;
     video.addEventListener('playing', onPlaying);
+    if (typeof video.requestVideoFrameCallback === 'function') frameCallback = video.requestVideoFrameCallback(reportFrame);
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('waiting', onWaiting);
     video.addEventListener('seeking', onSeeking);
@@ -419,6 +434,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       clearTimeout(retryTimer);
       disarmStall();
       video.removeEventListener('playing', onPlaying);
+      if (frameCallback !== undefined && typeof video.cancelVideoFrameCallback === 'function') video.cancelVideoFrameCallback(frameCallback);
       video.removeEventListener('timeupdate', onTimeUpdate);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('seeking', onSeeking);
@@ -457,7 +473,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
           {tr('player.noAudio')}
         </p>
       )}
-      {audioId !== undefined && (
+      {audioId !== undefined && showAudioControl && (
         <div className="absolute bottom-2 right-2 z-10">
           <AudioControl
             awake={awake}

@@ -1,5 +1,5 @@
 import { createLiveSession, deleteLiveSession, newSessionId } from '../api/client.ts';
-import type { LiveSession } from '../api/types.ts';
+import type { LiveProfilePreference, LiveSession } from '../api/types.ts';
 
 export const LIVE_SESSION_GRACE_MS = 10_000;
 
@@ -31,20 +31,25 @@ function endSession(session: LiveSession): void {
 }
 
 /** Take an idle session for exclusive playback, or create a new one for this viewer. */
-export async function acquireLiveSession(cameraId: string, signal?: AbortSignal): Promise<LiveSessionLease> {
+export async function acquireLiveSession(
+  cameraId: string,
+  signal?: AbortSignal,
+  profilePreference: LiveProfilePreference = 'sd',
+): Promise<LiveSessionLease> {
   const epoch = cacheEpoch;
-  let cached = idleSessions.get(cameraId);
+  const key = cameraId;
+  let cached = idleSessions.get(key);
   if (cached && cached.expiresAt <= Date.now()) {
     clearTimeout(cached.timer);
-    idleSessions.delete(cameraId);
+    idleSessions.delete(key);
     endSession(cached.session);
     cached = undefined;
   }
-  const entries = pendingSessions.get(cameraId) ?? [];
+  const entries = pendingSessions.get(key) ?? [];
   let pending: PendingSession;
   if (cached) {
     clearTimeout(cached.timer);
-    idleSessions.delete(cameraId);
+    idleSessions.delete(key);
     pending = {
       epoch,
       promise: Promise.resolve(cached.session),
@@ -53,7 +58,7 @@ export async function acquireLiveSession(cameraId: string, signal?: AbortSignal)
       orphanHandled: false,
     };
     entries.push(pending);
-    pendingSessions.set(cameraId, entries);
+    pendingSessions.set(key, entries);
   } else {
     const available = entries.find((entry) => entry.epoch === epoch && entry.abandoned && !entry.claimed);
     if (available) {
@@ -63,13 +68,13 @@ export async function acquireLiveSession(cameraId: string, signal?: AbortSignal)
     } else {
       pending = {
         epoch,
-        promise: createLiveSession(cameraId, newSessionId()),
+        promise: createLiveSession(cameraId, newSessionId(), undefined, profilePreference),
         claimed: true,
         abandoned: false,
         orphanHandled: false,
       };
       entries.push(pending);
-      pendingSessions.set(cameraId, entries);
+      pendingSessions.set(key, entries);
     }
   }
 
@@ -85,7 +90,7 @@ export async function acquireLiveSession(cameraId: string, signal?: AbortSignal)
     if (signal?.aborted) {
       if (!pending.claimed && !pending.orphanHandled) {
         pending.orphanHandled = true;
-        if (pending.epoch === cacheEpoch) cacheIdleSession(cameraId, session);
+        if (pending.epoch === cacheEpoch) cacheIdleSession(key, session);
         else endSession(session);
       }
       const error = new Error('Live session acquisition was aborted.');
@@ -94,12 +99,12 @@ export async function acquireLiveSession(cameraId: string, signal?: AbortSignal)
     }
   } catch (error) {
     const handedOff = error instanceof Error && error.name === 'AbortError' && pending.claimed;
-    if (!handedOff) removePending(cameraId, pending);
+    if (!handedOff) removePending(key, pending);
     throw error;
   } finally {
     signal?.removeEventListener('abort', onAbort);
   }
-  removePending(cameraId, pending);
+  removePending(key, pending);
 
   let released = false;
   return {
@@ -107,32 +112,32 @@ export async function acquireLiveSession(cameraId: string, signal?: AbortSignal)
     release(reusable = true) {
       if (released) return;
       released = true;
-      if (!reusable || epoch !== cacheEpoch || idleSessions.has(cameraId)) {
+      if (!reusable || epoch !== cacheEpoch || idleSessions.has(key)) {
         endSession(session);
         return;
       }
-      cacheIdleSession(cameraId, session);
+      cacheIdleSession(key, session);
     },
   };
 }
 
-function removePending(cameraId: string, pending: PendingSession): void {
-  const current = pendingSessions.get(cameraId)?.filter((entry) => entry !== pending) ?? [];
-  if (current.length > 0) pendingSessions.set(cameraId, current);
-  else pendingSessions.delete(cameraId);
+function removePending(key: string, pending: PendingSession): void {
+  const current = pendingSessions.get(key)?.filter((entry) => entry !== pending) ?? [];
+  if (current.length > 0) pendingSessions.set(key, current);
+  else pendingSessions.delete(key);
 }
 
-function cacheIdleSession(cameraId: string, session: LiveSession): void {
-  if (idleSessions.has(cameraId)) {
+function cacheIdleSession(key: string, session: LiveSession): void {
+  if (idleSessions.has(key)) {
     endSession(session);
     return;
   }
   const entry: CachedSession = { session, expiresAt: Date.now() + LIVE_SESSION_GRACE_MS, timer: setTimeout(() => {
-    if (idleSessions.get(cameraId) !== entry) return;
-    idleSessions.delete(cameraId);
+    if (idleSessions.get(key) !== entry) return;
+    idleSessions.delete(key);
     endSession(session);
   }, LIVE_SESSION_GRACE_MS) };
-  idleSessions.set(cameraId, entry);
+  idleSessions.set(key, entry);
 }
 
 /** End idle sessions on sign-out. Active leases see the epoch change when they release. */

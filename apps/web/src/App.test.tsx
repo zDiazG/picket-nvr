@@ -84,7 +84,7 @@ describe('session flow', () => {
     const live = hub.find('POST', '/cameras/cam01/live')[0];
     expect(live?.headers.get('X-CSRF-Token')).toBe(CSRF);
     const sessionId = (live?.body as { session_id: string }).session_id;
-    expect(loaded[0]).toBe(`/api/v1/live-sessions/${sessionId}/index.m3u8`);
+    expect(loaded[0]).toBe(`/api/v1/live-sessions/${sessionId}/sd/index.m3u8`);
     expect(configs[0]).toMatchObject({ lowLatencyMode: true });
   });
 
@@ -241,11 +241,15 @@ describe('live grid', () => {
     act(() => instances[0]!.emit('hlsError', { fatal: true, type: 'networkError', details: 'manifestLoadError', response: { code: 404 } }));
 
     await waitFor(() => expect(starts).toBe(2), { timeout: 4000 });
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/Retrying in \d+ s/));
+    const status = await waitFor(() => {
+      const message = screen.getAllByRole('status').find((element) => element.textContent?.includes('Hub is unavailable.'));
+      expect(message).toBeDefined();
+      return message!;
+    });
     expect(document.querySelector('video')).toBe(video);
     expect(video).toBeVisible();
-    expect(screen.getByRole('status').className).toContain('right-2');
-    expect(screen.getByRole('status').className).not.toContain('inset-0');
+    expect(status.className).toContain('right-2');
+    expect(status.className).not.toContain('inset-0');
     expect(hub.find('POST', '/cameras/cam01/live')).toHaveLength(2);
   });
 

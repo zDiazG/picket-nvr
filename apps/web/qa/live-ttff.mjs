@@ -137,7 +137,7 @@ async function runIteration(browser, base, account, number) {
     const method = request.method();
     const kind = method === 'POST' && /\/api\/v1\/cameras\/[^/]+\/live$/.test(url.pathname)
       ? 'post'
-      : method === 'GET' && /\/api\/v1\/live-sessions\/[^/]+\/live\.mp4$/.test(url.pathname)
+      : method === 'GET' && /\/api\/v1\/live-sessions\/[^/]+\/(?:sd\/)?live\.mp4$/.test(url.pathname)
         ? 'media'
         : null;
     if (kind) {

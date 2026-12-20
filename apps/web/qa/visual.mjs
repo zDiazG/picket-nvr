@@ -54,7 +54,7 @@ const LIMITS = {
 };
 /** Mock hub account. The mock's data is synthetic; a real hub needs PICKET_QA_USER and PICKET_QA_PASSWORD. */
 const MOCK_ACCOUNT = { user_name: 'demo', password: 'demo-password-123' };
-/** The only non-GET requests that reach a hub: start and end a live view. Nothing else reaches it. */
+/** The only non-GET requests that reach a hub: start and end SD-only live views. HD upgrades are stubbed below. */
 const ALLOWED_WRITES = [
   ['POST', /^\/api\/v1\/cameras\/[^/]+\/live$/],
   ['DELETE', /^\/api\/v1\/live-sessions\/[^/]+$/],
@@ -229,6 +229,19 @@ const expectOffline = async (page) => {
   });
   if (moved.some((d) => d > 0.2)) throw new ExpectFailed(`the video of an offline camera advanced by ${Math.max(...moved).toFixed(2)} s`);
 };
+const expectHdQuality = async (page) => {
+  await expectVisible(page, page.getByRole('status', { name: /HD is live/ }), 'the HD quality badge');
+  await expectVisible(page, page.getByLabel('Live quality'), 'the live quality selector');
+};
+const expectDegradedLive = async (page) => {
+  await expectVisible(page, page.getByRole('status', { name: /standard quality/ }), 'the SD quality badge');
+  await expectVisible(page, page.getByText('Storage is unreachable.'), 'the degraded source reason');
+};
+const expectLivePoolSettings = async (page) => {
+  await expectVisible(page, page.getByLabel('HD idle after no viewers'), 'the HD idle setting');
+  await expectVisible(page, page.getByText('Pool status', { exact: true }), 'the pool status section');
+  await expectVisible(page, page.getByText('cam01', { exact: true }), 'the camera pool list');
+};
 
 /** Each scenario: a route, the layouts it applies to, and setup steps run after the page settles.
  *  answers: requests the harness answers itself (a list of { method, path, status?, body?, edit? }).
@@ -387,6 +400,21 @@ const SCENARIOS = [
   { id: 'live-keyboard', group: 'a11y', route: '/', setup: async (page) => { for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); } },
   { id: 'live-motion', group: 'a11y', route: '/', motion: 'no-preference' },
   { id: 'camera', group: 'camera', route: `/camera/${CAM_FRONT}` },
+  {
+    id: 'camera-live-hd-quality', group: 'camera', route: `/camera/${CAM_FRONT}`, mockOnly: true,
+    layouts: ['classic'], viewports: ['1440x900', '390x844'], init: { [`picket.live-profile.${DEMO_USER_ID}`]: 'hd' },
+    answers: [
+      { method: 'POST', path: `/api/v1/cameras/${CAM_FRONT}/live`, edit: (session) => ({ ...session, profile_preference: 'hd', hd_state: 'starting' }) },
+      { method: 'POST', path: /^\/api\/v1\/live-sessions\/[^/]+\/upgrade$/, edit: (upgrade) => ({ ...upgrade, hd_state: 'ready', hd_reason: null }) },
+    ],
+    expect: expectHdQuality,
+  },
+  {
+    id: 'camera-live-degraded', group: 'camera', route: `/camera/${CAM_FRONT}`, mockOnly: true,
+    layouts: ['classic'], viewports: ['1440x900', '390x844'], init: { [`picket.live-profile.${DEMO_USER_ID}`]: 'sd' },
+    answers: [{ method: 'POST', path: `/api/v1/cameras/${CAM_FRONT}/live`, edit: (session) => ({ ...session, profile_preference: 'sd', hd_state: 'unavailable', source: 'hub_direct', degraded_reason: 'storage_unreachable' }) }],
+    expect: expectDegradedLive,
+  },
   { id: 'camera-offline', group: 'camera', route: `/camera/${CAM_GARAGE}`, allowStatus: [503], answers: [{ method: 'GET', path: `/api/v1/cameras/${CAM_GARAGE}`, edit: offline(CAM_GARAGE, true) }, nodeDownLive(CAM_GARAGE)], expect: expectOffline },
   { id: 'camera-clips-empty', group: 'camera', route: `/camera/${CAM_FRONT}`, answers: [{ method: 'GET', path: CLIPS_PATH, body: { clips: [], next_cursor: null } }, NO_EVENTS, NO_EXPORTS], setup: showClipsPanel, expect: expectNoClipsCamera },
   { id: 'camera-collapsed', group: 'camera', route: `/camera/${CAM_FRONT}`, layouts: ['workspace'], setup: async (page) => must(await clickIfPresent(page, page.getByRole('button', { name: 'Show or hide the camera panels' })), 'the side panel toggle') },
@@ -452,6 +480,7 @@ const SCENARIOS = [
   { id: 'settings-account', group: 'settings', route: '/settings/account' },
   { id: 'settings-sign-up', group: 'settings', route: '/settings/sign-up' },
   { id: 'settings-nodes', group: 'settings', route: '/settings/nodes' },
+  { id: 'settings-live-pools', group: 'settings', route: '/settings/live', layouts: ['classic'], viewports: ['1440x900', '390x844'], expect: expectLivePoolSettings },
   { id: 'live-pt-br', group: 'locale', route: '/', locale: 'pt-BR' },
   { id: 'settings-general-pt-br', group: 'locale', route: '/settings/general', locale: 'pt-BR' },
   { id: 'system', group: 'system', route: '/system' },
@@ -527,6 +556,7 @@ function buildCases(opts) {
       if (s.layouts && !s.layouts.includes(layout)) continue;
       for (const theme of opts.themes) {
         for (const viewport of opts.viewports) {
+          if (s.viewports && !s.viewports.includes(viewport.name)) continue;
           cases.push({ scenario: s, layout, theme, viewport });
         }
       }
@@ -1083,6 +1113,27 @@ async function runCase(browser, opts, c, shotsDir) {
         }
         if (answer.raw) return route.fulfill({ status: answer.status ?? 200, contentType: answer.raw.type, body: answer.raw.bytes });
         return route.fulfill({ status: answer.status ?? 200, contentType: 'application/json', body: JSON.stringify(answer.body ?? {}) });
+      }
+      const upgradePath = /^\/api\/v1\/live-sessions\/([^/]+)\/upgrade$/.exec(path);
+      if (req.method() === 'POST' && upgradePath) {
+        const sessionId = upgradePath[1];
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            hd_state: 'unavailable',
+            retry_after_ms: 0,
+            hd_path: `/api/v1/live-sessions/${sessionId}/hd`,
+            hd_playlist_path: `/api/v1/live-sessions/${sessionId}/hd/index.m3u8`,
+            hd_reason: 'pool_disabled',
+            source: 'storage',
+            degraded_reason: null,
+          }),
+        });
+      }
+      if (req.method() === 'POST' && /^\/api\/v1\/cameras\/[^/]+\/live$/.test(path)) {
+        const body = req.postDataJSON();
+        return route.continue({ postData: JSON.stringify({ ...body, profile_preference: 'sd' }) });
       }
       if (req.method() !== 'GET') {
         // Opening and closing a live view are reads of the video: the player cannot show a camera without them.

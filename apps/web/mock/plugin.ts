@@ -158,6 +158,8 @@ export function mockHub(): Plugin {
     process.env.PICKET_MOCK_REAUTH === '1',
   );
   const liveReaders = new Map<string, Set<ServerResponse>>();
+  const liveSessions = new Map<string, Record<string, unknown>>();
+  let liveHdIdleSeconds = 10800;
   if (ROLE === 'viewer') {
     const demo = accounts.users[0];
     if (demo) demo.grants = CAMERAS.map((c) => ({ camera_id: c.id, actions: ['view_live', 'view_archive'] }));
@@ -282,6 +284,41 @@ export function mockHub(): Plugin {
         if (!allowedHere) return err(res, 403, 'forbidden', 'Your role may not do this.');
         return send(res, 200, body());
       };
+
+      if (path === '/settings/live' && method === 'GET') {
+        if (!adminOnly) return err(res, 403, 'forbidden', 'Your role may not do this.');
+        return send(res, 200, { hd_idle_seconds: liveHdIdleSeconds });
+      }
+      if (path === '/settings/live' && method === 'PUT') {
+        if (!adminOnly) return err(res, 403, 'forbidden', 'Your role may not do this.');
+        accounts.requireRecent(session);
+        const body = await readJson(req);
+        const seconds = body.hd_idle_seconds;
+        if (!Number.isInteger(seconds) || (seconds !== 0 && ((seconds as number) < 300 || (seconds as number) > 604800))) {
+          return err(res, 422, 'invalid_field', 'hd_idle_seconds must be 0 or between 300 and 604800.');
+        }
+        liveHdIdleSeconds = seconds as number;
+        return send(res, 200, { hd_idle_seconds: liveHdIdleSeconds });
+      }
+      if (path === '/live-pools' && method === 'GET') {
+        if (!adminOnly) return err(res, 403, 'forbidden', 'Your role may not do this.');
+        const pools = visibleCameras(user).map((camera) => {
+          const sessions = [...liveSessions.values()].filter((item) => item.camera_id === camera.id);
+          const hd = sessions.find((item) => item.hd_state === 'ready' || item.hd_state === 'starting' || item.hd_state === 'unavailable');
+          return {
+            camera_id: camera.id,
+            sd_state: sessions.length ? 'ready' : 'idle',
+            sd_viewers: sessions.length,
+            hd_state: hd?.hd_state ?? 'idle',
+            hd_viewers: sessions.filter((item) => item.hd_state === 'ready').length,
+            hd_idle_seconds: liveHdIdleSeconds,
+            hd_last_viewer_utc: sessions.length ? iso(Date.now()) : null,
+            hd_idle_deadline_utc: sessions.length || liveHdIdleSeconds === 0 ? null : iso(Date.now() + liveHdIdleSeconds * 1000),
+            hd_reason: hd?.hd_reason ?? null,
+          };
+        });
+        return send(res, 200, { pools });
+      }
 
       // Appearance and per-user settings: stored in memory, motion, time zone and capture defaults kept
       // when a write omits them.
@@ -543,16 +580,39 @@ export function mockHub(): Plugin {
         if (sub === '/live' && method === 'POST') {
           const b = await readJson(req);
           const id = typeof b.session_id === 'string' ? b.session_id : randomUUID();
-          return send(res, 201, {
+          const preference = b.profile_preference === 'sd' || b.profile_preference === 'hd' ? b.profile_preference : 'auto';
+          const configuredState = process.env.PICKET_MOCK_HD_STATE;
+          const hdState = preference === 'sd'
+            ? 'idle'
+            : configuredState === 'starting' || configuredState === 'unavailable' ? configuredState : 'ready';
+          const source = process.env.PICKET_MOCK_LIVE_SOURCE === 'hub_direct' ? 'hub_direct' : 'storage';
+          const degraded = process.env.PICKET_MOCK_DEGRADED_REASON === 'storage_live_unavailable' ? 'storage_live_unavailable'
+            : process.env.PICKET_MOCK_DEGRADED_REASON === 'storage_unreachable' ? 'storage_unreachable' : null;
+          const answer = {
             session_id: id,
             camera_id: camera.id,
             container: 'fmp4',
-            video_codec: 'h264',
+            profile_preference: preference,
+            sd_video_codec: 'h264',
+            hd_video_codec: 'h264',
+            audio_codec: 'aac',
+            audio_sample_rate_hz: 48000,
+            audio_channels: 1,
+            sd_path: `/api/v1/live-sessions/${id}/sd`,
+            hd_path: `/api/v1/live-sessions/${id}/hd`,
+            sd_playlist_path: `/api/v1/live-sessions/${id}/sd/index.m3u8`,
+            hd_playlist_path: `/api/v1/live-sessions/${id}/hd/index.m3u8`,
+            hd_state: hdState,
+            hd_reason: hdState === 'unavailable' ? 'camera_hd_down' : null,
+            source,
+            degraded_reason: degraded,
             expires_utc: iso(Date.now() + 3600_000),
             connect_path: `/api/v1/live-sessions/${id}`,
-            playlist_path: `/api/v1/live-sessions/${id}/index.m3u8`,
+            playlist_path: `/api/v1/live-sessions/${id}/sd/index.m3u8`,
             recheck_seconds: 30,
-          });
+          };
+          liveSessions.set(id, { ...answer, upgrade_checks: 0 });
+          return send(res, 201, answer);
         }
         // The mock keeps no clips, so the list is empty (the state of a hub with none), not a 501.
         if (sub === '/clips' && method === 'GET') return send(res, 200, { clips: [], next_cursor: null });
@@ -576,27 +636,62 @@ export function mockHub(): Plugin {
         }
       }
 
-      const live = /^\/live-sessions\/([^/]+)(?:\/(index\.m3u8|live\.mp4))?$/.exec(path);
-      if (live && method === 'DELETE' && !live[2]) {
-        for (const reader of liveReaders.get(live[1]!) ?? []) reader.end();
-        liveReaders.delete(live[1]!);
+      const liveSession = /^\/live-sessions\/([^/]+)$/.exec(path);
+      if (liveSession && method === 'GET') {
+        const value = liveSessions.get(liveSession[1]!);
+        return value ? send(res, 200, value) : err(res, 404, 'not_found', 'No live session.');
+      }
+      if (liveSession && method === 'DELETE') {
+        for (const [key, readers] of liveReaders) {
+          if (!key.startsWith(`${liveSession[1]!}/`)) continue;
+          for (const reader of readers) reader.end();
+          liveReaders.delete(key);
+        }
+        liveSessions.delete(liveSession[1]!);
         return send(res, 204);
       }
-      if (live && method === 'GET' && live[2] === 'index.m3u8') {
+      const upgrade = /^\/live-sessions\/([^/]+)\/upgrade$/.exec(path);
+      if (upgrade && method === 'POST') {
+        const value = liveSessions.get(upgrade[1]!);
+        if (!value) return err(res, 404, 'not_found', 'No live session.');
+        if (value.profile_preference === 'sd') return err(res, 409, 'profile_pinned', 'This session is pinned to SD.');
+        let state = value.hd_state;
+        if (state === 'starting') {
+          const checks = Number(value.upgrade_checks ?? 0) + 1;
+          value.upgrade_checks = checks;
+          if (checks >= 2) {
+            state = 'ready';
+            value.hd_state = state;
+            value.hd_reason = null;
+          }
+        }
+        return send(res, 200, {
+          hd_state: state,
+          retry_after_ms: state === 'starting' ? 500 : 0,
+          hd_path: value.hd_path,
+          hd_playlist_path: value.hd_playlist_path,
+          hd_reason: value.hd_reason,
+          source: value.source,
+          degraded_reason: value.degraded_reason,
+        });
+      }
+      const live = /^\/live-sessions\/([^/]+)\/(sd|hd)\/(index\.m3u8|live\.mp4)$/.exec(path);
+      if (live && method === 'GET' && live[3] === 'index.m3u8') {
         const first = Math.floor(Date.now() / 1000 / SEG_SECONDS);
         return send(res, 200, m3u8(first, 4, { live: true }), { 'Cache-Control': 'no-store' });
       }
-      if (live && method === 'GET' && live[2] === 'live.mp4') {
+      if (live && method === 'GET' && live[3] === 'live.mp4') {
         const file = join(MEDIA_DIR, 'live.mp4');
         if (!existsSync(file)) return err(res, 404, 'not_found', 'Run `npm run mock:media` to create the test video.');
         res.setHeader('Content-Type', 'video/mp4');
         res.setHeader('Cache-Control', 'no-store');
-        const readers = liveReaders.get(live[1]!) ?? new Set<ServerResponse>();
+        const key = `${live[1]!}/${live[2]!}`;
+        const readers = liveReaders.get(key) ?? new Set<ServerResponse>();
         readers.add(res);
-        liveReaders.set(live[1]!, readers);
+        liveReaders.set(key, readers);
         res.once('close', () => {
           readers.delete(res);
-          if (readers.size === 0) liveReaders.delete(live[1]!);
+          if (readers.size === 0) liveReaders.delete(key);
         });
         return res.write(readFileSync(file));
       }

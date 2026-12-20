@@ -144,8 +144,28 @@ describe('role gating of direct links', () => {
       'Account',
       'Sign-up',
       'Nodes',
+      'Live pools',
     ]);
     expect(await screen.findByText(/Picket 0\.5\.0/)).toBeInTheDocument();
+  });
+
+  it('saves the HD idle period and shows pool state to an admin', async () => {
+    const user = userEvent.setup();
+    const hubApi = hub(['admin'], {
+      'GET /settings/live': () => json(200, { hd_idle_seconds: 10800 }),
+      'GET /live-pools': () => json(200, { pools: [{
+        camera_id: 'cam01', sd_state: 'ready', sd_viewers: 1, hd_state: 'idle', hd_viewers: 0,
+        hd_idle_seconds: 10800, hd_last_viewer_utc: null, hd_idle_deadline_utc: null, hd_reason: null,
+      }] }),
+      'PUT /settings/live': ({ body }) => json(200, body),
+    });
+    mount('#/settings/live');
+    const idle = await screen.findByRole('combobox', { name: 'HD idle after no viewers' });
+    expect(await screen.findByText('Ready')).toBeInTheDocument();
+    await user.selectOptions(idle, '21600');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Live pool setting saved.');
+    expect(hubApi.find('PUT', '/settings/live')[0]?.body).toEqual({ hd_idle_seconds: 21600 });
   });
 });
 

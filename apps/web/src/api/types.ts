@@ -18,6 +18,13 @@ export type LiveSessionRequest = S['LiveSessionRequest'];
  * `/live.mp4` (MSE), or from `playlist_path` (HLS, for hls.js).
  */
 export type LiveSession = S['LiveSession'];
+export type LiveUpgrade = S['LiveUpgrade'];
+export type LiveSettings = S['LiveSettings'];
+export type LivePools = S['LivePools'];
+export type LivePool = LivePools['pools'][number];
+export type LiveProfilePreference = LiveSessionRequest['profile_preference'];
+export type LiveUnavailableReason = S['LiveUnavailableReason'];
+export type LiveDegradedReason = S['LiveDegradedReason'];
 
 export type SetupState = S['SetupState'];
 export type SetupAdmin = S['SetupAdmin'];
