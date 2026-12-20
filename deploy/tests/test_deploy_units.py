@@ -215,9 +215,7 @@ class RuntimeWatchdogPlanTests(unittest.TestCase):
         device.touch()
         item = plan._watchdog_item(enabled, self.sandbox.host)
         self.assertEqual(item.state, "change")
-        self.assertEqual(item.steps[-1].verb, "systemctl")
-        self.assertEqual(item.steps[-1].args, ("daemon-reexec",))
-        self.assertIn("RuntimeWatchdogSec=30s", item.steps[-2].args[1].content)
+        self.assertEqual([(s.verb, s.args) for s in item.steps], [("write-watchdog", ("on",))])
 
     def test_disabling_an_existing_setting_writes_zero(self) -> None:
         target = self.sandbox.host.real(plan.WATCHDOG_DROPIN)
@@ -225,8 +223,21 @@ class RuntimeWatchdogPlanTests(unittest.TestCase):
         target.write_text("[Manager]\nRuntimeWatchdogSec=30s\n")
         item = plan._watchdog_item(self.desc, self.sandbox.host)
         self.assertEqual(item.state, "change")
-        self.assertNotIn("RuntimeWatchdogSec=30s", item.steps[-2].args[1].content)
-        self.assertEqual(item.steps[-1].args, ("daemon-reexec",))
+        self.assertEqual([(s.verb, s.args) for s in item.steps], [("write-watchdog", ("off",))])
+
+    def test_root_helper_writes_only_the_fixed_watchdog_dropin(self) -> None:
+        helper = self.sandbox.helper
+        calls = []
+        helper._run = lambda argv: calls.append(argv)
+        self.assertEqual(helper.verb_write_watchdog("on"), "done")
+        written = helper.real(plan.WATCHDOG_DROPIN)
+        self.assertEqual(written.read_text(), "[Manager]\nRuntimeWatchdogSec=30s\n")
+        self.assertEqual(calls, [["systemctl", "daemon-reexec"]])
+        helper.verb_write_watchdog("off")
+        self.assertNotIn("RuntimeWatchdogSec=30s", written.read_text())
+        with self.assertRaises(self.sandbox.helper_module.Refused):
+            helper.verb_write_watchdog("60s")
+        self.assertEqual(self.sandbox.helper_module.WATCHDOG_DROPIN, plan.WATCHDOG_DROPIN)
 
 
 if __name__ == "__main__":
