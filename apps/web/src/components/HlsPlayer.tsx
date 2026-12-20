@@ -470,7 +470,7 @@ export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, co
       {src && status !== 'playing' && (
         <div
           className={hasPlayed
-            ? 'pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-2 rounded-control bg-black/70 px-2 py-1 text-xs text-white'
+            ? 'pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-2 rounded-control bg-black px-2 py-1 text-xs text-white'
             : 'pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-neutral-900 text-sm text-white/80'}
           role="status"
           aria-live="polite"

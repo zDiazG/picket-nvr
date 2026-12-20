@@ -314,7 +314,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
         </span>
       )}
       {session && (degraded || source === 'hub_direct') && (
-        <span className="absolute left-2 top-9 z-20 rounded-control bg-amber-900/90 px-2 py-1 text-xs text-white" role="status" title={degraded ?? tr('live.source.hubDirect')}>
+        <span className="absolute left-2 top-9 z-20 rounded-control bg-amber-950 px-2 py-1 text-xs text-white" role="status" title={degraded ?? tr('live.source.hubDirect')}>
           {degraded ?? tr('live.source.hubDirect')}
         </span>
       )}

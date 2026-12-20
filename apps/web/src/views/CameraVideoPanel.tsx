@@ -62,7 +62,7 @@ export function CameraVideoPanel({ id, clip, archive, src, opening, recording, s
           <span className="sr-only">{tr('live.preference.label')}</span>
           <select
             aria-label={tr('live.preference.label')}
-            className="bg-transparent text-white outline-none"
+            className="min-h-11 bg-transparent text-white outline-none"
             value={profilePreference}
             onChange={(event) => setProfilePreference(event.target.value as typeof profilePreference)}
           >
