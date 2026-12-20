@@ -39,6 +39,11 @@ class HealthServer:
             def log_message(self, *_args) -> None:
                 pass
 
+            def setup(self) -> None:
+                self.request.settimeout(3.0)
+                self.request.do_handshake()
+                super().setup()
+
             def reply(self, status: int, body: dict) -> None:
                 data = json.dumps(body, separators=(",", ":")).encode("utf-8")
                 self.send_response(status)
@@ -56,9 +61,15 @@ class HealthServer:
                     return self.reply(404, {"code": "not_found", "message": "not found"})
                 self.reply(200, health_getter())
 
-        self.server = ThreadingHTTPServer((config.listen.address, config.listen.port), Handler)
+        class Server(ThreadingHTTPServer):
+            def handle_error(self, request, client_address) -> None:
+                import sys
+                if not isinstance(sys.exception(), (ssl.SSLError, TimeoutError, OSError)):
+                    super().handle_error(request, client_address)
+
+        self.server = Server((config.listen.address, config.listen.port), Handler)
         self.server.daemon_threads = True
-        self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+        self.server.socket = context.wrap_socket(self.server.socket, server_side=True, do_handshake_on_connect=False)
         self.thread: threading.Thread | None = None
 
     def start(self) -> None:

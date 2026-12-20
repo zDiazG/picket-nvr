@@ -70,10 +70,11 @@ Every privileged step goes through `deploy/picket-root-helper`. See
 - **Fallback recording.** Set `fallback_only = true` on selected camera entries in
   `/etc/picket/vision.toml`. They stay idle while storage answers and begin recording the main
   stream with AAC audio after `spool.fallback_after_seconds` of failed health checks, 120 seconds
-  by default. `fallback_sessions = 1` is the per-camera additional camera-session budget;
-  `fallback_sessions = 0` disables fallback. The configured Vision source is shared with Hub live
-  playback through the loopback restreamer. When storage returns, capture overlaps by one segment
-  while the spool drains, then stops.
+  by default. `fallback_sessions` accepts `0` or `1` as the per-camera additional camera-session
+  budget; `0` disables fallback. The configured Vision source is shared with Hub live
+  playback through the loopback restreamer when the Hub's `live.fallback_urls` maps that camera to
+  the Vision RTSP source. When storage returns, capture records one more segment for overlap, then
+  stops; spool uploads can finish later.
 - **Hub health display.** When Vision runs on the same machine as Hub, put its loopback HTTPS URL
   and node ID in the Hub role descriptor as `vision_url` and `vision_node_id`. The Hub health poll
   exposes the Vision snapshot and fallback states under the node routes and node health overview.

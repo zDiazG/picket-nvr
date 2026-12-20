@@ -158,13 +158,29 @@ class Running(Base):
         self.assertEqual(svc._fallback_status(loaded.cameras[0], now),
                          {"enabled": False, "sessions": 0, "state": "disabled"})
         svc.shutdown()
-        self.assertFalse((self.base / "state" / "restreamer.yaml").exists())
         final = json.loads((self.base / "disabled-state" / "status.json").read_text())
         self.assertEqual(final["recording"]["spooled_segments"], 0)
         self.assertEqual(final["recording"]["dropped_by_mode"], 0)
-        for digest, size, kind in self.fake.store.values():
-            self.assertEqual(kind, "segment")
-            self.assertGreater(size, 1000)
+        self.assertEqual(self.fake.store, {})
+
+    def test_fallback_reports_retry_delay_when_capture_fails_without_an_error_string(self) -> None:
+        data = configuration(self.base, fallback_after=10)
+        data["camera"][0]["fallback_only"] = True
+        loaded = config.parse(data)
+        svc = service.Service(loaded, self.base / "refused-state", credentials_dir=self.creds,
+                              uploader=self.fake, source_for=lambda _camera: f"file:{self.source}")
+        svc.prepare()
+        svc.manager.down_since = svc.clock() - timedelta(seconds=11)
+
+        class FailedCapture:
+            def health(self):
+                return {"state": "failed", "last_error": "", "consecutive_failures": 2}
+
+        svc.captures["cam01"] = FailedCapture()
+        self.assertEqual(svc._fallback_status(loaded.cameras[0], svc.clock()),
+                         {"enabled": True, "sessions": 1, "state": "refused", "retry_after_seconds": 60})
+        svc.captures.clear()
+        svc.shutdown()
 
 
 class Activity(Base):

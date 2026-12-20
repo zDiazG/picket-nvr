@@ -32,8 +32,9 @@ Built and tested:
 - **Storage outage recording.** A camera marked `fallback_only = true` remains idle while storage
   answers. After `spool.fallback_after_seconds` of failed health checks, the vision node captures
   its main stream with AAC audio and writes bounded segments to the existing spool. When storage
-  returns, it keeps capture open for one segment while the spool drains, then stops it. The
-  per-camera `fallback_sessions` budget defaults to one and accepts zero to disable fallback.
+  returns, it keeps capture open for one segment, then stops it; spool uploads can finish later.
+  The per-camera `fallback_sessions` setting accepts 0 or 1 and defaults to 1; zero disables
+  fallback.
 - **Health endpoint.** `GET /v1/health` serves the latest `status.json` snapshot over mutual TLS.
   It accepts a client identity with the `hub` role and exposes fallback state, retry delay,
   spool usage, and open alert count.

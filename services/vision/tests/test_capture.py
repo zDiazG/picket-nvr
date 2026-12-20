@@ -235,6 +235,7 @@ class RealFfmpeg(unittest.TestCase):
     def test_the_audio_filter_is_part_of_the_command(self) -> None:
         command = capture.build_command("file:/x.mkv", capture.CaptureSettings(), Path("/s"), "run", Path("/s/l.csv"))
         self.assertEqual(command[command.index("-af") + 1], capture.AUDIO_FILTER)
+        self.assertLess(command.index("-af"), command.index("aac"))
 
     def test_fallback_capture_requires_an_audio_stream(self) -> None:
         command = capture.build_command("file:/x.mkv", capture.CaptureSettings(require_audio=True),

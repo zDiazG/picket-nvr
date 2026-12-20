@@ -204,7 +204,7 @@ class Service:
         health = capture.health()
         if self.manager and self.manager.down_since is None and camera.id in self.fallback_recovered_at:
             result["state"] = "draining"
-        elif health["state"] in ("backoff", "stalled", "failed") and health["last_error"]:
+        elif health["state"] in ("backoff", "stalled", "failed"):
             result["state"] = "refused"
             result["retry_after_seconds"] = min(300, max(30, 30 * 2 ** max(0, health["consecutive_failures"] - 1)))
         else:
