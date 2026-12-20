@@ -14,10 +14,10 @@
   --tok-muted: #566274;
   --tok-accent: #0b63d1;
   --tok-accent-text: #ffffff;
-  --tok-danger: #c0302d;
-  --tok-ok: #1f9d55;
-  --rec: #15803d;
-  --unc: #c98a00;
+  --tok-danger: #b02a26;
+  --tok-ok: #17784a;
+  --rec: #13703a;
+  --unc: #8a5d00;
   --gap: #e2a3a3;
   --cont: #0f766e;
   color-scheme: light;
@@ -54,10 +54,10 @@
   --tok-muted: #566274;
   --tok-accent: #0b63d1;
   --tok-accent-text: #ffffff;
-  --tok-danger: #c0302d;
-  --tok-ok: #1f9d55;
-  --rec: #15803d;
-  --unc: #c98a00;
+  --tok-danger: #b02a26;
+  --tok-ok: #17784a;
+  --rec: #13703a;
+  --unc: #8a5d00;
   --gap: #e2a3a3;
   --cont: #0f766e;
   color-scheme: light;
@@ -116,6 +116,11 @@
   --control-sm: 1.75rem;
   --control-md: 2rem;
   --control-lg: 2.75rem;
+}
+
+/* Top bar height. The header is this tall; the side menu and the wall start below it. */
+:root {
+  --chrome-h: 3rem;
 }
 
 /* Grid minimums. The live wall uses --tile-min; lists of clips, events and health cards use --card-min. */
@@ -223,10 +228,13 @@ body {
   gap: var(--space-4);
 }
 
-/* Tile grid: the gap follows the density. Used by the live wall. */
+/* Tile grid: the gap follows the density. Used by the live list, the workspace strip and the wall.
+   auto-fit, not auto-fill: empty tracks collapse, so one or two tiles take the full row instead of
+   leaving the rest of it empty. */
 .tile-grid {
   display: grid;
   gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr));
 }
 
 /* Shared controls, kept small and dense. */
@@ -257,6 +265,14 @@ body {
   border-color: var(--accent);
   color: var(--accent-fg);
   font-weight: 600;
+}
+/* A disabled primary button looks like the other disabled buttons: a quiet surface with muted text, not
+   the accent dimmed (which left its label low in contrast). The reason for the block sits next to it. */
+.btn-primary:disabled {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--muted);
+  opacity: 1;
 }
 .field {
   width: 100%;
@@ -299,6 +315,29 @@ body {
   }
 }
 [data-motion-interface='off'] .reveal {
+  animation: none;
+}
+
+/* The theme icon turns and fades in 200 ms each time the theme changes. It follows the same switches as .reveal. */
+.theme-swap {
+  animation: theme-swap 200ms ease-out;
+}
+@keyframes theme-swap {
+  from {
+    opacity: 0;
+    transform: rotate(-60deg) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion-interface]) .theme-swap {
+    animation: none;
+  }
+}
+[data-motion-interface='off'] .theme-swap {
   animation: none;
 }
 
@@ -478,15 +517,42 @@ input[type='date']::-webkit-calendar-picker-indicator:focus-visible {
   aspect-ratio: 1 / 1;
 }
 
-/* Touch targets: player, PTZ and transport controls are at least 44 px on phones and touch screens.
-   The .btn.hit pair beats the size modifiers on touch, so a small control stays a touch target there. */
+/* Touch targets: player, PTZ, capture and transport controls are at least 44 px below 1024 px (tablets and
+   phones) and on touch screens. The .btn.hit pair beats the size modifiers there, so a small control stays a
+   touch target. Above 1024 px with a fine pointer the density sizes apply. */
 .hit {
   min-width: 2.75rem;
 }
-@media (max-width: 639px), (pointer: coarse) {
+@media (max-width: 1023px), (pointer: coarse) {
   .btn.hit,
-  .field.hit {
+  .field.hit,
+  .record-button.hit,
+  .rec-button.hit,
+  .hit {
     min-height: var(--control-lg);
+  }
+  .hit {
+    min-width: var(--control-lg);
+  }
+  /* The top bar's own buttons (menu, notifications, sign out) are touch targets too. */
+  .app-header .btn,
+  .menu-toggle {
+    min-width: var(--control-lg);
+    min-height: var(--control-lg);
+  }
+  /* Every button, select and disclosure a finger reaches, not only the ones marked .hit. */
+  .btn,
+  .btn-xs,
+  .btn-sm,
+  select.rounded-control,
+  details > summary {
+    min-height: var(--control-lg);
+  }
+  /* A short label ("All", "Live") is narrow; the width is the other half of the 44 px target. */
+  .btn,
+  .btn-xs,
+  .btn-sm {
+    min-width: var(--control-lg);
   }
 }
 
@@ -527,5 +593,40 @@ input[type='date']::-webkit-calendar-picker-indicator:focus-visible {
     font-size: var(--text-1);
     text-transform: uppercase;
     color: var(--muted);
+  }
+}
+
+/* A docked pad on a phone sits at the right edge, in the centre or at the left edge (data-side, set by the
+   pad's toggle). Three tracks keep the pad's place fixed: the pad takes its own track, and the tracks it does not
+   use stay empty as the reserved slot. The presets, when the camera has them, run on a row of their own below. */
+.ptz-dock-toggle {
+  display: none;
+}
+@media (max-width: 639px) {
+  .ptz-dock-toggle {
+    display: inline-flex;
+  }
+  .ptz-row[data-side] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 9rem minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-3);
+  }
+  .ptz-row[data-side] > .ptz-pad {
+    grid-row: 1;
+    grid-column: 3;
+    justify-self: end;
+  }
+  .ptz-row[data-side='centre'] > .ptz-pad {
+    grid-column: 2;
+    justify-self: center;
+  }
+  .ptz-row[data-side='left'] > .ptz-pad {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .ptz-row[data-side] > .ptz-presets {
+    grid-row: 2;
+    grid-column: 1 / -1;
   }
 }

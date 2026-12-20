@@ -22,7 +22,7 @@ export function SettingsPage() {
     <>
       <PageHeader>{t('nav.settings')}</PageHeader>
       <div className="settings-grid grid gap-4 md:grid-cols-[13rem_1fr]">
-        <nav aria-label={t('nav.settings')} className="settings-nav flex flex-wrap gap-1 md:flex-col">
+        <nav aria-label={t('nav.settings')} className="settings-nav flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
           {sections.map((s) => (
             <NavLink
               key={s.id}

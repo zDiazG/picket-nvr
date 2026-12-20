@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useAuth } from '../../auth.tsx';
 import { Card } from '../../components/ResourceView.tsx';
-import { useSidebar, type SidebarMode } from '../../lib/sidebar.ts';
+import { useSidebar, useWide, type SidebarMode } from '../../lib/sidebar.ts';
 import { useAppearance } from '../../appearance/provider.tsx';
+import { useVariant } from '../../hooks/useVariant.ts';
 import { LAYOUTS, type Density, type PageLayout } from '../../appearance/builtins.ts';
 import { DENSITIES, DENSITY_KEY, LAYOUT_KEY, InstanceAppearanceSettings, PaletteEditor } from '../InstanceAppearanceSettings.tsx';
 import { describeHubError } from '../../lib/errors.ts';
@@ -21,12 +22,17 @@ export function SidebarSetting() {
   const t = useT();
   const { state } = useAuth();
   const sidebar = useSidebar(state.status === 'ready' ? state.me.id : null);
-  const { resolved } = useAppearance();
-  // The workspace layout puts the navigation in a top bar, so the side menu setting has no effect there.
-  const inWorkspace = resolved.layout === 'workspace';
+  // The setting shapes the labelled sidebar and the rail, which this screen draws only from 1024 px wide
+  // and only in the classic layout. Phones and narrower screens draw the drawer, and the workspace
+  // layout draws the top bar, so the setting is off there. The layout is the one this screen renders,
+  // not the account's choice: a phone shows classic whatever the account picked.
+  const shown = useVariant();
+  const wide = useWide();
+  const inWorkspace = shown === 'workspace';
+  const off = inWorkspace || !wide;
   return (
     <Card title={t('settings.sidebar.title')}>
-      <fieldset className="stack-2" disabled={inWorkspace}>
+      <fieldset className="stack-2" disabled={off}>
         <legend className="sr-only">{t('settings.sidebar.title')}</legend>
         {SIDEBAR_CHOICES.map((c) => (
           <label key={c.mode} className="flex items-start gap-2">
@@ -38,7 +44,7 @@ export function SidebarSetting() {
           </label>
         ))}
       </fieldset>
-      {inWorkspace && <p className="mt-2 text-xs text-muted">{t('settings.sidebar.workspaceHint')}</p>}
+      {off && <p className="mt-2 text-xs text-muted">{t(inWorkspace ? 'settings.sidebar.workspaceHint' : 'settings.sidebar.narrowHint')}</p>}
       <p className="mt-2 text-xs text-muted">{t('settings.sidebar.note')}</p>
     </Card>
   );

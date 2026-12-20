@@ -4,6 +4,8 @@
 
 - [Before you start](#before-you-start)
 - [Sign in](#sign-in)
+  - [The header and the account menu](#the-header-and-the-account-menu)
+  - [Sign out](#sign-out)
 - [First admin setup](#first-admin-setup)
 - [Live view](#live-view)
 - [Recordings and the timeline](#recordings-and-the-timeline)
@@ -86,7 +88,36 @@ If an admin set a temporary password for your account, the hub asks you to choos
 before anything else. Enter the current password, then the new password twice, and select
 **Change password**. The new password must have at least 12 characters.
 
-To sign out, select **Sign out** at the top right.
+To sign out, see [Sign out](#sign-out).
+
+### The header and the account menu
+
+The top right corner of every page has three controls:
+
+- The bell opens your notifications.
+- The theme button shows a sun or a moon. It switches the colour theme and saves the choice to your
+  account. From a dark theme it switches to **light**. From **light** it switches back to
+  **graphite**. The button is disabled when the admin locks the appearance.
+- Your picture and your name open the account menu.
+
+The account menu starts with your name and your roles. Its items follow:
+
+- **Account**: your avatar and your password. See [Account](#account).
+- **Appearance**: the appearance settings. See [Appearance](#appearance).
+- **Settings**: the settings list. Only admins see this item.
+- **Notifications**
+- **Sign out**, after a separator line. See [Sign out](#sign-out).
+
+Below 640 px wide the menu opens from the bottom of the screen. On a wider screen it opens under the
+button. Arrow keys move between the items. Escape closes the menu and returns the focus to the button.
+Choosing an item opens its page. A press outside the menu closes it.
+
+### Sign out
+
+Choose **Sign out** in the account menu. A dialog asks **Sign out of Picket?**. Select **Sign out** in
+the dialog to end your session. Select **Cancel**, or press Escape, to stay signed in. **Cancel** has
+the focus when the dialog opens, so pressing Enter by mistake keeps you signed in. The menu does not
+sign you out by itself.
 
 ## First admin setup
 
@@ -279,7 +310,7 @@ PTZ means pan, tilt and zoom. The pad appears only when the camera supports PTZ 
 may move it. Admins may move every camera that supports PTZ.
 
 1. Open the **Live** page or a camera page.
-2. Select **Move** on the camera. The pad opens.
+2. Select **Move** on the camera. The pad opens where the layout shows it (see below).
 3. Press a direction button. Pan left, Pan right, Tilt up and Tilt down move the camera.
    Zoom in and Zoom out appear when the camera supports zoom.
 4. Select **Stop** to stop the camera at once.
@@ -288,10 +319,25 @@ Each press moves the camera for a short fixed time, then the camera stops.
 
 Pad controls:
 
-- **Float** moves the pad over the page. **Dock** puts it under the timeline. On a phone the pad is
-  always under the timeline, so Float and Dock are not shown there.
-- **Keep open** stops the pad from hiding.
-- **Hide** closes the pad. A small tab stays at the edge of the window so you can open it again.
+- **Float** moves the pad over the picture. **Dock** puts it under the timeline. The pad floats at
+  first, in the top right corner of the video. Below 768 px wide the pad is always under the timeline,
+  so Float and Dock are not shown.
+- **Keep open** stops the pad from hiding. A floating pad that is not kept open hides by itself: after
+  12 seconds if you did not use it, or 25 seconds after your last press. It stays while the pointer is
+  on it.
+- **Hide** closes the pad. When the pad floats, a small tab stays at the edge of the window so you can
+  open it again.
+
+On a phone (below 640 px wide) a docked pad starts at the right edge. Where the screen is too narrow for
+the pad and the space beside it, the pad starts in the centre. The button at the top right of the pad
+moves it to the centre, then to the left edge, then back to the right edge. Your choice stays in this
+browser. The pad keeps its place when you move it, and the empty space beside it stays empty. A camera
+with saved presets lists them below the pad.
+
+Where the pad appears: the **Move** button on the Live page opens the pad for that camera. On a camera
+page in the Classic layout the pad sits under the timeline. In the Workspace layout it is in the
+**PTZ** tab of the side panel. In the Wall layout it is in the **Clips and PTZ** drawer. When the pad
+floats in the Workspace layout, the tab says so and offers **Show pad** and **Dock**.
 
 Keyboard: Shift with the arrow keys pans and tilts. Shift with Page Up and Page Down zooms.
 
@@ -485,7 +531,8 @@ Signing in does not work until an admin approves the account.
 
 ## Settings
 
-Open **Settings** in the menu. The page has a list of sections. The list depends on your role.
+Open **Settings** in the menu. The page has a list of sections. The list depends on your role. You can
+also open **Appearance** and **Account** from the account menu.
 
 ### Appearance
 
@@ -493,7 +540,8 @@ The Appearance page holds these settings. Each one saves to your account unless 
 
 - **Language**: see [Language](#language).
 - **Theme**: choose **Instance default**, **graphite**, **amoled**, **light** or a palette the admin added.
-  The button at the top right of the page switches between **light** and **graphite**.
+  The theme button in the top right corner switches to **light** from a dark theme, and back to
+  **graphite** from **light**. See [The header and the account menu](#the-header-and-the-account-menu).
 - **Density**: **Comfortable** or **Compact**. The wall layout uses compact spacing when you choose no
   density.
 - **Layout**: see [Layouts](#layouts).
@@ -515,7 +563,10 @@ layout**.
 - **Classic**: the pages stacked one below the other, as before.
 - **Workspace**: the navigation is a top bar. On the **Live** page with two or more cameras, the first
   camera is large and the other cameras form a strip below it. Select **Focus** on a strip camera to make it the large one. On a
-  camera page, **Clips**, **PTZ** and **Details** sit in a panel beside the player.
+  camera page, **Clips**, **PTZ** and **Details** sit in a panel beside the player. Select the button on
+  the panel edge to fold the panel into a narrow rail, which leaves the picture more width. Your choice
+  stays in this browser. Until you make a choice, the panel opens from 1280 px wide. Arrow keys move
+  between the tabs. The **PTZ** tab appears only for cameras that can move.
 - **Wall**: the tiles fill the screen, with the camera name at the bottom of each tile. The header and the
   controls hide after about three seconds without pointer movement or key presses. Move the pointer or
   press a key to show them again. On a camera page the video fills the screen, and **Clips and PTZ** opens
@@ -574,12 +625,30 @@ error, stay in English.
 An admin chooses the instance time zone in **Settings**, **General**, **Instance time**. Everyone
 sees times in that zone. The default is UTC. The same card sets the default recording length.
 
+### Avatar
+
+Your avatar shows in the account button and in the account menu. Choose it on the **Account** page,
+in the **Avatar** card. The default avatar is a design made from your account, so it stays the same
+each time you see it, and it differs from the design of another user.
+
+- **Designs**: the picker offers **Default** and 11 generated designs, in four styles: **Mosaic**,
+  **Shapes**, **Rings** and **Orb**. A design is not stored as a picture. The hub keeps only the style
+  and the design you chose.
+- **Shuffle**: draws another set of designs. Nothing changes until you choose one of them.
+- **Upload a picture**: choose an image from your device, up to 20 MB. The crop dialog opens. Drag the
+  picture to move it, or use the **Zoom** slider. On a touch screen, pinch to zoom. With a keyboard, the
+  arrow keys move the picture and the + and - keys zoom it. Select **Save picture** to keep the crop, or
+  **Cancel** to keep your current avatar. The saved picture is a square of 256 by 256 pixels, at most
+  256 KB.
+- **Remove the picture**: appears when a picture is saved. It returns you to the default avatar.
+
 ### Account
 
+The **Account** page has two cards:
+
+- **Avatar**: see [Avatar](#avatar).
 - **Change password**: type the **Current password**, the **New password** (at least 12 characters)
   and **Repeat new password**, then select **Change password**.
-- The card shows your name, your roles and whether a one-time code is on. One-time codes are **not
-  available yet**.
 
 ### Notifications
 

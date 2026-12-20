@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA = """
 CREATE TABLE users (
@@ -134,6 +134,14 @@ CREATE TABLE capture_owners (
 CREATE TABLE user_notify (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     value TEXT NOT NULL,
+    updated_utc TEXT NOT NULL
+);
+""",
+    10: """
+CREATE TABLE user_avatars (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    mime TEXT NOT NULL,
+    bytes BLOB NOT NULL,
     updated_utc TEXT NOT NULL
 );
 """,

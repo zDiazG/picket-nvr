@@ -48,9 +48,14 @@ export function useCameraPage(id: string, startAt: number | null) {
   const [clip, setClip] = useState<{ url: string; start: number; end: number; at: number } | null>(null);
   const [positionMs, setPositionMs] = useState<number | null>(null);
   const [playError, setPlayError] = useState<string | null>(null);
+  /** The live picture is moving now (the player reports it). Reset with each camera. */
+  const [livePlaying, setLivePlaying] = useState(false);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [stepSeconds, setStepSeconds] = useState(DEFAULT_STEP_SECONDS);
   const [speed, setSpeed] = useState(1);
+
+  // The hub says the camera is offline and no live frame is arriving: the picture says so, the live-only controls stop.
+  const offlineShown = camera !== null && !camera.state.node_reachable && !archive && !clip && !livePlaying;
 
   const following = pinnedEnd === null;
   const end = pinnedEnd ?? presentEnd(now);
@@ -265,6 +270,9 @@ export function useCameraPage(id: string, startAt: number | null) {
     positionMs,
     playError,
     setPlayError,
+    livePlaying,
+    setLivePlaying,
+    offlineShown,
     video,
     setVideo,
     stepSeconds,

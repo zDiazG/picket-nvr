@@ -626,7 +626,7 @@ def test_a_database_with_the_old_grant_check_is_rebuilt_and_keeps_its_grants(tmp
     with database.connect() as conn:
         conn.execute("INSERT INTO grants VALUES ('u1', 'cam01', 'ptz')")
         rows = [tuple(r) for r in conn.execute("SELECT user_id, camera_id, action FROM grants ORDER BY action")]
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION == 9
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION == 10
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("INSERT INTO grants VALUES ('u1', 'cam01', 'export')")
     assert rows == [("u1", "cam01", "ptz"), ("u1", "cam01", "view_live")]

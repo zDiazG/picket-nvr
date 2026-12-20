@@ -94,8 +94,73 @@ describe('CaptureControl', () => {
     });
     render(<CaptureControl cameraId="cam01" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Record' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(/main stream of this camera is not available/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/main stream of this camera is not available/);
     expect(screen.queryByText('capture_source_unavailable')).toBeNull();
+  });
+
+  it('shows a failed request in the standard corner when the control is not drawn yet, not at the top left', async () => {
+    setCsrfToken(CSRF);
+    stubHub({
+      'GET /cameras/cam01/capture': () => apiError(500, 'internal', 'boom'),
+    });
+    render(<CaptureControl cameraId="cam01" />);
+    // A failed status check is information; only a request the user made (start, stop) is an alert.
+    const note = await screen.findByRole('status');
+    expect(note).toHaveTextContent('The recording request failed.');
+    expect(note.style.left).toBe('');
+    expect(note.style.top).toBe('');
+    expect(note).toHaveClass('right-4');
+  });
+
+  it('opens a note beside the control, and above the control when there is no room below', async () => {
+    setCsrfToken(CSRF);
+    stubHub({
+      'GET /cameras/cam01/capture': () => apiError(404, 'capture_not_active', 'none'),
+      'POST /cameras/cam01/capture': () => apiError(500, 'internal', 'boom'),
+    });
+    render(<CaptureControl cameraId="cam01" />);
+    const button = await screen.findByRole('button', { name: 'Record' });
+    const group = screen.getByRole('group', { name: 'Manual recording' });
+    const place = (top: number) =>
+      vi.spyOn(group, 'getBoundingClientRect').mockReturnValue({ left: 300, top, bottom: top + 40, right: 500, width: 200, height: 40, x: 300, y: top, toJSON() {} });
+    place(40);
+    fireEvent.click(button);
+    const below = await screen.findByRole('alert');
+    expect(below.style.left).toBe('300px');
+    expect(below.style.top).toBe('86px');
+    expect(below.style.transform).toBe('');
+    place(window.innerHeight - 60);
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole('alert').style.transform).toBe('translateY(-100%)'));
+    expect(screen.getByRole('alert').style.top).toBe(`${window.innerHeight - 66}px`);
+  });
+
+  it('keeps a failed request as an alert past the note time, and moves it with the control on resize', async () => {
+    setCsrfToken(CSRF);
+    stubHub({
+      'GET /cameras/cam01/capture': () => apiError(404, 'capture_not_active', 'none'),
+      'POST /cameras/cam01/capture': () => apiError(500, 'internal', 'boom'),
+    });
+    render(<CaptureControl cameraId="cam01" />);
+    const button = await screen.findByRole('button', { name: 'Record' });
+    const group = screen.getByRole('group', { name: 'Manual recording' });
+    let top = 40;
+    vi.spyOn(group, 'getBoundingClientRect').mockImplementation(() => ({ left: 300, top, bottom: top + 40, right: 500, width: 200, height: 40, x: 300, y: top, toJSON() {} }));
+    fireEvent.click(button);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The recording request failed.');
+    // Past the time an information note stays (12 s): the alert is still there.
+    vi.useFakeTimers();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('The recording request failed.');
+    top = 200;
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(screen.getByRole('alert').style.top).toBe('246px');
+    vi.useRealTimers();
   });
 
   it('keeps the start disabled for an invalid custom length', async () => {

@@ -385,6 +385,102 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/Refused"
+  /me/avatar:
+    get:
+      operationId: getMyAvatar
+      tags: [account]
+      summary: The signed-in user's uploaded picture.
+      description: >
+        The picture the user uploaded. 404 when the user has none; the browser then shows the generated
+        design named in the settings. Sent with an ETag; a matching If-None-Match gets 304.
+      x-access:
+        auth: session
+      responses:
+        "200":
+          description: The picture, as stored (WebP or JPEG).
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: The picture has not changed since the ETag the browser sent.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: putMyAvatar
+      tags: [account]
+      summary: Upload the signed-in user's picture and make it the avatar.
+      description: >
+        The body is one square WebP or JPEG picture, at most 512 px a side and 256 KB. The browser crops and
+        encodes it before it is sent. The hub checks the type of the body against its header and the size
+        from the header, and does not decode the picture. The avatar becomes `image`. Refused with 415 for
+        another content type, 422 for a body that is not such a picture, not square or too large in pixels,
+        and 413 above 256 KB.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      x-access:
+        auth: session
+      requestBody:
+        required: true
+        content:
+          image/webp:
+            schema:
+              type: string
+              format: binary
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The stored settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          description: The body is larger than 256 KB.
+        "415":
+          description: The content type is not image/webp or image/jpeg.
+        "422":
+          $ref: "#/components/responses/Refused"
+    delete:
+      operationId: deleteMyAvatar
+      tags: [account]
+      summary: Remove the uploaded picture and fall back to the generated design.
+      description: The stored picture is deleted and the avatar becomes the default generated design (null).
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      x-access:
+        auth: session
+      responses:
+        "200":
+          description: The stored settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /me/notifications:
     get:
       operationId: getMyNotifications
@@ -735,6 +831,40 @@ paths:
           $ref: "#/components/responses/Conflict"
         "503":
           $ref: "#/components/responses/JournalUnavailable"
+  /users/{user_id}/avatar:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: getUserAvatar
+      tags: [administration]
+      summary: A user's uploaded picture, for administrators.
+      x-access:
+        auth: session
+        roles: [admin]
+      responses:
+        "200":
+          description: The picture, as stored (WebP or JPEG).
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: The picture has not changed since the ETag the client sent.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /users/{user_id}/password-reset:
     post:
       operationId: resetUserPassword
@@ -4598,6 +4728,16 @@ components:
             while the instance is locked.
           oneOf:
             - $ref: "#/components/schemas/Layout"
+            - type: "null"
+        avatar:
+          description: >
+            The user's avatar. Null is the default generated design. `image` is the uploaded picture
+            (PUT /me/avatar) and needs one stored, or the write is refused with 422 avatar_missing. A
+            generated design is `generated:<style>:<seed>`, with style mosaic, shapes, rings or orb.
+            Omitted in a write, the stored value is kept.
+          oneOf:
+            - type: string
+              pattern: "^(image|generated:(mosaic|shapes|rings|orb):[a-z0-9]{1,12})$"
             - type: "null"
         camera_layout:
           type: object

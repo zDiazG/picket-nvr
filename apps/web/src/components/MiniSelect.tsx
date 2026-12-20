@@ -5,7 +5,7 @@ import { Icon } from './Icon.tsx';
 export function MiniSelect({ className = '', ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <span className="relative inline-flex items-center">
-      <select {...props} className={`field !w-auto field-sm field-sizing-content appearance-none !pl-1.5 !pr-4 text-sm ${className}`} />
+      <select {...props} className={`field hit !w-auto field-sm field-sizing-content appearance-none !pl-1.5 !pr-4 text-sm ${className}`} />
       <Icon name="chevron-down" size={16} className="absolute right-1 h-2.5 w-2.5 text-muted pointer-events-none" />
     </span>
   );

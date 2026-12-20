@@ -14,11 +14,13 @@
   - [Events and exports](#events-and-exports)
   - [Notifications](#notifications)
   - [Side menu, themes and shell](#side-menu-themes-and-shell)
+  - [Account menu and avatars](#account-menu-and-avatars)
   - [Animations](#animations)
 - [Pages](#pages)
 - [Languages](#languages)
 - [Develop](#develop)
   - [Mock mode](#mock-mode)
+  - [Visual QA harness](#visual-qa-harness)
   - [API types](#api-types)
 - [Build and serve](#build-and-serve)
 - [Import configuration](#import-configuration)
@@ -51,6 +53,26 @@ Part of Picket NVR. See [docs/architecture.md](../../docs/architecture.md).
   dialog asks for the password, calls `POST /session/reauth` and repeats the request once
   (`src/components/ReauthDialog.tsx`, `request` in `src/api/client.ts`).
 - The one-time code step (TOTP) is not built. The page says so and offers sign-out.
+
+### Account menu and avatars
+
+- The header holds the notification bell, the theme button and the account button
+  (`src/views/ShellView.tsx`). The account button shows the user's avatar and name.
+- The account menu (`src/components/AccountMenu.tsx`) starts with the name and roles and lists Account,
+  Appearance, Settings (admins only), Notifications, a separator and Sign out. Below 640 px it is a bottom
+  sheet; from 640 px it is a popover under the button. Arrow keys move between the items, Escape closes it
+  and returns focus to the button.
+- Sign out in the menu opens a modal confirmation (`SignOutDialog`, title "Sign out of Picket?"). Cancel has
+  the focus when it opens; Escape and Cancel close it; only its Sign out button ends the session.
+- Avatars (`src/lib/avatar.ts`, `src/components/Avatar.tsx`, `src/components/AvatarPicker.tsx`): a `null`
+  avatar is the default design, generated from the user id; a generated design is saved as
+  `generated:<style>:<seed>` in the `avatar` field of `PUT /me/settings`, so no image is kept for it. The
+  styles are mosaic, shapes, rings and orb; the picker offers the default and 11 designs, and Shuffle draws
+  another set. Nothing is saved until a design is chosen.
+- An uploaded picture is cropped in the browser (`src/components/AvatarCrop.tsx`, `src/lib/avatar-crop.ts`):
+  drag, pinch or the zoom slider, arrow keys to move, + and - to zoom. The crop is a 256 px square, encoded as
+  WebP or JPEG and kept at 256 KB or less, and stored with `PUT /me/avatar`. `GET /me/avatar` returns it to
+  the user; `GET /users/{user_id}/avatar` returns it to admins.
 
 ### Users (admin)
 
@@ -95,6 +117,9 @@ the ones the hub accepts today. An admin sees every camera without grants.
 - A failed stream is rebuilt with backoff. A refused one gets a new session.
 - Each tile shows the camera's state (`capturing`, `stale` or `offline`). A Move button opens
   the PTZ pad when the camera has PTZ and the user holds the `ptz` action.
+- A single camera in the classic and workspace layouts is sized by the window height: its width is capped
+  at 16:9 of the height left under the header and the page padding, and the tile is centred, so the page
+  does not scroll (`src/styles/layouts.css`, the `ul.tile-grid > li:only-child` rules).
 
 ### Sound
 
@@ -236,7 +261,13 @@ to the hub use UTC.
   wider screen.
 - A floating pad hides after 12 s when it was not used and 25 s after its last use. It waits
   while the pointer is on it. A hidden pad leaves a PTZ tab on the window edge it sat closest
-  to.
+  to. In the workspace layout, choosing the PTZ tab shows a hidden floating pad again. The tab
+  also holds a short note and a Dock button, so it is never empty. A docked pad shows in the tab.
+- Below 640 px the docked pad sits in a three-track grid (`.ptz-row[data-side]` and `.ptz-pad`,
+  `src/styles/index.css`): right, centre or left, with the other tracks kept empty. The toggle in the pad header
+  cycles right, centre, left, and the choice is stored as JSON under `picket.ptz.dock.<userId>`
+  (`src/lib/ptz-dock.ts`). With no choice the pad starts on the right, or in the centre when the free width is
+  under 310 px (a 360 px screen). Saved presets stay in the pad's flow, on a row below it.
 - A floating pad moves by its header. It snaps to the corners, the bottom centre and the side
   middles of the page area, and to the window's left corner and middle when dropped close to
   one. It resizes from its left and right sides, from 140 to 360 px. The choices stay on this
@@ -332,6 +363,8 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
 - Below 1024 px the menu is an off-canvas drawer, opened by the button in the top bar. Escape or a
   tap on the dimmed page closes it, Tab stays inside it, focus returns to the button, and choosing
   a page closes it (`src/components/Shell.tsx`).
+- The theme button in the top bar (`toggleTheme` in `src/hooks/useShell.ts`) saves `light` from a dark theme
+  and `graphite` from `light`. It is disabled when the instance locks the appearance.
 - Themes: graphite (dark, default), amoled, light, and the palettes the instance defines. The user's
   theme is saved with `PUT /me/settings`; the instance default and the lock come from
   `GET /settings/appearance`. A locked instance disables the user's choice. The OS setting decides
@@ -352,17 +385,19 @@ instead of replacing an earlier one; `<key>` is the notice's `tag` in `rules.ts`
   (`src/styles/layouts.css`) and share the same data and requests as classic; only the camera page and the
   live grid have their own view components. `workspace` keeps the navigation in a top bar, promotes the first
   live tile on the live page (focus wall, no remount), and puts clips, PTZ and details in a side panel on the
-  camera page. `wall` runs the video full screen with the header and controls hidden until pointer or focus
-  activity (Escape hides them, or closes the clips and PTZ drawer first). Phones (below 640px) always use classic. The workspace layout uses a top bar, so the Side menu
-  setting is disabled there.
+  camera page. The side panel folds to a rail with a toggle on its edge, which gives the picture the width;
+  the choice is kept per user in this browser (`src/lib/side-panel.ts`). Without a choice the panel opens from
+  1280 px wide. `wall` runs the video full screen with the header and controls hidden until pointer or focus
+  activity (Escape hides them, or closes the clips and PTZ drawer first). Phones (below 640px) always use classic. The Side menu setting is disabled where the menu is
+  not the sidebar: in the workspace layout (a top bar), and below 1024 px (a drawer). Phones always draw classic.
   The wall layout implies compact spacing when the user has no density of their own. A locked instance applies
   the instance layout.
 - Settings > Appearance, admin: the instance theme, text size, density, page layout, a custom accent, the lock, and up
   to 8 palettes with 10 colors each (`src/pages/InstanceAppearanceSettings.tsx`). The palette editor
   saves the whole list with `PUT /settings/appearance`. When the hub refuses a color for contrast, the
   message appears next to the token it names; the form keeps the draft so the color can be corrected.
-- The shell wraps every page. The nav lists only the areas the signed-in role may use. Below 640 px
-  the top bar shows icons for the theme and the bell, and sign-out moves to the bottom of the drawer.
+- The shell wraps every page. The nav lists only the areas the signed-in role may use. The top bar holds
+  the bell, the theme button and the account menu at every width; Sign out is in the account menu.
 - Tables stack into cards below 640 px. Mark a table `table-stack` and give each cell a
   `data-label` (`src/styles/index.css`); every list table uses this one pattern.
 - Player, PTZ and transport controls use the `hit` class: 44 px on phones and touch screens.
@@ -506,6 +541,13 @@ PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs node ci/overflow-swe
 Set `PICKET_CHROMIUM` to a Chromium binary to skip the browser download, `PICKET_SWEEP_OUT` to a
 directory for one full-page PNG per case, and `PICKET_SWEEP_THEMES` to change the themes. The
 script exits 1 when a page overflows, 2 when it cannot start.
+
+### Visual QA harness
+
+`qa/visual.mjs` (`npm run qa:visual`) takes a full-page screenshot of every route and key state for each
+layout, theme and viewport, with automatic checks for overflow, errors and focus, and writes a contact sheet
+to `qa-output/`. It is not part of `ci/check`; see `qa/README.md` for the options and the read-only rule
+against a real hub.
 
 ### API types
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLOAT, anchors, clampBox, defaultBox, edgeOf, nearestAnchor, resizeSide, snapBox, type Area } from './float.ts';
+import { FLOAT, MIN_PICTURE_H, anchors, canFloatOver, clampBox, defaultBox, edgeOf, floatHeightCap, nearestAnchor, resizeSide, snapBox, type Area } from './float.ts';
 
 const H = 200;
 const W = 180;
@@ -54,6 +54,39 @@ describe('snap points', () => {
   it('start a panel that was never moved in the bottom middle of the page area', () => {
     const c = point('bottom-center');
     expect(defaultBox(H, A)).toEqual({ w: FLOAT.defaultW, x: c.x, y: c.y });
+  });
+
+  it('start a panel that was never moved inside the top right of the picture, clear of its controls', () => {
+    const frame = { left: 300, top: 110, right: 1100, bottom: 690 };
+    const b = defaultBox(H, { ...A, frame });
+    expect(b).toEqual({ w: FLOAT.defaultW, x: frame.right - FLOAT.defaultW - m, y: frame.top + m });
+    // The panel sits wholly inside the picture's horizontal span, so the transport row below is never covered.
+    expect(b.x).toBeGreaterThanOrEqual(frame.left);
+    expect(b.x + b.w).toBeLessThanOrEqual(frame.right);
+  });
+
+  it('keeps a picture-anchored default inside the window when the window narrows', () => {
+    const narrow: Area = { left: 0, top: 48, vw: 390, vh: 740, frame: { left: 0, top: 110, right: 390, bottom: 400 } };
+    const b = defaultBox(H, narrow);
+    expect(b.x + b.w).toBeLessThanOrEqual(narrow.vw);
+    expect(b.x).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('floating pad and picture', () => {
+  it('opens floating only over a picture tall enough to hold it, and over no picture at all', () => {
+    expect(canFloatOver(null)).toBe(true);
+    expect(canFloatOver({ left: 0, top: 0, right: 600, bottom: MIN_PICTURE_H })).toBe(true);
+    expect(canFloatOver({ left: 0, top: 0, right: 600, bottom: MIN_PICTURE_H - 1 })).toBe(false);
+  });
+
+  it('caps the pad inside the picture, clear of the controls below it', () => {
+    const frame = { left: 300, top: 110, right: 1100, bottom: 437 };
+    const cap = floatHeightCap(frame);
+    expect(cap).toBe(frame.bottom - frame.top - 2 * FLOAT.margin);
+    // Placed at the default top margin, the capped pad ends above the picture's bottom edge.
+    expect(frame.top + FLOAT.margin + (cap ?? 0)).toBeLessThanOrEqual(frame.bottom - FLOAT.margin);
+    expect(floatHeightCap(null)).toBeUndefined();
   });
 });
 

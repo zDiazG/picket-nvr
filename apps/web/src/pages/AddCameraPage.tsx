@@ -16,6 +16,9 @@ import {
 import { loadAddresses, rememberAddress, type AddressEntry } from '../lib/addressHistory.ts';
 import { useResource } from '../lib/resource.ts';
 
+/** Why Next is disabled on each step, in words. */
+const NEXT_REASON: readonly MessageKey[] = ['addCamera.reason.address', 'addCamera.reason.login', 'addCamera.reason.probe'];
+
 const STEPS: readonly MessageKey[] = ['addCamera.step.address', 'addCamera.step.login', 'addCamera.step.probe', 'addCamera.step.save'];
 
 const PROFILE_TEXT: Record<Profile, MessageKey> = { sub: 'addCamera.profile.sub', main: 'addCamera.profile.main' };
@@ -162,6 +165,8 @@ export function AddCameraPage() {
   }
 
   const tested = tests[profile]?.status === 'ok' && tests[profile].value.ok;
+  // The Next button is disabled until the step is complete; the reason says what is missing.
+  const nextBlocked = step === 0 ? !step1Ok : step === 1 ? !step2Ok : !tested;
   // A save the node refused (no camera was kept) leaves the wizard open, so the address can be fixed.
   const saved = save?.status === 'ok' && save.value.status !== 'failed';
 
@@ -330,7 +335,7 @@ export function AddCameraPage() {
         )}
 
         {!saved && (
-          <div className="flex gap-2 pt-2">
+          <div className="flex flex-wrap items-center gap-2 pt-2">
             {step > 0 && (
               <button type="button" className="btn" disabled={save?.status === 'busy'} onClick={goBack}>{t('common.back')}</button>
             )}
@@ -338,11 +343,15 @@ export function AddCameraPage() {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={step === 0 ? !step1Ok : step === 1 ? !step2Ok : !tested}
+                disabled={nextBlocked}
+                aria-describedby={nextBlocked ? 'add-camera-next-reason' : undefined}
                 onClick={() => setStep(step + 1)}
               >
                 {t('common.next')}
               </button>
+            )}
+            {step < 3 && nextBlocked && (
+              <p id="add-camera-next-reason" className="basis-full text-sm text-muted">{t(NEXT_REASON[step] ?? 'addCamera.reason.probe')}</p>
             )}
             {step === 3 && (
               <button

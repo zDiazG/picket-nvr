@@ -42,6 +42,8 @@ interface Props {
   video: HTMLVideoElement | null;
   /** Watching the live stream rather than a recording: no stepping forward, no speed. */
   live: boolean;
+  /** The live picture cannot be shown (the camera is offline): Go live is not offered. */
+  liveUnavailable?: boolean;
   stepSeconds: number;
   onStepSeconds: (s: number) => void;
   /** Move the playback position by the step, backwards (-1) or forwards (1). */
@@ -71,7 +73,7 @@ const KEYS: [MessageKey, MessageKey][] = [
  * Transport bar of the camera page, like a basic media player: play or pause, step back
  * and forward by a chosen amount, playback speed, a typed time and a way back to live.
  */
-export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onGoTo, speed, onSpeed, onLive, badge, extra }: Props) {
+export function Transport({ video, live, liveUnavailable = false, stepSeconds, onStepSeconds, onStep, onGoTo, speed, onSpeed, onLive, badge, extra }: Props) {
   const t = useT();
   const shortcutsRef = useRef<HTMLDetailsElement>(null);
   const paused = useVideoPaused(video);
@@ -224,7 +226,7 @@ export function Transport({ video, live, stepSeconds, onStepSeconds, onStep, onG
       <div className="flex flex-1 justify-center">{extra}</div>
 
       <div className="flex items-center gap-2">
-        <button type="button" className="btn hit btn-sm text-sm" onClick={onLive} disabled={live} title={t('transport.goLiveTitle')}>{t('transport.goLive')}</button>
+        <button type="button" className="btn hit btn-sm text-sm" onClick={onLive} disabled={live || liveUnavailable} title={t('transport.goLiveTitle')}>{t('transport.goLive')}</button>
         <details ref={shortcutsRef} className="relative" onKeyDown={closeOnEscape}>
           <summary className="btn hit btn-sm cursor-pointer list-none !px-2 text-sm" aria-label={t('transport.shortcuts')} title={t('transport.shortcuts')}>
             <Icon name="help" size={16} />

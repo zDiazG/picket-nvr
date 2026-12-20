@@ -111,6 +111,26 @@ describe('camera page layouts', () => {
     expect(page).toHaveAttribute('data-controls', 'shown');
   });
 
+  it('workspace: the side panel collapses to a rail, and the choice is kept for the user', async () => {
+    const user = userEvent.setup();
+    hubFor('workspace');
+    const first = mountAt('#/camera/cam01');
+    const toggle = await screen.findByRole('button', { name: 'Show or hide the camera panels' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById('cam-side')).not.toHaveAttribute('hidden');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('cam-side')).toHaveAttribute('hidden');
+    expect(localStorage.getItem(`picket.camera.side.${ME.id}`)).toBe('closed');
+    first.unmount();
+    mountAt('#/camera/cam01');
+    const again = await screen.findByRole('button', { name: 'Show or hide the camera panels' });
+    expect(again).toHaveAttribute('aria-expanded', 'false');
+    await user.click(again);
+    expect(again).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById('cam-side')).not.toHaveAttribute('hidden');
+  });
+
   it('workspace: arrow keys move between the panel tabs and move focus with them', async () => {
     const user = userEvent.setup();
     hubFor('workspace');
@@ -141,6 +161,16 @@ describe('side menu setting', () => {
     const rail = await screen.findByRole('radio', { name: /Icons only/ });
     expect(rail).toBeDisabled();
     expect(screen.getByText(/Not used in the workspace layout/)).toBeInTheDocument();
+  });
+
+  it('on a phone is off for the drawer, whatever the account layout, because the phone draws classic', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 639px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    hubFor('workspace');
+    mountAt('#/settings/appearance');
+    const rail = await screen.findByRole('radio', { name: /Icons only/ });
+    expect(rail).toBeDisabled();
+    expect(screen.getByText(/The menu is a drawer below 1024 px/)).toBeInTheDocument();
+    expect(screen.queryByText(/Not used in the workspace layout/)).toBeNull();
   });
 
   it('stays editable in classic', async () => {

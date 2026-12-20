@@ -20,17 +20,27 @@ interface Props {
   className?: string;
   controls?: boolean;
   mediaRef?: (el: HTMLVideoElement | null) => void;
+  /** Reports whether live frames are moving. False while the session starts, fails or is gone. */
+  onPlaying?: (playing: boolean) => void;
 }
 
 /**
  * Owns the live session of one camera: creates it, plays it, ends it on unmount and
  * asks for a new one when the stream is refused or the hub cannot be reached.
  */
-export function LiveView({ cameraId, className, controls = false, mediaRef }: Props) {
+export function LiveView({ cameraId, className, controls = false, mediaRef, onPlaying }: Props) {
   const tr = useT();
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' });
   const [generation, setGeneration] = useState(0);
   const failures = useRef(0);
+
+  // Nothing is playing until the player says so; leaving the camera clears the report.
+  useEffect(() => () => onPlaying?.(false), [onPlaying]);
+  // The session effect reads the latest callback without restarting the session when it changes.
+  const playingRef = useRef(onPlaying);
+  useEffect(() => {
+    playingRef.current = onPlaying;
+  }, [onPlaying]);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -50,6 +60,7 @@ export function LiveView({ cameraId, className, controls = false, mediaRef }: Pr
               : describeHubError(err)
             : t('live.hubUnreachable');
         // A refused grant or codec will not fix itself; anything else is worth retrying.
+        playingRef.current?.(false);
         const permanent = err instanceof HubError && [401, 403, 404, 409].includes(err.status);
         if (permanent) {
           setPhase({ kind: 'failed', message, retryIn: null });
@@ -74,9 +85,13 @@ export function LiveView({ cameraId, className, controls = false, mediaRef }: Pr
     setTimeout(() => setGeneration((g) => g + 1), wait);
   }, []);
 
-  const onStatus = useCallback((s: string) => {
-    if (s === 'playing') failures.current = 0;
-  }, []);
+  const onStatus = useCallback(
+    (s: string) => {
+      if (s === 'playing') failures.current = 0;
+      onPlaying?.(s === 'playing');
+    },
+    [onPlaying],
+  );
 
   if (phase.kind === 'ready') {
     return (

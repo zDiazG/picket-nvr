@@ -187,7 +187,10 @@ describe('animation test mode', () => {
     await waitFor(() => expect(root.getAttribute('data-motion-recording')).toBe('on'));
     expect(JSON.parse(localStorage.getItem(TEST_KEY) ?? '{}')).toMatchObject({ active: true, force: { categories: { recording: true } } });
 
-    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    // Sign out is in the account menu, and asks for confirmation.
+    await user.click(screen.getByRole('button', { name: ME.user_name }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(localStorage.getItem(TEST_KEY)).toBeNull());
   });
 

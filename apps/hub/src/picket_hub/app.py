@@ -37,6 +37,7 @@ from .db import Database
 from .live import STREAM_NAME, CodecUnsupported, LiveManager, LiveUnavailable, TooManySessions
 from .nodes import NodeMonitor, camera_state, node_routes
 from .identity_sync import configured as identity_sync_configured, run as run_identity_sync
+from .avatars import Avatars, avatar_routes
 from .notify_prefs import NotifyPreferences, notify_routes
 from .preferences import Preferences, preference_routes
 from .capture import capture_routes
@@ -132,6 +133,7 @@ class Hub:
         self.nodes = NodeMonitor(self.db, config, self.storage)
         self.preferences = Preferences(self.db)
         self.notify = NotifyPreferences(self.db)
+        self.avatars = Avatars(self.db)
         self.ptz = PtzRouter(self.storage)
         self._health: tuple[float, dict | None] = (0.0, None)
         self._health_lock = asyncio.Lock()
@@ -431,6 +433,7 @@ def create_app(config: Config) -> FastAPI:
     node_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep)
     preference_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, client_key=client_key)
     notify_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep)
+    avatar_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, Session=Session, client_key=client_key)
     ptz_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, client_key=client_key)
     capture_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, client_key=client_key)
 

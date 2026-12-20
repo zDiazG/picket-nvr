@@ -438,7 +438,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       />
       {src && status !== 'playing' && (
         <div
-          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40 text-sm text-white"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/75 text-sm text-white"
           role="status"
         >
           {status === 'loading' && tr('player.loading')}

@@ -178,10 +178,10 @@ def test_only_an_admin_writes_the_appearance(admin, viewer):
 
 def test_user_settings_start_empty_and_persist_per_user(admin, viewer):
     empty = {"theme": None, "scale": None, "camera_layout": {"group_id": None, "columns": None}, "motion": None,
-             "language": None, "density": None, "layout": None}
+             "language": None, "density": None, "layout": None, "avatar": None}
     assert admin.get(f"{API}/me/settings").json() == empty
     chosen = {"theme": "amoled", "scale": 115, "camera_layout": {"group_id": None, "columns": 4}, "motion": None,
-              "language": None, "density": None, "layout": None}
+              "language": None, "density": None, "layout": None, "avatar": None}
     assert put_me(admin, theme="amoled", scale=115, camera_layout=chosen["camera_layout"]).json() == chosen
     assert admin.get(f"{API}/me/settings").json() == chosen
     assert viewer.get(f"{API}/me/settings").json() == empty                      # another user is untouched

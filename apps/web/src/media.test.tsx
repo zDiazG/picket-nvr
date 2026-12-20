@@ -61,7 +61,8 @@ describe('Media page', () => {
     });
     const user = userEvent.setup();
     const cards = await screen.findAllByRole('article');
-    expect(cards.map((c) => (c.querySelector('p')?.textContent ?? '').split(' · ')[0])).toEqual(['Garage', 'Front door', 'Garage']);
+    // The camera name is the first line of the title; the time is its own line after it.
+    expect(cards.map((c) => c.querySelector('p span')?.textContent)).toEqual(['Garage', 'Front door', 'Garage']);
     // The clip from 60 hours ago sits under a day heading of its own, below the recent ones.
     const days = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(days.length).toBeGreaterThanOrEqual(2);
