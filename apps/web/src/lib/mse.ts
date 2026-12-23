@@ -9,7 +9,10 @@
 
 /** Wanted distance behind the newest buffered frame, and how far behind triggers a jump. */
 const EDGE_SECONDS = 1;
+const STARTUP_CATCHUP_SECONDS = 1.5;
 const JUMP_SECONDS = 3;
+const STARTUP_QUIET_MS = 120;
+const STARTUP_MAX_WAIT_MS = 1000;
 /** Buffer kept behind the playhead. */
 const KEEP_SECONDS = 6;
 const MAX_HEADER_BYTES = 256 * 1024;
@@ -44,6 +47,10 @@ export interface MseHandlers {
   onReady: () => void;
   /** The stream cannot be played or has ended. `playing` tells whether it had started. */
   onFail: (playing: boolean) => void;
+  /** The first buffered burst is complete and startup positioning has been considered. */
+  onStartupSettled?: () => void;
+  /** Return false while another component owns startup and drift seeks. */
+  canAutoSeek?: () => boolean;
 }
 
 /** Plays `url` in `video`. Returns a function that stops it and frees the element. */
@@ -52,6 +59,10 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
   let stopped = false;
   let preservingFrame = false;
   let playing = false;
+  let startupSettled = false;
+  let startupStartedAt = 0;
+  let lastDataAt = 0;
+  let startupTimer: ReturnType<typeof setInterval> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let objectUrl: string | null = null;
 
@@ -65,6 +76,7 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
     if (!stopped) {
       stopped = true;
       clearInterval(timer);
+      clearInterval(startupTimer);
       ctl.abort();
     }
     if (preserveFrame && playing) {
@@ -138,10 +150,33 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
             }
           }
         }
+        maybeSettleStartup();
+      };
+      const settleStartup = () => {
+        if (startupSettled || !playing) return;
+        startupSettled = true;
+        clearInterval(startupTimer);
+        if (video.buffered.length && (handlers.canAutoSeek?.() ?? true)) {
+          const end = video.buffered.end(video.buffered.length - 1);
+          if (end - video.currentTime > STARTUP_CATCHUP_SECONDS) video.currentTime = end - EDGE_SECONDS;
+        }
+        handlers.onStartupSettled?.();
+      };
+      const maybeSettleStartup = () => {
+        if (startupSettled || !playing) return;
+        const now = performance.now();
+        const maxWaitElapsed = now - startupStartedAt >= STARTUP_MAX_WAIT_MS;
+        if (buffer.updating || (!maxWaitElapsed && queue.length)) return;
+        if (maxWaitElapsed || (!queue.length && now - lastDataAt >= STARTUP_QUIET_MS)) settleStartup();
       };
       buffer.addEventListener('updateend', pump);
       buffer.addEventListener('error', fail);
-      video.addEventListener('playing', () => { playing = true; }, { once: true });
+      video.addEventListener('playing', () => {
+        playing = true;
+        startupStartedAt = performance.now();
+        lastDataAt = startupStartedAt;
+        startupTimer = setInterval(maybeSettleStartup, 25);
+      }, { once: true });
       handlers.onReady();
       pump();
 
@@ -150,7 +185,7 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
         if (stopped || !video.buffered.length) return;
         const end = video.buffered.end(video.buffered.length - 1);
         const behind = end - video.currentTime;
-        if (behind > JUMP_SECONDS) video.currentTime = end - EDGE_SECONDS;
+        if (startupSettled && (handlers.canAutoSeek?.() ?? true) && behind > JUMP_SECONDS) video.currentTime = end - EDGE_SECONDS;
         video.playbackRate = !video.paused && behind > EDGE_SECONDS * 1.5 ? 1.05 : 1;
         pendingTrim = true;
         pump();
@@ -160,6 +195,7 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
         const { done, value } = await reader.read();
         if (done) return fail();
         if (value) {
+          lastDataAt = performance.now();
           queue.push(value);
           if (queue.length > MAX_QUEUED) return fail();   // appends cannot keep up; reconnect
           pump();

@@ -11,6 +11,7 @@ import { Accounts, Refusal, publicUser, type MockUser, type MockSession, type Ro
 const MEDIA_DIR = join(import.meta.dirname, 'media');
 const SEG_COUNT = 30;
 const SEG_SECONDS = 2;
+const LIVE_CACHED_GOP_FRAGMENTS = 2;
 const RETENTION_MS = 30 * 24 * 3600_000;
 const LIVE_HD_JOIN_DELAY_MS = 1200;
 
@@ -744,11 +745,13 @@ export function mockHub(): Plugin {
         let fragment = 0;
         let sequence = 1;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let burstRemaining = LIVE_CACHED_GOP_FRAGMENTS;
         const sendFragment = () => {
           if (res.destroyed || res.writableEnded) return;
           res.write(resequence(stream.fragments[fragment]!, sequence++));
           fragment = (fragment + 1) % stream.fragments.length;
-          timer = setTimeout(sendFragment, SEG_SECONDS * 1000);
+          burstRemaining--;
+          timer = setTimeout(sendFragment, burstRemaining > 0 ? 35 : SEG_SECONDS * 1000);
         };
         res.write(stream.init);
         timer = setTimeout(sendFragment, live[2] === 'hd' ? LIVE_HD_JOIN_DELAY_MS : 0);

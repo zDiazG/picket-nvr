@@ -5,14 +5,14 @@ import { LiveView } from './components/LiveView.tsx';
 import { apiError, json, liveSession, stubHub } from './test/hub.ts';
 
 const mse = vi.hoisted(() => ({
-  starts: [] as Array<{ url: string; onFail: (playing: boolean) => void }>,
+  starts: [] as Array<{ url: string; onFail: (playing: boolean) => void; onStartupSettled?: () => void; canAutoSeek?: () => boolean }>,
   crossfade: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('./lib/mse.ts', () => ({
   mseSupported: () => true,
-  startMse: (_video: HTMLVideoElement, url: string, handlers: { onFail: (playing: boolean) => void }) => {
-    mse.starts.push({ url, onFail: handlers.onFail });
+  startMse: (_video: HTMLVideoElement, url: string, handlers: { onFail: (playing: boolean) => void; onStartupSettled?: () => void; canAutoSeek?: () => boolean }) => {
+    mse.starts.push({ url, onFail: handlers.onFail, onStartupSettled: handlers.onStartupSettled, canAutoSeek: handlers.canAutoSeek });
     return () => undefined;
   },
 }));
@@ -55,12 +55,19 @@ function readyUpgrade() {
 }
 
 function addTimeline(video: HTMLVideoElement, currentTime: number, end: number) {
-  Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: currentTime });
+  let time = currentTime;
+  let seekWrites = 0;
+  Object.defineProperty(video, 'currentTime', {
+    configurable: true,
+    get: () => time,
+    set: (value: number) => { time = value; seekWrites++; },
+  });
   Object.defineProperty(video, 'readyState', { configurable: true, value: HTMLMediaElement.HAVE_CURRENT_DATA });
   Object.defineProperty(video, 'buffered', {
     configurable: true,
     value: { length: 1, start: () => 0, end: () => end },
   });
+  return { get seekWrites() { return seekWrites; } };
 }
 
 async function flushEffects() {
@@ -78,13 +85,22 @@ describe('focused live profile recovery', () => {
     const sd = videos[0]!;
     const hd = videos[1]!;
     addTimeline(sd, 9, 10);
-    addTimeline(hd, 0.5, 3);
+    const hdTimeline = addTimeline(hd, 0.5, 3);
 
     act(() => hd.dispatchEvent(new Event('playing')));
+    expect(hd.currentTime).toBe(0.5);
+    expect(view.container.querySelector('[data-visible-profile]')).toHaveAttribute('data-visible-profile', 'sd');
+    const sdStream = mse.starts.find((stream) => stream.url.endsWith('/sd/live.mp4'))!;
+    act(() => sdStream.onStartupSettled?.());
+    act(() => hd.dispatchEvent(new Event('playing')));
     expect(hd.currentTime).toBe(2);
+    const hdStream = mse.starts.find((stream) => stream.url.includes('/hd/live.mp4'))!;
+    expect(hdStream.canAutoSeek?.()).toBe(false);
     expect(screen.getByRole('status', { name: /standard quality/ })).toBeInTheDocument();
     act(() => hd.dispatchEvent(new Event('playing')));
     await waitFor(() => expect(screen.getByRole('status', { name: /HD is live/ })).toBeInTheDocument());
+    expect(hdTimeline.seekWrites).toBe(1);
+    expect(hdStream.canAutoSeek?.()).toBe(true);
     expect(hub.calls.filter((call) => call.method === 'POST' && call.path.endsWith('/upgrade'))).toHaveLength(1);
   });
 
@@ -98,6 +114,8 @@ describe('focused live profile recovery', () => {
     const hd = videos[1]!;
     addTimeline(sd, 0, 10);
     addTimeline(hd, 0, 3);
+    const sdStream = mse.starts.find((stream) => stream.url.endsWith('/sd/live.mp4'))!;
+    act(() => sdStream.onStartupSettled?.());
     act(() => hd.dispatchEvent(new Event('playing')));
     expect(hd.currentTime).toBe(0);
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });

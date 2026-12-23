@@ -3,7 +3,7 @@ import { HubError, upgradeLiveSession } from '../api/client.ts';
 import type { LiveDegradedReason, LiveProfilePreference, LiveSession, LiveUnavailableReason } from '../api/types.ts';
 import { acquireLiveSession, type LiveSessionLease as Lease } from '../lib/liveSessionCache.ts';
 import { crossfadeLiveAudio } from '../lib/liveAudio.ts';
-import { distanceFromLiveEdge, timeAtLiveEdgeDistance } from '../lib/liveAlignment.ts';
+import { distanceFromLiveEdge, LIVE_EDGE_SECONDS, timeAtLiveEdgeDistance } from '../lib/liveAlignment.ts';
 import { mseSupported } from '../lib/mse.ts';
 import { HlsPlayer, backoffMs, type PlayerFailure } from './HlsPlayer.tsx';
 import { useT, type MessageKey } from '../i18n/index.ts';
@@ -56,6 +56,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
   const [generation, setGeneration] = useState(0);
   const [session, setSession] = useState<LiveSession | null>(null);
   const [hdReady, setHdReady] = useState(false);
+  const [sdStartupSettled, setSdStartupSettled] = useState(false);
   const [upgradeState, setUpgradeState] = useState<'idle' | 'starting' | 'ready' | 'unavailable'>('idle');
   const [upgradeReason, setUpgradeReason] = useState<LiveUnavailableReason | null>(null);
   const [upgradeError, setUpgradeError] = useState<string | null>(null);
@@ -118,7 +119,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
       hdLastFrame.current = now;
       if (activeProfile === 'sd' && !fallback.current && !handoff.current) {
         const sd = sdRef.current;
-        if (sd && sd.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        if (sdStartupSettled && sd && sd.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
           hdAlignmentStarted.current ??= now;
           const sdDistance = distanceFromLiveEdge(sd);
           const hdDistance = distanceFromLiveEdge(video);
@@ -126,7 +127,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
             finishHandoff('sd', 'hd');
           } else if (!hdSeekAttempted.current && sdDistance !== null) {
             hdSeekAttempted.current = true;
-            const target = timeAtLiveEdgeDistance(video, sdDistance);
+            const target = timeAtLiveEdgeDistance(video, Math.max(sdDistance, LIVE_EDGE_SECONDS));
             if (target !== null && Math.abs(video.currentTime - target) > 0.05) video.currentTime = target;
           } else if (now - hdAlignmentStarted.current >= 3000) {
             finishHandoff('sd', 'hd');
@@ -136,7 +137,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
       return;
     }
     if (fallback.current && activeProfile === 'hd' && !handoff.current) finishHandoff('hd', 'sd');
-  }, [activeProfile, finishHandoff]);
+  }, [activeProfile, finishHandoff, sdStartupSettled]);
 
   useEffect(() => {
     if (activeProfile !== 'hd' || !showHd) return;
@@ -202,6 +203,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
         setFailure(null);
         failures.current = 0;
         setHdReady(false);
+        setSdStartupSettled(false);
         setUpgradeState('idle');
         setUpgradeReason(null);
         setUpgradeError(null);
@@ -354,6 +356,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
             className="h-full w-full"
             mediaRef={(el) => { sdRef.current = el; if (activeProfile === 'sd') mediaRef?.(el); }}
             onFrame={(video) => onFrame('sd', video)}
+            onStartupSettled={() => setSdStartupSettled(true)}
             onStatus={(status) => onStatus('sd', status)}
             onFailure={(event) => onFailure('sd', event)}
             statusMessage={initialStatus}
@@ -373,6 +376,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
             className="h-full w-full"
             mediaRef={(el) => { hdRef.current = el; if (activeProfile === 'hd') mediaRef?.(el); }}
             onFrame={(video) => onFrame('hd', video)}
+            canAutoSeek={() => activeProfile === 'hd'}
             onStatus={(status) => onStatus('hd', status)}
             onFailure={(event) => onFailure('hd', event)}
             statusMessage={fallbackReason ?? tr('live.hdStartingOnSd')}

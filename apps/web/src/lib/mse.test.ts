@@ -23,6 +23,7 @@ class FakeBuffer extends EventTarget {
   appended: Uint8Array[] = [];
   appendBuffer(data: Uint8Array) {
     this.appended.push(data);
+    observeAppend?.(data);
     this.updating = true;
     queueMicrotask(() => {
       this.updating = false;
@@ -34,6 +35,7 @@ class FakeBuffer extends EventTarget {
 
 let buffer: FakeBuffer;
 let types: string[];
+let observeAppend: ((data: Uint8Array) => void) | null;
 class FakeSource extends EventTarget {
   static isTypeSupported = (t: string) => {
     types.push(t);
@@ -69,6 +71,7 @@ function video() {
 beforeEach(() => {
   buffer = new FakeBuffer();
   types = [];
+  observeAppend = null;
   vi.stubGlobal('MediaSource', FakeSource);
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:live', revokeObjectURL: () => {} }));
 });
@@ -128,6 +131,62 @@ describe('startMse', () => {
     stop();
     await new Promise((r) => setTimeout(r, 20));
     expect(onFail).not.toHaveBeenCalled();
+  });
+
+  it.each([0.5, 2, 4])('catches up once after a split %.1f second startup burst', async (seconds) => {
+    const el = video();
+    let bufferedEnd = 0;
+    let currentTime = 0;
+    let seekWrites = 0;
+    Object.defineProperty(el, 'currentTime', {
+      configurable: true,
+      get: () => currentTime,
+      set: (value: number) => { currentTime = value; seekWrites++; },
+    });
+    Object.defineProperty(el, 'buffered', {
+      configurable: true,
+      get: () => ({ length: bufferedEnd > 0 ? 1 : 0, start: () => 0, end: () => bufferedEnd }),
+    });
+    observeAppend = (data) => {
+      if (data.length === 1) bufferedEnd += 0.5;
+    };
+    const fragments = Array.from({ length: Math.round(seconds / 0.5) }, () => Uint8Array.of(1));
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, body: streamOf([INIT, ...fragments], 'hang') })));
+    const onStartupSettled = vi.fn();
+    const stop = startMse(el, '/live.mp4', {
+      onReady: () => el.dispatchEvent(new Event('playing')),
+      onFail: vi.fn(),
+      onStartupSettled,
+    });
+    await vi.waitFor(() => expect(onStartupSettled).toHaveBeenCalledTimes(1), { timeout: 1000 });
+    expect(seekWrites).toBe(seconds > 1.5 ? 1 : 0);
+    expect(bufferedEnd - currentTime).toBeLessThanOrEqual(1.2);
+    stop();
+  });
+
+  it('settles startup after the cap when fragments keep arriving without a quiet gap', async () => {
+    let at = 0;
+    const chunks = [INIT, ...Array.from({ length: 20 }, () => Uint8Array.of(1))];
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const next = chunks[at++];
+        if (next) controller.enqueue(next);
+        else controller.close();
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, body })));
+    const el = video();
+    const onStartupSettled = vi.fn();
+    const start = performance.now();
+    const stop = startMse(el, '/live.mp4', {
+      onReady: () => el.dispatchEvent(new Event('playing')),
+      onFail: vi.fn(),
+      onStartupSettled,
+    });
+    await vi.waitFor(() => expect(onStartupSettled).toHaveBeenCalledTimes(1), { timeout: 1250 });
+    expect(performance.now() - start).toBeLessThan(1200);
+    stop();
   });
 });
 
