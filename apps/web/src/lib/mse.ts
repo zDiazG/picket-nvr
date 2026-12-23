@@ -188,7 +188,6 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
           return;
         }
         if (buffer.updating || queue.length) return;
-        if (queue.length) return;
         const end = latestBufferedEnd();
         if (end === null) return;
         if (startupWindowEnd === null) {
