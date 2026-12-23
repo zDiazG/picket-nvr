@@ -2457,6 +2457,8 @@ export interface components {
             /** @enum {string} */
             profile_preference: "auto" | "sd" | "hd";
             sd_video_codec: string;
+            /** @description Compatibility alias for sd_video_codec. */
+            video_codec: string;
             hd_video_codec?: string | null;
             /** @constant */
             audio_codec: "aac";
@@ -2497,7 +2499,8 @@ export interface components {
             hd_state: "starting" | "ready" | "unavailable";
             retry_after_ms: number;
             hd_path: string;
-            hd_playlist_path: string;
+            /** @description Null until the hub serves HD HLS. */
+            hd_playlist_path: string | null;
             hd_reason: components["schemas"]["LiveUnavailableReason"] | null;
             /** @enum {unknown} */
             source: "storage" | "hub_direct";
@@ -3061,6 +3064,17 @@ export interface components {
                  */
                 detection: "running" | "off" | "unavailable" | "degraded";
                 last_frame_utc: components["schemas"]["UtcTimestamp"] | null;
+                fallback?: {
+                    /** @description True when this camera is configured for fallback-only recording and its session budget is non-zero. */
+                    enabled: boolean;
+                    sessions: number;
+                    /**
+                     * @description Current fallback recorder state for this camera.
+                     * @enum {unknown}
+                     */
+                    state: "disabled" | "waiting" | "recording" | "draining" | "refused";
+                    retry_after_seconds?: number;
+                };
                 /** @description Time of the last successful inference result. Absent when detection is off. */
                 last_detection_utc?: components["schemas"]["UtcTimestamp"] | null;
             }[];

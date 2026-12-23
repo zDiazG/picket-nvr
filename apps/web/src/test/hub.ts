@@ -88,6 +88,7 @@ export function liveSession(cameraId: string, id: string) {
     container: 'fmp4',
     profile_preference: 'sd',
     sd_video_codec: 'h264',
+    video_codec: 'h264',
     hd_video_codec: 'h264',
     audio_codec: 'aac',
     audio_sample_rate_hz: 48000,

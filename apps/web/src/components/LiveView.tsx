@@ -143,8 +143,9 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
           setShowHd(true);
           return;
         }
-        if (state.hd_state === 'unavailable') return;
-        retryTimer = window.setTimeout(() => void pollUpgrade(sessionId, 0), state.retry_after_ms || 500);
+        if (state.retry_after_ms > 0) {
+          retryTimer = window.setTimeout(() => void pollUpgrade(sessionId, 0), state.retry_after_ms);
+        }
       } catch (error) {
         if (ctl.signal.aborted) return;
         if (error instanceof HubError && [401, 403, 404].includes(error.status)) {
@@ -186,7 +187,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
         if (lease.session.hd_state === 'ready') {
           setHdReady(true);
           setShowHd(true);
-        } else if (lease.session.hd_state !== 'unavailable') {
+        } else {
           void pollUpgrade(lease.session.session_id, 0);
         }
       })

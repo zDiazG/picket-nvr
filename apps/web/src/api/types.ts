@@ -15,8 +15,7 @@ export type LiveSessionRequest = S['LiveSessionRequest'];
 
 /** SD has MSE and HLS paths; HD is an MSE stream and is unavailable without MSE support. */
 export type LiveSession = S['LiveSession'];
-/** H2/H3 serves HD over MSE only, so the upgrade response has no HD HLS playlist. */
-export type LiveUpgrade = Omit<S['LiveUpgrade'], 'hd_playlist_path'> & { hd_playlist_path: string | null };
+export type LiveUpgrade = S['LiveUpgrade'];
 export type LiveSettings = S['LiveSettings'];
 export type LivePools = S['LivePools'];
 export type LivePool = LivePools['pools'][number];

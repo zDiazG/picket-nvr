@@ -124,6 +124,19 @@ describe('source change without reload', () => {
 });
 
 describe('live frame status', () => {
+  it('keeps the neutral placeholder while the first live playlist is still loading', async () => {
+    const onFailure = vi.fn();
+    const view = render(<HlsPlayer src={A} live controls={false} onFailure={onFailure} />);
+    await hlsReady();
+    vi.useFakeTimers();
+    act(() => vi.advanceTimersByTime(STALL_MS * 4));
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading');
+    expect(screen.getByRole('status').className).toContain('inset-0');
+    expect(screen.getByRole('status').className).toContain('bg-neutral-900');
+    expect(view.container.querySelector('video')).toBeVisible();
+  });
+
   it('keeps the last frame visible and moves reconnect status to a small corner indicator', async () => {
     const view = render(<HlsPlayer src={A} live controls={false} />);
     await hlsReady();

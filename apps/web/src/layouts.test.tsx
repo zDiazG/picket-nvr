@@ -78,6 +78,9 @@ describe('live wall layouts', () => {
     expect(front).toHaveAttribute('data-focused');
     expect(garage).not.toHaveAttribute('data-focused');
     await waitFor(() => expect(hub.find('POST', '/cameras/cam02/live')).toHaveLength(1));
+    expect(hub.find('POST', '/cameras/cam01/live')[0]?.body).toMatchObject({ profile_preference: 'sd' });
+    expect(hub.find('POST', '/cameras/cam02/live')[0]?.body).toMatchObject({ profile_preference: 'sd' });
+    expect(hub.calls.some((call) => call.path.endsWith('/upgrade'))).toBe(false);
 
     await user.click(within(garage).getByRole('button', { name: 'Show Garage large' }));
     expect(garage).toHaveAttribute('data-focused');

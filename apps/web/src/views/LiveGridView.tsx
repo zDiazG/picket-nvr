@@ -50,7 +50,7 @@ export function LiveGridView({ cameras, error, moving, toggleMove, retry, focusW
           className="tile-item relative overflow-hidden rounded-card border border-line bg-panel"
         >
           {c.actions.includes('view_live') ? (
-            <LiveView cameraId={c.id} className="tile-media aspect-video w-full" />
+            <LiveView cameraId={c.id} profilePreference="sd" className="tile-media aspect-video w-full" />
           ) : (
             <div className="grid aspect-video w-full place-items-center bg-black px-3 text-center text-sm text-muted">{tr('live.recordingsOnly')}</div>
           )}
