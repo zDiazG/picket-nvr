@@ -9,6 +9,12 @@ ends it by itself) and a server-side timer sends an explicit stop at the same ti
 move, a stop or `close()` replaces or cancels the timer. A failed stop is retried; a stop
 that still fails is audited as such.
 
+Some cameras turn one fixed step per move, whatever its speed and duration, and drop commands that
+come too soon (``onvif.Quirks.step_seconds``). For those the duration becomes a number of steps: the
+first is sent at once and a timer sends the others. A stop or a newer move drops the steps that are
+left, and no stop is sent: the camera has stopped by then and would drop the next move for it. After
+a change of tilt direction the move gets extra steps, because the gears take up slack first.
+
 One command runs per camera at a time. A caller that waits longer than ``lock_wait``
 seconds for the camera (a stop waits ``STOP_WAIT``) is refused with ``ptz-busy`` instead of
 queueing behind a camera that does not answer. Targets can be added and removed while the
@@ -58,6 +64,7 @@ class PtzTarget:
     # The longest move the camera honours (its PTZ profile). The camera ends a longer ContinuousMove
     # on its own, so the timer, the audit line and the answer must not claim more than this.
     max_seconds: float | None = None
+    quirks: onvif.Quirks = onvif.DEFAULT_QUIRKS
 
 
 def _take(trace: dict | None, client: object) -> None:
@@ -79,6 +86,9 @@ class PtzController:
         self._locks: dict[str, threading.Lock] = {}
         self._timers: dict[str, threading.Timer] = {}
         self._generation: dict[str, int] = {}
+        # camera -> (tilt direction, steps the gears still take up), for cameras that turn in steps.
+        # A camera not in here has an unknown last direction and is treated as turning back.
+        self._slack: dict[str, tuple[int, int]] = {}
         self._closed = False
 
     def capabilities(self, camera_id: str) -> dict:
@@ -106,6 +116,7 @@ class PtzController:
                 pass   # the camera's own timeout ends the move
         with self._guard:
             self.targets.pop(camera_id, None)
+            self._slack.pop(camera_id, None)
 
     def _lock_of(self, camera_id: str) -> threading.Lock:
         # Callers hold self._guard or call from add_target; creation is cheap and idempotent.
@@ -171,21 +182,72 @@ class PtzController:
             self._cancel(camera_id)
             client = target.client_factory()
             client.take_timing()   # time left by earlier calls on a shared client is not this command's
+            speeds, stepped = (pan_v, tilt_v, zoom_v), target.quirks.step_seconds is not None
+            steps = self._steps(target, speeds, duration) if stepped else 1
             try:
-                client.ptz_continuous_move(target.profile_token, pan_v, tilt_v, zoom_v, duration)
+                self._send(target, client, speeds, duration)
             except onvif.OnvifError as exc:
                 _take(trace, client)
                 self.audit("ptz", username, source, f"{detail} failed={type(exc).__name__}")
                 self._stop_with_retries(target)   # the camera state is unknown after a failed move
                 raise PtzError(502, "camera-error") from None
             _take(trace, client)
-            timer = threading.Timer(duration, self._expire,
-                                     (camera_id, username, source, self._generation[camera_id]))
-            timer.daemon = True
-            self._timers[camera_id] = timer
-            timer.start()
+            who = (camera_id, username, source, self._generation[camera_id])
+            if stepped:
+                self._later(camera_id, target.quirks.step_seconds, self._step, (*who, speeds, duration, steps - 1))
+            else:
+                self._later(camera_id, duration, self._expire, who)
         self.audit("ptz", username, source, detail)
         return duration
+
+    def _later(self, camera_id: str, seconds: float, action: Callable[..., None], args: tuple) -> None:
+        timer = threading.Timer(seconds, action, args)
+        timer.daemon = True
+        self._timers[camera_id] = timer
+        timer.start()
+
+    def _steps(self, target: PtzTarget, speeds: tuple, duration: float) -> int:
+        """How many steps a move takes, with those that the gears take up after a tilt reversal."""
+        steps = max(1, round(duration / target.quirks.seconds_per_step))
+        pan, tilt, _ = speeds
+        if tilt and not pan:   # such a camera ignores the tilt of a move that also pans
+            direction, slack = self._slack.get(target.camera_id, (0, 0))
+            if direction != (1 if tilt > 0 else -1):
+                slack = target.quirks.tilt_slack_steps
+                self._slack[target.camera_id] = (1 if tilt > 0 else -1, slack)
+            steps += slack
+        return steps
+
+    def _send(self, target: PtzTarget, client: object, speeds: tuple, duration: float) -> None:
+        if target.quirks.step_seconds is None:
+            client.ptz_continuous_move(target.profile_token, *speeds, duration)
+            return
+        client.ptz_continuous_move(target.profile_token, *speeds, min(duration, target.quirks.seconds_per_step))
+        direction, slack = self._slack.get(target.camera_id, (0, 0))
+        if slack and speeds[1] and not speeds[0]:
+            self._slack[target.camera_id] = (direction, slack - 1)
+
+    def _step(self, camera_id: str, username: str, source: str, generation: int, speeds: tuple, duration: float,
+              left: int) -> None:
+        """Timer callback for a camera that turns in steps: send the next one, or end the move."""
+        target = self.targets.get(camera_id)
+        if target is None:
+            return
+        try:
+            with self._exclusive(camera_id, self.lock_wait):
+                if generation != self._generation[camera_id]:
+                    return   # a stop or a newer move took over
+                if left <= 0:
+                    self._timers.pop(camera_id, None)
+                    return
+                self._send(target, target.client_factory(), speeds, duration)
+                self._later(camera_id, target.quirks.step_seconds, self._step,
+                            (camera_id, username, source, generation, speeds, duration, left - 1))
+        except (onvif.OnvifError, PtzError) as exc:
+            if generation == self._generation[camera_id]:
+                self._timers.pop(camera_id, None)   # the move is over; no step is sent late
+            LOG.warning("ptz step failed camera=%r left=%d error=%s", camera_id, left, type(exc).__name__)
+            self.audit("ptz", username, source, f"camera={camera_id} step failed={type(exc).__name__}")
 
     def moving(self, camera_id: str) -> bool:
         """True while a move started here has not run out or been stopped."""
@@ -203,10 +265,12 @@ class PtzController:
         if not ok:
             raise PtzError(502, "camera-error")
 
-    def _stop_with_retries(self, target: PtzTarget, client: object | None = None, *, expired: bool = False) -> bool:
+    def _stop_with_retries(self, target: PtzTarget, client: object | None = None) -> bool:
+        if target.quirks.step_seconds is not None:
+            return True   # the camera stopped by itself; the caller has dropped the steps that were left
         for attempt in range(STOP_ATTEMPTS):
             try:
-                (client or target.client_factory()).ptz_stop(target.profile_token, expired=expired)
+                (client or target.client_factory()).ptz_stop(target.profile_token)
                 return True
             except onvif.OnvifError:
                 if attempt + 1 < STOP_ATTEMPTS:
@@ -225,7 +289,7 @@ class PtzController:
                 self._timers.pop(camera_id, None)
                 client = target.client_factory()
                 client.take_timing()
-                ok = self._stop_with_retries(target, client, expired=True)
+                ok = self._stop_with_retries(target, client)
                 timing = client.take_timing()
         except PtzError:
             ok = False   # another command held the camera for the whole wait

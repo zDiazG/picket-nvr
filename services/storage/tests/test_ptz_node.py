@@ -600,10 +600,6 @@ class PtzProfileBehavior(PtzCase):
         self.probe()
         self.assertEqual(self.move(pan=0.5)[0], 202)
         self.assertEqual(len(self.log("ContinuousMove")), 1)
-        self.assertEqual(self.send({"command_id": COMMAND.format(2), "action": "stop"})[0], 202)
-        # this profile stops by a zero-velocity move, not by Stop
-        self.assertEqual(self.log("Stop"), [])
-        self.assertEqual(self.log("ContinuousMove")[-1][2:5], (0.0, 0.0, 0.0))
 
     def test_the_target_carries_the_profile_move_limit(self) -> None:
         self.build()
@@ -611,8 +607,74 @@ class PtzProfileBehavior(PtzCase):
         self.assertEqual(self.ptz.controller.targets["cam01"].max_seconds, 1.0)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class FixedSteps(PtzCase):
+    """A camera that turns one step per move, drops commands that come too soon and has slack in its
+    tilt gears. The fake counts the steps it performed, so these tests see what a user would see."""
+
+    ptz_profile = "timed-step-ptz"
+
+    def setUp(self) -> None:
+        self.build(step_busy=0.8, tilt_slack=2, require_addressing=True)
+        self.probe()
+
+    def press(self, number: int, **speeds) -> None:
+        self.assertEqual(self.move(number, duration_ms=800, **speeds)[0], 202)
+
+    def settled(self) -> list[int]:
+        """The steps performed once the node has no move left to finish."""
+        self.assertTrue(wait_for(lambda: not self.ptz.controller.moving("cam01"), 12))
+        return list(self.camera.steps)
+
+    def test_the_first_press_of_a_new_lease_turns_the_camera_at_once(self) -> None:
+        began = time.monotonic()
+        self.press(1, pan=0.25)
+        self.assertEqual(self.camera.steps, [1, 0], "the first step is performed before the answer")
+        self.assertLess(time.monotonic() - began, 0.8)
+        self.assertEqual(self.settled(), [2, 0], "800 ms are two steps")
+
+    def test_a_shorter_move_is_one_step(self) -> None:
+        self.assertEqual(self.move(1, duration_ms=300, pan=-0.25)[0], 202)
+        self.assertEqual(self.settled(), [-1, 0])
+
+    def test_quick_presses_are_all_performed_and_none_is_dropped_by_the_camera(self) -> None:
+        for number in (1, 2, 3):
+            self.press(number, pan=0.25)
+        self.assertEqual(self.settled(), [4, 0], "a newer press replaces what is left of the one before")
+        self.assertEqual(self.camera.ignored, 0)
+
+    def test_no_stop_is_sent_because_the_camera_would_drop_the_next_move_for_it(self) -> None:
+        self.press(1, pan=0.25)
+        self.settled()
+        self.press(2, pan=-0.25)
+        self.assertEqual(self.settled(), [0, 0])
+        self.assertEqual(self.log("Stop"), [])
+        self.assertNotIn((0.0, 0.0), [entry[2:4] for entry in self.log("ContinuousMove")])
+
+    def test_a_stop_drops_the_steps_that_are_left(self) -> None:
+        self.press(1, pan=0.25)
+        self.assertEqual(self.send({"command_id": COMMAND.format(2), "action": "stop"})[0], 202)
+        time.sleep(1.2)
+        self.assertEqual(self.camera.steps, [1, 0])
+        self.assertEqual(len(self.log("ContinuousMove")), 1)
+
+    def test_the_first_tilt_press_after_a_turn_back_moves_as_far_as_the_next(self) -> None:
+        reached = []
+        for number, tilt in enumerate((0.25, 0.25, -0.25, -0.25), 1):
+            self.press(number, tilt=tilt)
+            reached.append(self.settled()[1])
+        self.assertEqual(reached, [2, 4, 2, 0])
+
+    def test_slack_that_a_replaced_move_did_not_take_up_is_added_to_the_next(self) -> None:
+        self.press(1, tilt=0.25)
+        self.press(2, tilt=0.25)
+        self.assertEqual(self.settled(), [0, 2])
+
+    def test_a_step_that_fails_ends_the_move_and_is_audited(self) -> None:
+        self.press(1, pan=0.25)
+        self.camera.faults.onvif_missing = frozenset({"ContinuousMove"})
+        with self.assertLogs("picket_storage.emergency.ptz", "WARNING"):
+            self.assertTrue(wait_for(lambda: any("step failed=" in d for d in self.audit_details())))
+        self.assertEqual(self.settled(), [1, 0])
 
 
 class CommandLog(PtzCase):
@@ -669,3 +731,7 @@ class CommandLog(PtzCase):
             self.assertEqual(status, 202)
             self.assertTrue(wait_for(lambda: any("timer stop" in r for r in logs.output)))
         self.assertTrue(any(re.search(r"timer stop camera='cam01' stop=ok soap_ms=\d+$", r) for r in logs.output))
+
+
+if __name__ == "__main__":
+    unittest.main()
