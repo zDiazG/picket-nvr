@@ -143,6 +143,21 @@ response, and reads it again when the file changes, so a revoke needs no restart
 already open to that node carries at most one more request. Without the file nothing is revoked. A
 file that cannot be read or parsed refuses the node and logs the reason.
 
+An optional `[vision]` table enables polling one vision node over the same mutual-TLS identity and
+CA as storage:
+
+```toml
+[vision]
+base_url = "https://127.0.0.1:18690"
+node_id = "vision-hub"
+timeout_seconds = 15
+```
+
+The node identity must be `urn:picket:node:vision:<node_id>`. Its last health snapshot, including
+per-camera fallback state and spool bounds, appears under `/api/v1/nodes` and
+`/api/v1/nodes/{node_id}/health`. The health overview includes its alert count for the existing
+node health notifications. Omit `[vision]` when no vision node is configured.
+
 ## Backup
 
 `python3 -m picket_hub.backup create --config hub.toml --state-dir DATA_DIR --output FILE` writes
@@ -285,7 +300,8 @@ the journal; a restore then removes that access, which fails closed.
   exists) and returns SD and HD paths on one session. `profile_preference` is `auto` by default;
   `sd` keeps HD idle, and `hd` asks for HD. `GET /live-sessions/{id}` returns the current HD state.
   `POST /live-sessions/{id}/upgrade` wakes HD when a viewer requests it. The old `connect_path` and
-  `playlist_path` fields still point to the session status and SD HLS paths.
+  `playlist_path` fields still point to the session status and SD HLS paths. Creating a session
+  starts the SD MSE pool but not the HLS packager; HLS starts on its first playlist or segment request.
   A session is renewed while its viewer plays. It ends 30 s after the last renewal
   (`live.session_ttl_seconds`), or at `DELETE /live-sessions/{id}`. A user holds at most 32 sessions;
   more get `429`. Every request for a session checks the camera grant again, and an open stream checks
@@ -293,8 +309,8 @@ the journal; a restore then removes that access, which fails closed.
   a disabled account or a revoked grant ends the stream and the live session.
   SD and HD each have one shared fragmented MP4 reader per camera. New viewers receive the cached GOP
   that starts at the latest keyframe, then follow the live edge. A viewer that falls 256 fragments
-  behind is dropped and its player reconnects. The SD pool stays open after it starts and retries
-  after a source failure. The HD pool starts in auto mode and stops after the configured idle period.
+  behind is dropped and its player reconnects. The hub opens the SD pool of each camera when it starts
+  and keeps it open. After a source failure it retries, first after 5 s and then at most 60 s apart. The HD pool starts in auto mode and stops after the configured idle period.
   `GET /live-pools` reports pool states to administrators. `GET /settings/live` reads the HD idle
   timeout, and `PUT /settings/live` changes it with a recent admin sign-in. The default is 3 h;
   `0` keeps HD open without an idle timeout.
@@ -302,13 +318,17 @@ the journal; a restore then removes that access, which fails closed.
   calls storage's `GET /v1/cameras/{id}/live?profile=sd|hd` over mutual TLS. Storage provides SD video
   with AAC audio from the main camera profile, and HD video with AAC audio from the main profile.
   `GET /live-sessions/{id}/sd/index.m3u8` is the HLS compatibility path for browsers that need it.
-  It copies the storage SD video's AAC audio into HLS. The hub never contacts a camera. When storage
-  cannot produce live video, a configured `live.fallback_urls.<camera>` RTSP source can feed the
-  shared pool directly; FFmpeg copies video and encodes audio as 48 kHz mono AAC. A storage answer
-  below 500 does not trigger fallback. Without a configured fallback, the live route returns
-  `503 camera_offline`.
+  It copies the storage SD video's AAC audio into HLS. The hub never contacts a camera. A configured
+  `live.fallback_urls.<camera>` RTSP source opens only when Storage is unreachable. Storage's own
+  `503 live_busy` and `503 live_disabled` responses do not open the fallback. The hub shares one
+  fallback reader per camera and does not enforce a camera-session budget. The session reports
+  `source: hub_direct` and `degraded_reason: storage_unreachable`; if the fallback source refuses or
+  cannot produce video, HD reports `storage_down_budget_exhausted`. Without a configured fallback,
+  an unreachable Storage node returns `503 camera_offline`.
   `GET /cameras/{id}/still` takes one frame from the same source as FFmpeg, so each still holds one
-  relay slot on the node for a moment (the node allows `restream.live_relays`, default 4). At most two stills are made at once, and a frame is reused for 5 s.
+  relay slot on the node for a moment. `restream.live_relays` defaults to 12, enough for SD MSE, HD
+  MSE and HLS readers on four cameras. At most two stills are made at once, and a frame is reused
+  for 5 s.
 - **Archive.** `GET /cameras/{id}/coverage` relays storage coverage for a window of at most 31 days.
   `GET /cameras/{id}/playlist?from&to`
   (at most 24 h) returns an HLS VOD playlist of one audio run (see Audio runs), or the contract's JSON

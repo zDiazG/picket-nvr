@@ -89,6 +89,7 @@ class CaptureSettings:
     fps: float = 5.0
     segment_seconds: int = 10
     decode: bool = True                 # the frame output exists only when something consumes it
+    require_audio: bool = False
     hwaccel: str | None = None
     device: str | None = None
     ffmpeg: str = "ffmpeg"
@@ -128,7 +129,8 @@ def build_command(source_url: str, settings: CaptureSettings, segment_dir: Path,
         settings.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-progress", "pipe:2", "-stats_period", "1",
         *inputs,
         # Output 1: the main stream copied into segments. Audio is optional; G.711 becomes AAC.
-        "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-af", AUDIO_FILTER, "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+        "-map", "0:v:0", "-map", "0:a:0" if settings.require_audio else "0:a:0?",
+        "-c:v", "copy", "-af", AUDIO_FILTER, "-c:a", "aac", "-b:a", AUDIO_BITRATE,
         "-f", "segment", "-segment_time", str(settings.segment_seconds), "-segment_format", "mp4",
         "-segment_format_options", f"movflags={SEGMENT_MOVFLAGS}", "-reset_timestamps", "1",
         "-segment_list", str(listing), "-segment_list_type", "csv", "-segment_list_flags", "live",

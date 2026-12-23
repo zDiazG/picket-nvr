@@ -87,9 +87,11 @@ def test_viewers_share_one_stream_and_it_stops_after_the_last_one(live_hub, came
     first_id, first = open_session(live_hub)
     second_id, second = open_session(live_hub)
     assert first.status_code == second.status_code == 201
+    assert live_hub.get(first.json()["playlist_path"]).status_code == 200
     streams = ffmpeg_children(live_hub)
     assert len(streams) == 1   # one transmux for both viewers
-    assert camera.sessions == 1   # and one RTSP session on the camera side
+    # cam01 reads SD MSE, HD MSE and the lazy HLS packager; cam02 has the same source and its SD opens at start
+    assert camera.sessions == 4
 
     again = live_hub.post("/api/v1/cameras/cam01/live", json={"session_id": first_id, "accept_video_codecs": ["h264"]})
     assert again.status_code == 200 and again.json()["session_id"] == first_id
@@ -113,7 +115,9 @@ def test_viewers_share_one_stream_and_it_stops_after_the_last_one(live_hub, came
     assert not (live_hub.config.data_dir / "live" / "cam01").exists()
 
     third_id, third = open_session(live_hub)   # and it starts again on demand
-    assert third.status_code == 201 and len(ffmpeg_children(live_hub)) == 1
+    assert third.status_code == 201 and ffmpeg_children(live_hub) == []
+    assert live_hub.get(third.json()["playlist_path"]).status_code == 200
+    assert len(ffmpeg_children(live_hub)) == 1
 
 
 def test_codec_the_browser_cannot_play_is_refused(live_hub):
@@ -137,6 +141,9 @@ def test_live_needs_the_grant_and_belongs_to_its_user(live_hub, tmp_path):
     assert viewer.delete(f"/api/v1/live-sessions/{session_id}").status_code == 403
     mine, response = open_session(viewer)
     assert response.status_code == 201
+    # Start the lazy HLS packager on the app's primary TestClient loop before using this
+    # second client, which has a separate event loop around the same app object.
+    assert live_hub.get(response.json()["playlist_path"]).status_code == 200
     assert viewer.get(f"/api/v1/live-sessions/{mine}/index.m3u8").status_code == 200
     # taking over another user's session ID is refused
     stolen = viewer.post("/api/v1/cameras/cam01/live", json={"session_id": session_id, "accept_video_codecs": ["h264"]})

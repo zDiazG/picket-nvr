@@ -6,6 +6,7 @@ import subprocess
 import pytest
 
 from picket_hub.live_feed import FeedSet, FeedUnavailable, split_boxes, starts_with_sync_sample
+from picket_hub.storage_client import StorageUnavailable
 
 SECONDS, FPS, GOP = 3, 10, 10
 
@@ -198,7 +199,6 @@ def test_sd_feed_stays_open_after_its_last_viewer(stream):
 
 
 def test_a_node_that_cannot_stream_is_unavailable():
-    from picket_hub.storage_client import StorageUnavailable
 
     async def scenario():
         feeds = FeedSet(FakeStorage(error=StorageUnavailable("down")), 1)
@@ -280,3 +280,204 @@ def test_zero_hd_linger_disables_idle_shutdown(stream):
         await feeds.close()
 
     asyncio.run(scenario())
+
+
+def test_never_idle_hd_retries_until_storage_returns(stream):
+    async def scenario():
+        first_gate, restored_gate = asyncio.Event(), asyncio.Event()
+        restored_opened = asyncio.Event()
+
+        class Storage:
+            def __init__(self) -> None:
+                self.responses = [FakeResponse(stream, first_gate), FakeResponse(b""),
+                                  FakeResponse(stream, restored_gate)]
+                self.opened = 0
+
+            async def open_live(self, *_):
+                response = self.responses[self.opened]
+                self.opened += 1
+                if self.opened == 3:
+                    restored_opened.set()
+                return response
+
+        storage = Storage()
+        feeds = FeedSet(storage, start_timeout=0.1)
+        feeds.reconnect_seconds = 0.01
+        feeds.set_linger("hd", 0)
+        assert await feeds.warm("cam01", "hd")
+        first_gate.set()
+
+        await asyncio.wait_for(restored_opened.wait(), 2)
+        feed = feeds.feeds[("cam01", "hd")]
+        await asyncio.wait_for(feed.ready.wait(), 2)
+        assert feeds.state("cam01", "hd") == "ready"
+        assert storage.opened == 3
+
+        restored_gate.set()
+        await feeds.close()
+
+    asyncio.run(scenario())
+
+
+class RestoredStorage:
+    """Down for a number of requests, then serves the stream."""
+    def __init__(self, stream, gate, failures: int) -> None:
+        self.stream, self.gate, self.failures, self.opened = stream, gate, failures, 0
+        self.restored = asyncio.Event()
+
+    async def open_live(self, *_):
+        self.opened += 1
+        if self.opened <= self.failures:
+            raise StorageUnavailable("down")
+        self.restored.set()
+        return FakeResponse(self.stream, self.gate)
+
+
+def test_sd_retries_through_an_outage_longer_than_one_attempt(stream):
+    async def scenario():
+        gate = asyncio.Event()
+        storage = RestoredStorage(stream, gate, failures=4)
+        feeds = FeedSet(storage, start_timeout=2)
+        feeds.reconnect_seconds = 0.01
+        assert not await feeds.warm("cam01", "sd")
+        await asyncio.wait_for(storage.restored.wait(), 5)
+        feed = feeds.feeds[("cam01", "sd")]
+        await asyncio.wait_for(feed.ready.wait(), 5)
+        assert feeds.state("cam01", "sd") == "ready" and storage.opened == 5
+        await feeds.close()
+
+    asyncio.run(scenario())
+
+
+def test_sd_returns_after_its_source_drops_while_a_viewer_watches(stream):
+    async def scenario():
+        first, second = asyncio.Event(), asyncio.Event()
+        responses = [FakeResponse(stream, first), FakeResponse(stream, second)]
+        reopened = asyncio.Event()
+
+        class Storage:
+            async def open_live(self, *_):
+                response = responses.pop(0)
+                if not responses:
+                    reopened.set()
+                return response
+
+        feeds = FeedSet(Storage(), start_timeout=2)
+        feeds.reconnect_seconds = 0.01
+        feed, sub = await feeds.subscribe("cam01", "sd")
+        first.set()
+        await feed.task
+        await feeds.unsubscribe(feed, sub)
+        await asyncio.wait_for(reopened.wait(), 5)
+        await asyncio.wait_for(feeds.feeds[("cam01", "sd")].ready.wait(), 5)
+        assert feeds.state("cam01", "sd") == "ready"
+        await feeds.close()
+
+    asyncio.run(scenario())
+
+
+def test_forgetting_a_camera_ends_its_retries():
+    async def scenario():
+        storage = FakeStorage(error=StorageUnavailable("down"))
+        feeds = FeedSet(storage, start_timeout=2)
+        feeds.reconnect_seconds = 60
+        feeds.keep("cam01", "sd")
+        while not storage.opened:
+            await asyncio.sleep(0)
+        recovery = feeds.recovery[("cam01", "sd")]
+        await feeds.forget("cam01")
+        assert recovery.done() and not feeds.feeds and not feeds.recovery
+
+    asyncio.run(scenario())
+
+
+class WaitingResponse:
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.closed = False
+
+    async def aiter_raw(self, size: int | None = None):
+        assert size is None
+        self.started.set()
+        await asyncio.Event().wait()
+        yield b""
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+def test_cancelled_cold_subscriber_decrements_waiting_and_releases_feed():
+    async def run():
+        response = WaitingResponse()
+
+        class Storage:
+            async def open_live(self, *_):
+                return response
+
+        feeds = FeedSet(Storage(), start_timeout=60)
+        joining = asyncio.create_task(feeds.subscribe("cam01", "sd"))
+        await response.started.wait()
+        feed = feeds.feeds[("cam01", "sd")]
+        assert feed.waiting == 1
+
+        joining.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await joining
+
+        assert feed.waiting == 0
+        assert ("cam01", "sd") not in feeds.feeds
+        assert response.closed
+
+    asyncio.run(run())
+
+
+def test_cached_gop_drops_deltas_until_next_keyframe_when_capped(monkeypatch):
+    from picket_hub import live_feed
+    from picket_hub.live_feed import Feed
+
+    monkeypatch.setattr(live_feed, "MAX_GOP_FRAGMENTS", 2)
+    monkeypatch.setattr(live_feed, "MAX_GOP_BYTES", 4)
+    feed = Feed("cam01", "sd")
+    feed.publish(b"key", True)
+    feed.publish(b"d", False)
+    assert feed.gop == [b"key", b"d"]
+    feed.publish(b"e", False)
+    assert feed.gop == [] and feed.gop_bytes == 0
+    feed.publish(b"f", False)
+    assert feed.gop == []
+    feed.publish(b"k", True)
+    assert feed.gop == [b"k"] and feed.gop_bytes == 1
+
+
+def test_cached_gop_byte_cap_drops_until_next_keyframe(monkeypatch):
+    from picket_hub import live_feed
+    from picket_hub.live_feed import Feed
+
+    monkeypatch.setattr(live_feed, "MAX_GOP_FRAGMENTS", 10)
+    monkeypatch.setattr(live_feed, "MAX_GOP_BYTES", 4)
+    feed = Feed("cam01", "sd")
+    feed.publish(b"key", True)
+    feed.publish(b"d", False)
+    assert feed.gop_bytes == 4
+    feed.publish(b"e", False)
+    assert feed.gop == [] and feed.gop_bytes == 0 and not feed.ready.is_set()
+    feed.publish(b"f", False)
+    assert feed.gop == []
+    feed.publish(b"k", True)
+    assert feed.gop == [b"k"] and feed.ready.is_set()
+
+
+def test_subscribe_converts_an_oversized_cache_to_feed_unavailable():
+    from picket_hub.live_feed import Feed
+
+    async def run():
+        feed = Feed("cam01", "sd", init=b"init")
+        # The production cap keeps this path unreachable; guard it against regressions anyway.
+        feed.gop = [b"fragment"] * 257
+        feed.ready.set()
+        feeds = FeedSet(FakeStorage(), start_timeout=1)
+        feeds.feeds[("cam01", "sd")] = feed
+        with pytest.raises(FeedUnavailable, match="cached keyframe group"):
+            await feeds.subscribe("cam01", "sd")
+
+    asyncio.run(run())

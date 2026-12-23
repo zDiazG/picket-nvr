@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import ORIGIN, PASSWORD, Browser, make_config, running
 from picket_hub import preferences
+from picket_hub.live_feed import Feed
 
 API = "/api/v1"
 
@@ -84,6 +85,21 @@ def test_live_settings_are_admin_only_recently_confirmed_and_apply_hd_linger(adm
     invalid = admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 299})
     assert invalid.status_code == 400
     assert admin.get(f"{API}/settings/live").json() == {"hd_idle_seconds": 3600}
+
+
+def test_a_saved_hd_idle_period_applies_to_a_pool_that_is_already_idle(admin):
+    feeds = admin.app.state.hub.live.feeds
+    feed = Feed("cam01", "hd")
+    feeds.feeds[("cam01", "hd")] = feed
+    assert admin.sign_in("owner", PASSWORD).status_code == 200
+
+    assert admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 600}).status_code == 200
+    timer = feed.reaper
+    assert feed.idle_since and timer is not None and not timer.done()
+
+    assert admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 0}).status_code == 200
+    assert admin.get(f"{API}/settings/live").json() == {"hd_idle_seconds": 0}
+    assert timer.cancelled() and feeds.feeds[("cam01", "hd")] is feed
 
 
 def test_the_built_in_themes_pass_their_own_rule():

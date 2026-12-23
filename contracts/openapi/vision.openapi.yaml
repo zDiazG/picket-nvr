@@ -486,6 +486,24 @@ components:
                 oneOf:
                   - $ref: "#/components/schemas/UtcTimestamp"
                   - type: "null"
+              fallback:
+                type: object
+                required: [enabled, sessions, state]
+                additionalProperties: false
+                properties:
+                  enabled:
+                    type: boolean
+                    description: True when this camera is configured for fallback-only recording and its session budget is non-zero.
+                  sessions:
+                    type: integer
+                    minimum: 0
+                    maximum: 1
+                  state:
+                    description: Current fallback recorder state for this camera.
+                    enum: [disabled, waiting, recording, draining, refused]
+                  retry_after_seconds:
+                    type: integer
+                    minimum: 0
         detector:
           type: object
           description: Absent when detection is not configured.

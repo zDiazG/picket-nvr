@@ -14,6 +14,12 @@ def dependency_check(restreamer_path: str) -> str:
             f"ok=ok and os.access('{restreamer_path}',os.X_OK); sys.exit(0 if ok else 1)")
 
 
+def network_address_check(address: str) -> str:
+    """Fail storage startup until the configured listen address exists on this host."""
+    return ("import socket; s=socket.socket(socket.AF_INET6 if ':' in '" + address + "' else socket.AF_INET); "
+            "s.bind(('" + address + "',0)); s.close()")
+
+
 def render_unit(desc: Descriptor) -> str:
     if desc.role == "storage":
         return _storage_unit(desc)
@@ -35,6 +41,7 @@ Type=simple
 User={desc.service_user}
 Group={desc.service_user}
 ExecCondition=/usr/bin/python3 -c "{dependency_check(restreamer)}"
+ExecStartPre=/usr/bin/python3 -c "{network_address_check(desc.listen_address)}"
 ExecStart=/usr/bin/python3 -m picket_storage.service --config {desc.config_path} --state-dir {desc.state_dir} --restreamer-binary {restreamer}
 Environment=PYTHONPATH={desc.current_link} PYTHONDONTWRITEBYTECODE=1
 StateDirectory={state_rel}
@@ -245,4 +252,7 @@ def _hub_config(desc: Descriptor) -> str:
         f"client_key = {q(desc.etc_dir + '/tls/hub-client.key')}",
         f"ca = {q(desc.etc_dir + '/pki/ca.crt')}",
     ]
+    if "vision_url" in s:
+        lines.extend(["", "[vision]", f"base_url = {q(s['vision_url'])}",
+                      f"node_id = {q(s['vision_node_id'])}"])
     return "\n".join(lines) + "\n"

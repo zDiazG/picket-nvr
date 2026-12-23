@@ -106,6 +106,28 @@ class Coverage(Fixture):
             {"start_utc": at(30), "end_utc": at(35), "state": "uncertain", "media_ids": [damaged]},
         ])
 
+    def test_primary_coverage_hides_full_fallback_overlap_and_clips_partial_overlap(self) -> None:
+        primary_full = self.add(at(0), at(10))
+        fallback_full = self.add(at(2), at(8), origin="fallback", node="vision-01")
+        primary_partial = self.add(at(20), at(25))
+        fallback_partial = self.add(at(23), at(30), origin="fallback", node="vision-01")
+        fallback_gap = self.add(at(40), at(45), origin="fallback", node="vision-01")
+
+        rows = self.index.segments_of("cam01")
+        self.assertNotIn(fallback_full, [row[0] for row in rows])
+        self.assertEqual([(row[0], row[2], row[3]) for row in rows if row[0] == fallback_partial],
+                         [(fallback_partial, at(25), at(30))])
+        self.assertIn(fallback_gap, [row[0] for row in rows])
+
+        body = self.query(start=at(0), end=at(50))[2]
+        recorded = [item for item in body["intervals"] if item["state"] == "recorded"]
+        self.assertEqual([(item["start_utc"], item["end_utc"]) for item in recorded],
+                         [(at(0), at(10)), (at(20), at(25)), (at(25), at(30)), (at(40), at(45))])
+        self.assertEqual(recorded[0]["media_ids"], [primary_full])
+        self.assertEqual(recorded[1]["media_ids"], [primary_partial])
+        self.assertEqual(recorded[2]["media_ids"], [fallback_partial])
+        self.assertEqual(recorded[2]["origin"], "fallback")
+
     def add_timed(self, start: str, end: str, duration_ms: int) -> str:
         """A segment whose indexed length is not its wall-clock span (the node's own probe says how long it is)."""
         item = sidecar("cam01", uuid7(), start, end)

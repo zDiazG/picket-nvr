@@ -109,8 +109,8 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 32,
-          "default": 4,
-          "description": "Most live streams the node relays to the hub at once over GET /v1/cameras/{camera}/live. Each one is a reader of the restreamer, not of the camera. 0 switches the relay off. Absent means 4."
+          "default": 12,
+          "description": "Most live streams the node relays to the hub at once over GET /v1/cameras/{camera}/live. Each one is a reader of the restreamer, not of the camera. 0 switches the relay off. Absent means 12."
         }
       }
     },

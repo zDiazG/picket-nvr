@@ -739,6 +739,12 @@ class Ingest(unittest.TestCase):
 class MissingSpoolFile(Base):
     mode = "all"
 
+    def test_a_failed_put_does_not_start_the_storage_outage_timer(self) -> None:
+        self.segment(0)
+        self.fake.lose_answer_next = 1
+        self.assertEqual(self.manager.drain(), 0)
+        self.assertIsNone(self.manager.down_since, "only failed health checks establish storage outage time")
+
     def test_a_missing_first_item_is_skipped_and_the_second_still_uploads(self) -> None:
         self.segment(0)
         self.segment(10)

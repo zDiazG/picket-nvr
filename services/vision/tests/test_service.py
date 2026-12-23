@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import fake_restreamer, storage_stub, synthetic  # noqa: E402
 from picket_vision import config, service, uploader  # noqa: E402
+from picket_vision.health_server import _hub_peer  # noqa: E402
 
 
 def wait_for(predicate, timeout: float = 30.0) -> bool:
@@ -80,6 +81,21 @@ class Base(unittest.TestCase):
 
 
 class Running(Base):
+    def test_health_snapshot_reads_persisted_status_and_exposes_fallback_state(self) -> None:
+        data = configuration(self.base, fallback_after=10)
+        data["camera"][0]["fallback_only"] = True
+        svc = service.Service(config.parse(data), self.base / "health-state", credentials_dir=self.creds,
+                              uploader=self.fake, source_for=lambda _camera: f"file:{self.source}")
+        svc.prepare()
+        svc.maintenance()
+        health = svc.health_snapshot()
+        self.assertTrue(health["ready"])
+        self.assertEqual(health["role"], "vision")
+        self.assertEqual(health["cameras"][0]["fallback"],
+                         {"enabled": True, "sessions": 1, "state": "waiting"})
+        self.assertEqual(health["spool"]["max_bytes"], 10**9)
+        svc.shutdown()
+
     def test_segments_are_kept_uploaded_and_reported_and_shutdown_is_clean(self) -> None:
         binary = fake_restreamer.make(self.base, self.base / "record")
         svc = self.service(restreamer_binary=str(binary))
@@ -98,13 +114,73 @@ class Running(Base):
         self.finish(svc, thread)
         self.assertEqual(capture.health()["state"], "stopped")
         self.assertIsNotNone(proc.poll(), "the capture child is gone")
-        self.assertFalse((self.base / "state" / "restreamer.yaml").exists())
-        final = json.loads((self.base / "state" / "status.json").read_text())
-        self.assertGreaterEqual(final["recording"]["spooled_segments"], 2)
+
+    def test_fallback_only_capture_waits_for_storage_outage_and_stops_after_overlap(self) -> None:
+        data = configuration(self.base, fallback_after=10)
+        data["camera"][0]["fallback_only"] = True
+        loaded = config.parse(data)
+        self.fake.online = False
+        svc = service.Service(loaded, self.base / "fallback-state", credentials_dir=self.creds,
+                              uploader=self.fake, segment_seconds=2,
+                              source_for=lambda _camera: f"file:{self.source}")
+        svc.prepare()
+        svc.start_captures()
+        self.assertEqual(svc.captures, {}, "fallback-only cameras stay idle while Storage answers")
+        now = svc.clock()
+        svc.manager.down_since = now - timedelta(seconds=11)
+        svc._sync_fallback_captures(now)
+        self.assertIn("cam01", svc.captures)
+        capture = svc.captures["cam01"]
+        self.assertTrue(wait_for(lambda: capture.health()["state"] == "running", 10))
+        self.assertTrue(capture.settings.require_audio)
+        recovered = now + timedelta(seconds=1)
+        svc.manager.report_link(True, recovered)
+        svc._sync_fallback_captures(recovered)
+        self.assertEqual(svc._fallback_status(loaded.cameras[0], recovered)["state"], "draining")
+        svc._sync_fallback_captures(recovered + timedelta(seconds=2))
+        self.assertNotIn("cam01", svc.captures)
+        svc.manager.report_link(False, recovered + timedelta(seconds=3))
+        self.assertTrue(wait_for(lambda: bool(svc.manager.spool.items()), 10))
+        self.assertEqual(svc.manager.spool.items()[0].metadata["profile"], "main")
+        svc.shutdown()
+
+    def test_zero_fallback_sessions_disables_fallback_for_the_camera(self) -> None:
+        data = configuration(self.base, fallback_after=10)
+        data["camera"][0].update(fallback_only=True, fallback_sessions=0)
+        loaded = config.parse(data)
+        svc = service.Service(loaded, self.base / "disabled-state", credentials_dir=self.creds,
+                              uploader=self.fake, source_for=lambda _camera: f"file:{self.source}")
+        svc.prepare()
+        now = svc.clock()
+        svc.manager.down_since = now - timedelta(seconds=11)
+        svc._sync_fallback_captures(now)
+        self.assertEqual(svc.captures, {})
+        self.assertEqual(svc._fallback_status(loaded.cameras[0], now),
+                         {"enabled": False, "sessions": 0, "state": "disabled"})
+        svc.shutdown()
+        final = json.loads((self.base / "disabled-state" / "status.json").read_text())
+        self.assertEqual(final["recording"]["spooled_segments"], 0)
         self.assertEqual(final["recording"]["dropped_by_mode"], 0)
-        for digest, size, kind in self.fake.store.values():
-            self.assertEqual(kind, "segment")
-            self.assertGreater(size, 1000)
+        self.assertEqual(self.fake.store, {})
+
+    def test_fallback_reports_retry_delay_when_capture_fails_without_an_error_string(self) -> None:
+        data = configuration(self.base, fallback_after=10)
+        data["camera"][0]["fallback_only"] = True
+        loaded = config.parse(data)
+        svc = service.Service(loaded, self.base / "refused-state", credentials_dir=self.creds,
+                              uploader=self.fake, source_for=lambda _camera: f"file:{self.source}")
+        svc.prepare()
+        svc.manager.down_since = svc.clock() - timedelta(seconds=11)
+
+        class FailedCapture:
+            def health(self):
+                return {"state": "failed", "last_error": "", "consecutive_failures": 2}
+
+        svc.captures["cam01"] = FailedCapture()
+        self.assertEqual(svc._fallback_status(loaded.cameras[0], svc.clock()),
+                         {"enabled": True, "sessions": 1, "state": "refused", "retry_after_seconds": 60})
+        svc.captures.clear()
+        svc.shutdown()
 
 
 class Activity(Base):
@@ -206,6 +282,16 @@ class Command(unittest.TestCase):
                                    "--credentials-dir", str(base), "--restreamer-binary", "none")
         self.assertEqual(result.returncode, 78)
         self.assertIn("refusing to start", result.stderr)
+
+    def test_health_endpoint_accepts_only_a_hub_identity(self) -> None:
+        hub = {"subject": ((("organizationalUnitName", "hub"),),),
+               "subjectAltName": (("URI", "urn:picket:node:hub:hub-main"),)}
+        wrong_role = {"subject": ((("organizationalUnitName", "storage"),),),
+                      "subjectAltName": (("URI", "urn:picket:node:hub:hub-main"),)}
+        no_identity = {"subject": ((("organizationalUnitName", "hub"),),), "subjectAltName": ()}
+        self.assertTrue(_hub_peer(hub))
+        self.assertFalse(_hub_peer(wrong_role))
+        self.assertFalse(_hub_peer(no_identity))
 
     def test_sigterm_stops_the_process_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

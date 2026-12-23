@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None, host: Host | None = None) -> int:
         print("\n".join(status.collect(desc, host, args.state_dir or default_state_dir(desc.deploy_state_dir, host.euid()))))
         return 0
 
-    state_dir = args.state_dir or default_state_dir(desc.deploy_state_dir, host.euid())
+    state_dir = (args.state_dir or default_state_dir(desc.deploy_state_dir, host.euid())).absolute()
     if args.command == "bootstrap":
         return _bootstrap(args, desc, host, state_dir)
     if args.command in ("upgrade", "rollback", "backup", "restore"):

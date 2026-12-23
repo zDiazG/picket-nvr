@@ -144,11 +144,28 @@ class Index:
                                         "WHERE kind='clip' ORDER BY start_utc, segment_id"))
 
     def segments_of(self, camera_id: str) -> list[tuple[str, str, str, str, str]]:
-        """(segment_id, relative_path, start_utc, end_utc, integrity), oldest first."""
+        """Visible continuous spans, with primary media taking precedence over fallback overlap.
+
+        A fallback row can yield multiple visible spans when primary media divides its interval.
+        Its files and index row remain intact for retention and recovery.
+        """
         with self.lock:
-            return list(self.db.execute(
-                "SELECT segment_id, relative_path, start_utc, end_utc, integrity FROM segments "
-                "WHERE camera_id=? AND kind='continuous' ORDER BY start_utc", (camera_id,)))
+            rows = list(self.db.execute(
+                "SELECT segment_id, relative_path, start_utc, end_utc, integrity, origin "
+                "FROM segments WHERE camera_id=? AND kind='continuous' ORDER BY start_utc, segment_id",
+                (camera_id,)))
+        primary = [(parse_utc(start), parse_utc(end)) for _sid, _path, start, end, integrity, origin in rows
+                   if origin != "fallback" and integrity == "verified"]
+        result = []
+        for sid, path, start_text, end_text, integrity, origin in rows:
+            start, end = parse_utc(start_text), parse_utc(end_text)
+            spans = [(start, end)]
+            if origin == "fallback" and integrity == "verified":
+                for p_start, p_end in primary:
+                    spans = [(left, right) for a, b in spans
+                             for left, right in ((a, min(b, p_start)), (max(a, p_end), b)) if left < right]
+            result.extend((sid, path, format_utc(left), format_utc(right), integrity) for left, right in spans)
+        return sorted(result, key=lambda row: (row[2], row[0]))
 
     def clips_window(self, camera_id: str, start_text: str | None, end_text: str | None,
                      after: tuple[str, str] | None, limit: int) -> list[tuple[str, str, str, str]]:
@@ -336,13 +353,25 @@ class Index:
         A gap lies between two known segments only; the nearest segment on each side of the
         window counts, so a gap that crosses the window edge is still reported."""
         low, high = format_utc(since), format_utc(until)
-        columns = ("segment_id, relative_path, start_utc, end_utc, integrity, origin, source_node, duration_ms, "
-                   "audio_state")
-        base = f"SELECT {columns} FROM segments WHERE camera_id=? AND kind='continuous' AND "
         with self.lock:
-            rows = list(self.db.execute(base + "end_utc > ? AND start_utc < ? ORDER BY start_utc", (camera_id, low, high)))
-            before = self.db.execute(base + "end_utc <= ? ORDER BY end_utc DESC LIMIT 1", (camera_id, low)).fetchone()
-            after = self.db.execute(base + "start_utc >= ? ORDER BY start_utc LIMIT 1", (camera_id, high)).fetchone()
+            details = list(self.db.execute(
+                "SELECT segment_id, relative_path, start_utc, end_utc, integrity, origin, source_node, duration_ms, "
+                "audio_state FROM segments WHERE camera_id=? AND kind='continuous' ORDER BY start_utc, segment_id",
+                (camera_id,)))
+        visible: dict[str, list[tuple[str, str, str]]] = {}
+        for sid, _path, start, end, integrity in self.segments_of(camera_id):
+            visible.setdefault(sid, []).append((start, end, integrity))
+        effective = []
+        for row in details:
+            sid, path, start, end, integrity, origin, node, duration_ms, audio_state = row
+            for visible_start, visible_end, visible_integrity in visible.get(sid, []):
+                effective.append((sid, path, visible_start, visible_end, visible_integrity, origin, node,
+                                  duration_ms, audio_state))
+        rows = [row for row in effective if row[3] > low and row[2] < high]
+        before_rows = [row for row in effective if row[3] <= low]
+        after_rows = [row for row in effective if row[2] >= high]
+        before = max(before_rows, key=lambda row: row[3]) if before_rows else None
+        after = min(after_rows, key=lambda row: row[2]) if after_rows else None
         everything = ([before] if before else []) + rows + ([after] if after else [])
         # The neighbours on either side only decide whether two runs touch; they are not in the window,
         # so they never add a media ID or a segment to the answer.
