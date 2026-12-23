@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HlsPlayer, STALL_MS } from './components/HlsPlayer.tsx';
 import { instances, loaded, resetHls } from './test/hls-mock.ts';
@@ -120,5 +120,35 @@ describe('source change without reload', () => {
     vi.useFakeTimers();
     act(() => vi.advanceTimersByTime(STALL_MS * 2));
     expect(onFailure).not.toHaveBeenCalled();
+  });
+});
+
+describe('live frame status', () => {
+  it('keeps the neutral placeholder while the first live playlist is still loading', async () => {
+    const onFailure = vi.fn();
+    const view = render(<HlsPlayer src={A} live controls={false} onFailure={onFailure} />);
+    await hlsReady();
+    vi.useFakeTimers();
+    act(() => vi.advanceTimersByTime(STALL_MS * 4));
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading');
+    expect(screen.getByRole('status').className).toContain('inset-0');
+    expect(screen.getByRole('status').className).toContain('bg-neutral-900');
+    expect(view.container.querySelector('video')).toBeVisible();
+  });
+
+  it('keeps the last frame visible and moves reconnect status to a small corner indicator', async () => {
+    const view = render(<HlsPlayer src={A} live controls={false} />);
+    await hlsReady();
+    const video = view.container.querySelector('video')!;
+    Object.defineProperty(video, 'paused', { value: false, configurable: true });
+    act(() => video.dispatchEvent(new Event('playing')));
+    act(() => video.dispatchEvent(new Event('waiting')));
+
+    const indicator = screen.getByRole('status');
+    expect(indicator).toHaveTextContent('Loading');
+    expect(indicator.className).toContain('right-2');
+    expect(indicator.className).not.toContain('inset-0');
+    expect(video).toBeVisible();
   });
 });

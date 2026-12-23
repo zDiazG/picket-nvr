@@ -94,6 +94,27 @@ A scenario marked `mockOnly` needs a write or a probe to show its state (the rec
 add-camera save step). The harness answers those requests itself, from canned results that never leave
 the browser, and such scenarios run only against the mock.
 
+## Live startup probe
+
+`qa:ttff` measures navigation to the first decoded video frame with `requestVideoFrameCallback`.
+It runs camera first open, a warm return to the camera page, a full page reload and the live grid
+for each iteration. It also records how many `POST /cameras/{id}/live` requests were made and the
+time to the response headers for those requests and `GET .../live.mp4`. Header timings are per
+request; the table reports their median. Besides sign-in, it only opens and deletes its own live
+sessions. It never sends PTZ commands or other writes.
+
+```sh
+npm run qa:ttff                         # starts the mock hub
+npm run qa:ttff -- --runs 5
+PICKET_QA_USER=... PICKET_QA_PASSWORD=... npm run qa:ttff -- --base-url https://hub.example
+```
+
+Options are `--runs` (1 to 20, default 3), `--base-url` (otherwise the mock hub is started), and
+`--out` (default `qa-output/`). The mock account is the same synthetic account used by the visual
+harness. The report is written to `qa-output/live-ttff.json`; it includes every run and a summary
+table with median first-frame time, total POST count, and median response-header timings. Before
+each browser context closes, the probe deletes the live sessions it opened.
+
 ## Scenarios
 
 `--list` prints the matrix. The scenarios are in `SCENARIOS` in `qa/visual.mjs`:
@@ -115,11 +136,15 @@ the browser, and such scenarios run only against the mock.
   `camera-ptz-pinned`, `camera-offline`, `camera-clips-empty`, `camera-record-error`: the camera page
   with its side panel open and collapsed, its tabs, the movement pad floating, docked and pinned, an
   offline camera, a camera with no clips, and a failed recording request (mock only).
+- `camera-live-hd-quality` and `camera-live-degraded`: the focused view's HD quality control and the
+  SD fallback reason. The mock HD case uses a canned MSE upgrade response; the real hub harness
+  suppresses upgrade writes. A browser without MSE stays on SD and is covered by the web unit tests.
 - `media`, `media-empty`, `events`, `exports`, `cameras`, `cameras-new`, `cameras-new-login`,
   `cameras-new-probe`, `cameras-new-save` (mock only), `cameras-import`, `camera-detail`, `users`,
   `users-create`, `system`, `not-found`: the other routes and their states. The add-camera form is
   shown at its login step, its probe step and its save step.
-- `settings-*`: each settings section.
+- `settings-*`: each settings section, including the admin-only live pool idle setting and pool
+  state table.
 - `live-pt-br`, `settings-general-pt-br`: the Portuguese interface, in the `locale` group.
 - `signin`: the sign-in screen, signed out.
 - `menu-side`, `menu-notify`, `menu-wall-drawer`: the side menu toggle, the notifications menu and the

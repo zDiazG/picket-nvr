@@ -50,6 +50,8 @@ interface Props {
   src: string | null;
   /** Live streams chase the edge with low latency settings; VOD buffers further. */
   live?: boolean;
+  /** This stream has no HLS representation and must fail instead of falling back. */
+  mseOnly?: boolean;
   muted?: boolean;
   controls?: boolean;
   /**
@@ -58,9 +60,17 @@ interface Props {
    * native controls are replaced by the sound control, and `muted` and `controls` do not apply.
    */
   audioId?: string;
+  /** Overrides the stored sound preference for synchronized multi-profile playback. */
+  audioMuted?: boolean;
+  /** Hides the camera sound control while this profile is in the background. */
+  showAudioControl?: boolean;
   className?: string;
+  /** Accessible text to show while reconnecting after the owning live session failed. */
+  statusMessage?: string;
   /** Gives the parent the video element, for its own transport controls. */
   mediaRef?: (el: HTMLVideoElement | null) => void;
+  /** Called for decoded frames, or once on `playing` where frame callbacks are unavailable. */
+  onFrame?: (video: HTMLVideoElement) => void;
   /**
    * Called about once a second while playing, with the position in seconds of
    * playlist time and, when the playlist carries EXT-X-PROGRAM-DATE-TIME, the wall
@@ -127,7 +137,7 @@ export function backoffMs(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 15_000);
 }
 
-export function HlsPlayer({ src, live = false, muted = live, controls = true, audioId, className, mediaRef, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
+export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, controls = true, audioId, audioMuted, showAudioControl = true, className, statusMessage, mediaRef, onFrame, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
   const tr = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const setVideo = useCallback(
@@ -138,10 +148,11 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     [mediaRef],
   );
   const [status, setStatus] = useState<PlayerStatus>('loading');
+  const [hasPlayed, setHasPlayed] = useState(false);
   // Callbacks change on every render; keep the latest in refs so the stream is not rebuilt.
-  const cb = useRef({ onTime, onFailure, onStatus, seekAt, onRunEnd });
+  const cb = useRef({ onTime, onFailure, onStatus, onFrame, seekAt, onRunEnd });
   useEffect(() => {
-    cb.current = { onTime, onFailure, onStatus, seekAt, onRunEnd };
+    cb.current = { onTime, onFailure, onStatus, onFrame, seekAt, onRunEnd };
   });
   // Audio presence of the stream, keyed by source so a new playlist starts with no answer yet.
   const [codecs, setCodecs] = useState<{ src: string; silent: boolean } | null>(null);
@@ -163,7 +174,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
   }, []);
   useEffect(() => () => clearTimeout(idleTimer.current), []);
   const soundBlocked = audible && blocked;
-  const effectiveMuted = audioId === undefined ? muted : !(audible && !blocked);
+  const effectiveMuted = audioMuted ?? (audioId === undefined ? muted : !(audible && !blocked));
 
   const enableSound = useCallback(() => {
     const video = videoRef.current;
@@ -217,6 +228,13 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     let resumeAt: number | null = cb.current.seekAt ?? null;
     // Set once this attempt has been moved to resumeAt, so the seek runs once per (re)build.
     let seeked = false;
+    let frameCallback: number | undefined;
+    const reportFrame = () => {
+      cb.current.onFrame?.(video);
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        frameCallback = video.requestVideoFrameCallback(reportFrame);
+      }
+    };
 
     const set = (s: PlayerStatus) => {
       setStatus(s);
@@ -239,6 +257,8 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     const onPlaying = () => {
       attempt = 0;
       mediaRecovered = false;
+      setHasPlayed(true);
+      if (typeof video.requestVideoFrameCallback !== 'function') cb.current.onFrame?.(video);
       disarmStall();
       set('playing');
     };
@@ -270,6 +290,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
     let runStartAt = Number.NEGATIVE_INFINITY;
     let nextRunAt: number | null = null;
     video.addEventListener('playing', onPlaying);
+    if (typeof video.requestVideoFrameCallback === 'function') frameCallback = video.requestVideoFrameCallback(reportFrame);
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('waiting', onWaiting);
     video.addEventListener('seeking', onSeeking);
@@ -389,11 +410,15 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       });
     };
 
-    // Live video goes through the hub's low-latency stream when the browser can play it; HLS is
-    // the fallback, and it is what a browser without Media Source Extensions uses.
+    // Live SD prefers the hub's low-latency stream and falls back to HLS. HD has no HLS form.
     let stopMse: (() => void) | null = null;
     let mseRetries = 0;
-    const mseUrl = live && mseSupported() && src.endsWith('/index.m3u8') ? src.replace(/index\.m3u8$/, 'live.mp4') : null;
+    const supportedMse = live && mseSupported();
+    const mseUrl = supportedMse
+      ? mseOnly && src.endsWith('/live.mp4') ? src
+        : !mseOnly && src.endsWith('/index.m3u8') ? src.replace(/index\.m3u8$/, 'live.mp4')
+          : null
+      : null;
     const beginMse = (url: string) => {
       set(mseRetries === 0 ? 'loading' : 'reconnecting');
       stopMse = startMse(video, url, {
@@ -401,12 +426,17 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
         onFail: (wasPlaying) => {
           stopMse = null;
           if (disposed) return;
+          if (mseOnly) {
+            fail({ httpStatus: null, message: 'MSE live stream failed' });
+            return;
+          }
           if (wasPlaying && mseRetries++ < 3) retryTimer = setTimeout(() => beginMse(url), 500);
           else start();
         },
       });
     };
-    if (mseUrl) beginMse(mseUrl);
+    if (mseOnly && !mseUrl) fail({ httpStatus: null, message: 'MSE is unavailable for this stream' });
+    else if (mseUrl) beginMse(mseUrl);
     else start();
 
     return () => {
@@ -415,6 +445,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       clearTimeout(retryTimer);
       disarmStall();
       video.removeEventListener('playing', onPlaying);
+      if (frameCallback !== undefined && typeof video.cancelVideoFrameCallback === 'function') video.cancelVideoFrameCallback(frameCallback);
       video.removeEventListener('timeupdate', onTimeUpdate);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('seeking', onSeeking);
@@ -424,10 +455,10 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       video.removeAttribute('src');
       video.load();
     };
-  }, [src, live]);
+  }, [src, live, mseOnly]);
 
   return (
-    <div className={`relative bg-black ${className ?? ''}`} onPointerMove={audioId === undefined ? undefined : wake} onPointerDown={audioId === undefined ? undefined : wake}>
+    <div className={`relative ${hasPlayed ? 'bg-black' : 'bg-neutral-900'} ${className ?? ''}`} onPointerMove={audioId === undefined ? undefined : wake} onPointerDown={audioId === undefined ? undefined : wake}>
       <video
         ref={setVideo}
         className="h-full w-full object-contain"
@@ -438,12 +469,14 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
       />
       {src && status !== 'playing' && (
         <div
-          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/75 text-sm text-white"
+          className={hasPlayed
+            ? 'pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-2 rounded-control bg-black px-2 py-1 text-xs text-white'
+            : 'pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-neutral-900 text-sm text-white/80'}
           role="status"
+          aria-live="polite"
         >
-          {status === 'loading' && tr('player.loading')}
-          {status === 'reconnecting' && tr('player.reconnecting')}
-          {status === 'error' && tr('player.unavailable')}
+          <span className="size-3 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
+          {statusMessage ?? (status === 'loading' ? tr('player.loading') : status === 'reconnecting' ? tr('player.reconnecting') : tr('player.unavailable'))}
         </div>
       )}
       {silentRun && (
@@ -451,7 +484,7 @@ export function HlsPlayer({ src, live = false, muted = live, controls = true, au
           {tr('player.noAudio')}
         </p>
       )}
-      {audioId !== undefined && (
+      {audioId !== undefined && showAudioControl && (
         <div className="absolute bottom-2 right-2 z-10">
           <AudioControl
             awake={awake}

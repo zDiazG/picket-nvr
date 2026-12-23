@@ -1,4 +1,4 @@
-import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LiveSession, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzPresetCreate, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserNotifySettingsWrite, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
+import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LivePools, LiveProfilePreference, LiveSession, LiveSettings, LiveUpgrade, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzPresetCreate, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserNotifySettingsWrite, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
 
 export const API_BASE = '/api/v1';
 export const CSRF_HEADER = 'X-CSRF-Token';
@@ -255,12 +255,20 @@ export function newSessionId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-export const createLiveSession = (cameraId: string, sessionId: string, signal?: AbortSignal) =>
+export const createLiveSession = (cameraId: string, sessionId: string, signal?: AbortSignal, profilePreference: LiveProfilePreference = 'sd') =>
   request<LiveSession>(`/cameras/${encodeURIComponent(cameraId)}/live`, {
     method: 'POST',
-    body: { session_id: sessionId, accept_video_codecs: ['h264', 'hevc'] },
+    body: { session_id: sessionId, accept_video_codecs: ['h264', 'hevc'], profile_preference: profilePreference },
     signal,
   });
+
+export const upgradeLiveSession = (sessionId: string, signal?: AbortSignal) =>
+  request<LiveUpgrade>(`/live-sessions/${encodeURIComponent(sessionId)}/upgrade`, { method: 'POST', signal });
+
+export const getLiveSettings = (signal?: AbortSignal) => request<LiveSettings>('/settings/live', { signal });
+export const putLiveSettings = (body: LiveSettings, signal?: AbortSignal) =>
+  request<LiveSettings>('/settings/live', { method: 'PUT', body, signal });
+export const getLivePools = (signal?: AbortSignal) => request<LivePools>('/live-pools', { signal });
 
 export const deleteLiveSession = (sessionId: string) =>
   request<void>(`/live-sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });

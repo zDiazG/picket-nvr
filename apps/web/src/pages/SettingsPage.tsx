@@ -10,6 +10,7 @@ import { GeneralSettings } from './settings/GeneralSettings.tsx';
 import { NodesSettings } from './settings/NodesSettings.tsx';
 import { NotificationsSettings } from './settings/NotificationsSettings.tsx';
 import { SignUpSettings } from './settings/SignUpSettings.tsx';
+import { LiveSettings } from './settings/LiveSettings.tsx';
 import { StorageSettings } from './settings/StorageSettings.tsx';
 
 /** Settings routes: the section list, and one component per section under pages/settings. */
@@ -43,6 +44,7 @@ export function SettingsPage() {
             <Route path="notifications" element={<NotificationsSettings />} />
             <Route path="appearance" element={<AppearanceSettings />} />
             <Route path="nodes" element={<Guard access={['admin']}><NodesSettings /></Guard>} />
+            <Route path="live" element={<Guard access={['admin']}><LiveSettings /></Guard>} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>

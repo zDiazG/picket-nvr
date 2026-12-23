@@ -3,6 +3,7 @@ import { HubError, changePassword, forgetNotBuilt, getMe, getSetupState, setupAd
 import type { Me, Registration, SetupAdmin } from './api/types.ts';
 import { clearAudioPreference } from './lib/audio.ts';
 import { clearMotionTest } from './lib/motion.ts';
+import { clearLiveSessionCache } from './lib/liveSessionCache.ts';
 import { describeHubError } from './lib/errors.ts';
 
 export type AuthState =
@@ -48,9 +49,10 @@ export async function resolveAuth(signal?: AbortSignal): Promise<AuthState> {
     if (!(err instanceof HubError) || err.status !== 401) {
       return { status: 'error', message: describeHubError(err) };
     }
-    // The login session has ended: its sound preference and any animation test end with it.
+    // A login session owns its sound preference, animation test and live-view sessions.
     clearAudioPreference();
     clearMotionTest();
+    clearLiveSessionCache();
   }
   return signedOut(signal);
 }
@@ -93,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         forgetNotBuilt();
         clearAudioPreference();
         clearMotionTest();
+        clearLiveSessionCache();
         try {
           await signOut();
         } catch {

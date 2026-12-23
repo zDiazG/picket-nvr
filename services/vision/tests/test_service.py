@@ -131,8 +131,10 @@ class Running(Base):
         svc._sync_fallback_captures(now)
         self.assertIn("cam01", svc.captures)
         capture = svc.captures["cam01"]
-        self.assertTrue(wait_for(lambda: capture.health()["state"] == "running", 10))
+        self.assertTrue(wait_for(lambda: capture.health()["state"] == "running"))
         self.assertTrue(capture.settings.require_audio)
+        # A capture that is stopped before its first segment closes has nothing to keep.
+        self.assertTrue(wait_for(lambda: capture.health()["segments"] >= 1, 60))
         recovered = now + timedelta(seconds=1)
         svc.manager.report_link(True, recovered)
         svc._sync_fallback_captures(recovered)
@@ -140,7 +142,7 @@ class Running(Base):
         svc._sync_fallback_captures(recovered + timedelta(seconds=2))
         self.assertNotIn("cam01", svc.captures)
         svc.manager.report_link(False, recovered + timedelta(seconds=3))
-        self.assertTrue(wait_for(lambda: bool(svc.manager.spool.items()), 10))
+        self.assertTrue(wait_for(lambda: bool(svc.manager.spool.items())))
         self.assertEqual(svc.manager.spool.items()[0].metadata["profile"], "main")
         svc.shutdown()
 

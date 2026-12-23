@@ -18,7 +18,8 @@
     "test:watch": "vitest",
     "gen:api": "sh scripts/gen-api.sh",
     "mock:media": "sh scripts/mock-media.sh",
-    "qa:visual": "node qa/visual.mjs"
+    "qa:visual": "node qa/visual.mjs",
+    "qa:ttff": "node qa/live-ttff.mjs"
   },
   "dependencies": {
     "hls.js": "1.7.4",

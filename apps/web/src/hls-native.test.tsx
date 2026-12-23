@@ -43,4 +43,13 @@ describe('without Media Source Extensions, hls.js is never loaded', () => {
     await waitFor(() => expect(onFailure).toHaveBeenCalledTimes(1));
     expect(loaded.count).toBe(0);
   });
+
+  it('does not fall back to HLS for an MSE-only HD stream', async () => {
+    const onFailure = vi.fn();
+    const { container } = render(<HlsPlayer src="/api/v1/live-sessions/id/hd/live.mp4" live mseOnly onFailure={onFailure} />);
+    await waitFor(() => expect(onFailure).toHaveBeenCalledTimes(1));
+    expect(loaded.count).toBe(0);
+    expect(instances).toHaveLength(0);
+    expect((container.querySelector('video') as HTMLVideoElement).getAttribute('src')).toBeNull();
+  });
 });

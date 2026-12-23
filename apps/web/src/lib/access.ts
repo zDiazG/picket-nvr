@@ -53,6 +53,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'account', labelKey: 'settings.section.account', access: 'any' },
   { id: 'sign-up', labelKey: 'settings.section.signUp', access: ['admin'] },
   { id: 'nodes', labelKey: 'settings.section.nodes', access: ['admin'] },
+  { id: 'live', labelKey: 'settings.section.live', access: ['admin'] },
 ];
 
 export function isNavActive(item: NavItem, pathname: string): boolean {

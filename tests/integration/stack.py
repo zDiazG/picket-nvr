@@ -158,14 +158,13 @@ main_path = "/live/main"
         source = synthetic.make_camera_like_source(self.base / "camera-source.mkv", seconds=8, audio=True)
         # The live relay reads the restreamer's stream of the same camera from a file.
         self.record.mkdir()
-        live_source = synthetic.make_fragmented_mp4(self.record / f"stream-{CAMERA}_main.mp4", seconds=6)
+        live_source = synthetic.make_fragmented_mp4(self.record / f"stream-{CAMERA}_main.mp4", seconds=300)
         assert live_source.is_file()
         # The hub opens SD first. It is another stream name on the restreamer.
         shutil.copyfile(live_source, self.record / f"stream-{CAMERA}_live_sd.mp4")
-        # With "hold", the fake keeps the connection open after the file's bytes, so the live path
-        # sees no end of stream. The bytes it then sends are filler, not MP4: the hub reads only the
-        # first fragments, and the test stops there.
-        (self.record / "hold").write_text("")
+        # The fragments arrive at camera speed for longer than the test runs. The hub opens SD at
+        # start, so a viewer joins a stream that is already under way.
+        (self.record / "pace").write_text("")
         (self.base / "restreamer-bin").mkdir()
         binary = fake_restreamer.make(self.base / "restreamer-bin", self.record)
         self.source = source

@@ -988,9 +988,84 @@ export interface paths {
         put?: never;
         /**
          * Create a live session for one camera after checking the grant.
-         * @description The hub checks the view_live grant, starts the camera's stream if it is not already running, and returns the session. The browser chooses the session ID; repeating the request with the same ID and camera returns the existing session with 200. The answer has connect_path, the session's status, and playlist_path, the HLS playlist. The video is read from the session's file route (getLiveSessionFile). The hub does not transcode. If the browser cannot play the stream's codec the answer is 409 with code codec_unsupported and no session exists. Where the video comes from: the hub reads the camera's stream from its storage node over mutual TLS (storage GET /v1/cameras/{camera}/live), so it holds no camera credential and needs no shared host with the restreamer. When the storage node cannot produce the stream, the hub may use a fallback restreamer that the operator configured for the camera; it never contacts the camera itself.
+         * @description The hub checks the view_live grant, starts the shared SD profile, and returns the session. `auto` also starts the shared HD profile without delaying the SD response; `sd` does not request HD. The browser chooses the session ID; repeating the request with the same ID and camera returns the existing session with 200. SD and HD have separate MSE and HLS paths on that same session. A new subscriber starts with the latest cached GOP when available. Both profiles carry AAC audio at 48 kHz mono. If neither profile's video codec is playable the answer is 409 `codec_unsupported`. Where the video comes from: the hub reads the camera's stream from its storage node over mutual TLS (storage GET /v1/cameras/{camera}/live), so it holds no camera credential and needs no shared host with the restreamer. When the storage node cannot produce the stream, the hub may use a fallback restreamer that the operator configured for the camera; it never contacts the camera itself.
          */
         post: operations["createLiveSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live-sessions/{session_id}/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Wake or join the shared HD live pool for this session.
+         * @description Reuses the existing authorized session. SD remains available while the HD pool starts. A starting answer includes a retry interval; GET of the session renews it and reports the latest HD state. Calling this route for a session pinned to SD returns 409 profile_pinned.
+         */
+        post: operations["upgradeLiveSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live-sessions/{session_id}/{profile}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one profile stream or HLS file for an authorized live session.
+         * @description The SD and HD paths share one session and grant. `live.mp4` is a fragmented MP4 stream for Media Source Extensions. `index.m3u8`, `init.mp4` and segment names are available for SD only, for browsers that need HLS. The hub shares each profile pool per camera and starts a new subscriber from the cached latest GOP once one is available.
+         */
+        get: operations["getLiveProfileFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live-pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read shared SD and HD pool state for each camera. */
+        get: operations["getLivePools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read administrator live pool settings. */
+        get: operations["getLiveSettings"];
+        /** Replace administrator live pool settings. */
+        put: operations["putLiveSettings"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1006,7 +1081,7 @@ export interface paths {
         };
         /**
          * Read the status of one live session and renew it.
-         * @description Returns the session with 200. Each call renews the session, so a browser that calls it while it plays keeps the session open. The video is not on this route: it is at /live-sessions/{session_id}/live.mp4 for Media Source Extensions, and the HLS playlist is at /live-sessions/{session_id}/index.m3u8. expires_utc says when the session ends without another renewal. A revoked grant ends the session and the call answers 403.
+         * @description Returns the session with 200. Each call renews the session, so a browser that calls it while it plays keeps the session open. The video is not on this route: it is at SD and HD media paths are returned separately for Media Source Extensions and HLS. expires_utc says when the session ends without another renewal. A revoked grant ends the session and the call answers 403.
          */
         get: operations["connectLiveSession"];
         put?: never;
@@ -2367,24 +2442,91 @@ export interface components {
             session_id: components["schemas"]["Uuid"];
             /** @description Codecs the browser can play, in order of preference. */
             accept_video_codecs: string[];
+            /**
+             * @description Auto starts SD and requests HD in parallel; SD never requests HD.
+             * @default auto
+             * @enum {string}
+             */
+            profile_preference: "auto" | "sd" | "hd";
         };
         LiveSession: {
             session_id: components["schemas"]["Uuid"];
             camera_id: components["schemas"]["Identifier"];
             /** @constant */
             container: "fmp4";
+            /** @enum {string} */
+            profile_preference: "auto" | "sd" | "hd";
+            sd_video_codec: string;
+            /** @description Compatibility alias for sd_video_codec. */
             video_codec: string;
-            audio_codec?: string;
-            expires_utc: components["schemas"]["UtcTimestamp"];
-            /** @description The session's status. A GET returns the session and renews it. The video is at connect_path followed by /live.mp4. */
+            hd_video_codec?: string | null;
+            /** @constant */
+            audio_codec: "aac";
+            /** @constant */
+            audio_sample_rate_hz: 48000;
+            /** @constant */
+            audio_channels: 1;
+            /** @description Append /live.mp4 for MSE playback. */
+            sd_path: string;
+            /** @description Compatibility alias for the session status path; append /sd/live.mp4 for SD MSE playback. */
             connect_path: string;
-            /** @description The HLS playlist of the session, for a browser that plays HLS. */
-            playlist_path?: string;
+            /** @description Append /live.mp4 for MSE playback; it remains usable while HD is idle. */
+            hd_path: string;
+            sd_playlist_path: string;
+            /** @description Compatibility alias for the SD HLS playlist. */
+            playlist_path: string;
+            /** @description Null until the hub serves HD HLS. */
+            hd_playlist_path?: string | null;
+            /** @enum {unknown} */
+            hd_state: "idle" | "starting" | "ready" | "unavailable";
+            hd_reason?: components["schemas"]["LiveUnavailableReason"] | null;
+            /** @enum {unknown} */
+            source: "storage" | "hub_direct";
+            degraded_reason?: components["schemas"]["LiveDegradedReason"] | null;
+            expires_utc: components["schemas"]["UtcTimestamp"];
             /**
              * @description How often the hub checks the grant while the stream is open.
              * @constant
              */
             recheck_seconds: 30;
+        };
+        /** @enum {unknown} */
+        LiveUnavailableReason: "pool_disabled" | "camera_hd_down" | "camera_sd_down" | "storage_down_budget_exhausted" | "fallback_unavailable" | "unsupported_profile";
+        /** @enum {unknown} */
+        LiveDegradedReason: "storage_unreachable" | "storage_live_unavailable";
+        LiveUpgrade: {
+            /** @enum {unknown} */
+            hd_state: "starting" | "ready" | "unavailable";
+            retry_after_ms: number;
+            hd_path: string;
+            /** @description Null until the hub serves HD HLS. */
+            hd_playlist_path: string | null;
+            hd_reason: components["schemas"]["LiveUnavailableReason"] | null;
+            /** @enum {unknown} */
+            source: "storage" | "hub_direct";
+            degraded_reason: components["schemas"]["LiveDegradedReason"] | null;
+        };
+        LiveSettings: {
+            /**
+             * @description 0 keeps HD available without an idle timeout; otherwise 300 seconds to seven days.
+             * @default 10800
+             */
+            hd_idle_seconds: number;
+        };
+        LivePools: {
+            pools: {
+                camera_id: components["schemas"]["Identifier"];
+                /** @enum {unknown} */
+                sd_state: "idle" | "starting" | "ready" | "unavailable";
+                sd_viewers: number;
+                /** @enum {unknown} */
+                hd_state: "idle" | "starting" | "ready" | "unavailable";
+                hd_viewers: number;
+                hd_idle_seconds: number;
+                hd_last_viewer_utc?: components["schemas"]["UtcTimestamp"] | null;
+                hd_idle_deadline_utc?: components["schemas"]["UtcTimestamp"] | null;
+                hd_reason?: components["schemas"]["LiveUnavailableReason"] | null;
+            }[];
         };
         MotionPage: {
             camera_id: components["schemas"]["Identifier"];
@@ -2922,6 +3064,17 @@ export interface components {
                  */
                 detection: "running" | "off" | "unavailable" | "degraded";
                 last_frame_utc: components["schemas"]["UtcTimestamp"] | null;
+                fallback?: {
+                    /** @description True when this camera is configured for fallback-only recording and its session budget is non-zero. */
+                    enabled: boolean;
+                    sessions: number;
+                    /**
+                     * @description Current fallback recorder state for this camera.
+                     * @enum {unknown}
+                     */
+                    state: "disabled" | "waiting" | "recording" | "draining" | "refused";
+                    retry_after_seconds?: number;
+                };
                 /** @description Time of the last successful inference result. Absent when detection is off. */
                 last_detection_utc?: components["schemas"]["UtcTimestamp"] | null;
             }[];
@@ -5017,6 +5170,129 @@ export interface operations {
                 content?: never;
             };
             504: components["responses"]["NodeTimeout"];
+        };
+    };
+    upgradeLiveSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HD is ready or its current start state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveUpgrade"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["NodeUnreachable"];
+        };
+    };
+    getLiveProfileFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: components["schemas"]["Uuid"];
+                profile: "sd" | "hd";
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The selected live profile stream or file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLivePools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current pool state and effective HD idle timeout. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LivePools"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getLiveSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Effective shared live pool settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putLiveSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveSettings"];
+            };
+        };
+        responses: {
+            /** @description The stored settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     connectLiveSession: {

@@ -26,7 +26,14 @@ export function stubHub(routes: Record<string, Handler>) {
     const headers = new Headers(init?.headers as HeadersInit);
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
     calls.push({ method, path, headers, body });
-    const h = routes[`${method} ${path}`];
+    const h = routes[`${method} ${path}`] ?? Object.entries(routes).find(([pattern]) => {
+      const split = pattern.indexOf(' ');
+      if (split < 0 || pattern.slice(0, split) !== method) return false;
+      const route = pattern.slice(split + 1);
+      if (!route.includes('*')) return false;
+      const escaped = route.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]+');
+      return new RegExp(`^${escaped}$`).test(path);
+    })?.[1];
     if (!h) return apiError(404, 'not_found', `unrouted ${method} ${path}`);
     return h({ url, method, headers, body });
   });
@@ -79,10 +86,24 @@ export function liveSession(cameraId: string, id: string) {
     session_id: id,
     camera_id: cameraId,
     container: 'fmp4',
+    profile_preference: 'sd',
+    sd_video_codec: 'h264',
     video_codec: 'h264',
+    hd_video_codec: 'h264',
+    audio_codec: 'aac',
+    audio_sample_rate_hz: 48000,
+    audio_channels: 1,
+    sd_path: `/api/v1/live-sessions/${id}/sd`,
+    hd_path: `/api/v1/live-sessions/${id}/hd`,
+    sd_playlist_path: `/api/v1/live-sessions/${id}/sd/index.m3u8`,
+    hd_playlist_path: null,
+    hd_state: 'unavailable',
+    hd_reason: 'camera_hd_down',
+    source: 'storage',
+    degraded_reason: null,
     expires_utc: '2026-11-14T19:00:00Z',
     connect_path: `/api/v1/live-sessions/${id}`,
-    playlist_path: `/api/v1/live-sessions/${id}/index.m3u8`,
+    playlist_path: `/api/v1/live-sessions/${id}/sd/index.m3u8`,
     recheck_seconds: 30,
   };
 }

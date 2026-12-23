@@ -13,11 +13,15 @@ export type CoveragePage = S['CoveragePage'];
 export type Interval = S['Interval'];
 export type LiveSessionRequest = S['LiveSessionRequest'];
 
-/**
- * The answer is the session's status. The video is read from `connect_path` followed by
- * `/live.mp4` (MSE), or from `playlist_path` (HLS, for hls.js).
- */
+/** SD has MSE and HLS paths; HD is an MSE stream and is unavailable without MSE support. */
 export type LiveSession = S['LiveSession'];
+export type LiveUpgrade = S['LiveUpgrade'];
+export type LiveSettings = S['LiveSettings'];
+export type LivePools = S['LivePools'];
+export type LivePool = LivePools['pools'][number];
+export type LiveProfilePreference = LiveSessionRequest['profile_preference'];
+export type LiveUnavailableReason = S['LiveUnavailableReason'];
+export type LiveDegradedReason = S['LiveDegradedReason'];
 
 export type SetupState = S['SetupState'];
 export type SetupAdmin = S['SetupAdmin'];

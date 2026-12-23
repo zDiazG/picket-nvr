@@ -49,7 +49,7 @@ function viewerHub() {
 
 describe('Live grid for a recordings-only camera', () => {
   it('shows the capture badge and "Recordings only" in place of a player', async () => {
-    viewerHub();
+    const hub = viewerHub();
     render(
       <AuthProvider>
         <App />
@@ -64,10 +64,13 @@ describe('Live grid for a recordings-only camera', () => {
     expect(scope.getByText(/capturing/i)).toBeInTheDocument();
     expect(link).toHaveAttribute('href', '#/camera/cam01');
     await waitFor(() => expect(started).toEqual(['cam02']));
+    const liveRequest = hub.find('POST', '/cameras/cam02/live')[0];
+    expect(liveRequest?.body).toMatchObject({ profile_preference: 'sd' });
+    expect(hub.calls.some((call) => call.path.endsWith('/upgrade'))).toBe(false);
   });
 
   it('keeps the player and no note on a camera the viewer may watch live', async () => {
-    viewerHub();
+    const hub = viewerHub();
     render(
       <AuthProvider>
         <App />
@@ -79,5 +82,7 @@ describe('Live grid for a recordings-only camera', () => {
     expect(within(tile).queryByText('Recordings only')).toBeNull();
     // Only the camera the viewer may watch live starts a live session.
     expect(started).toEqual(['cam02']);
+    expect(hub.find('POST', '/cameras/cam02/live')[0]?.body).toMatchObject({ profile_preference: 'sd' });
+    expect(hub.calls.some((call) => call.path.endsWith('/upgrade'))).toBe(false);
   });
 });
