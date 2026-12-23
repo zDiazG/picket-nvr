@@ -21,14 +21,17 @@ class FakeBuffer extends EventTarget {
   mode = '';
   updating = false;
   appended: Uint8Array[] = [];
+  appendDelayMs = 0;
   appendBuffer(data: Uint8Array) {
     this.appended.push(data);
     observeAppend?.(data);
     this.updating = true;
-    queueMicrotask(() => {
+    const finish = () => {
       this.updating = false;
       this.dispatchEvent(new Event('updateend'));
-    });
+    };
+    if (this.appendDelayMs) setTimeout(finish, this.appendDelayMs);
+    else queueMicrotask(finish);
   }
   remove() {}
 }
@@ -148,7 +151,7 @@ describe('startMse', () => {
       get: () => ({ length: bufferedEnd > 0 ? 1 : 0, start: () => 0, end: () => bufferedEnd }),
     });
     observeAppend = (data) => {
-      if (data.length === 1) bufferedEnd += 0.5;
+      if (data.length < INIT.length) bufferedEnd += data.length * 0.5;
     };
     const fragments = Array.from({ length: Math.round(seconds / 0.5) }, () => Uint8Array.of(1));
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, body: streamOf([INIT, ...fragments], 'hang') })));
@@ -186,6 +189,56 @@ describe('startMse', () => {
     });
     await vi.waitFor(() => expect(onStartupSettled).toHaveBeenCalledTimes(1), { timeout: 1250 });
     expect(performance.now() - start).toBeLessThan(1200);
+    stop();
+  });
+
+  it.each([
+    { profile: 'SD', canAutoSeek: true, expectedSeeks: 1 },
+    { profile: 'HD during handoff', canAutoSeek: false, expectedSeeks: 0 },
+  ])('settles a dense cached GOP for $profile without reconnecting', async ({ canAutoSeek, expectedSeeks }) => {
+    let at = 0;
+    const fragment = Uint8Array.of(1);
+    const chunks = [INIT, ...Array.from({ length: 250 }, () => fragment), ...Array.from({ length: 20 }, () => fragment)];
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (at >= chunks.length) return new Promise(() => {});
+        if (at > 250) await new Promise((resolve) => setTimeout(resolve, 16));
+        controller.enqueue(chunks[at++]!);
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, body })));
+    buffer.appendDelayMs = 3;
+    const el = video();
+    let bufferedEnd = 0;
+    let currentTime = 0;
+    let seekWrites = 0;
+    Object.defineProperty(el, 'currentTime', {
+      configurable: true,
+      get: () => currentTime,
+      set: (value: number) => { currentTime = value; seekWrites++; },
+    });
+    Object.defineProperty(el, 'buffered', {
+      configurable: true,
+      get: () => ({ length: bufferedEnd > 0 ? 1 : 0, start: () => 0, end: () => bufferedEnd }),
+    });
+    observeAppend = (data) => {
+      if (data[0] === 1) bufferedEnd += data.length / 62;
+    };
+    const onFail = vi.fn();
+    const onStartupSettled = vi.fn();
+    const start = performance.now();
+    const stop = startMse(el, '/live.mp4', {
+      onReady: () => el.dispatchEvent(new Event('playing')),
+      onFail,
+      onStartupSettled,
+      canAutoSeek: () => canAutoSeek,
+    });
+    await vi.waitFor(() => expect(onStartupSettled).toHaveBeenCalledTimes(1), { timeout: 1000 });
+    expect(performance.now() - start).toBeLessThan(900);
+    expect(onFail).not.toHaveBeenCalled();
+    expect(buffer.appended.length).toBeLessThan(25);
+    expect(seekWrites).toBe(expectedSeeks);
+    if (canAutoSeek) expect(bufferedEnd - currentTime).toBeLessThanOrEqual(1.2);
     stop();
   });
 });

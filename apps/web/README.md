@@ -109,10 +109,11 @@ the ones the hub accepts today. An admin sees every camera without grants.
 - One tile per camera the user may watch (`view_live`). Each tile creates a live session
   (`POST /cameras/{id}/live`) and deletes it when the tile unmounts.
 - Video plays with Media Source Extensions from the session's `live.mp4` (`src/lib/mse.ts`).
-  After the first burst has drained and gone quiet for about a frame interval, startup seeks
-  once to one second behind the newest frame when it is more than 1.5 seconds behind. Later
-  drift jumps when it exceeds three seconds. During an SD to HD handoff, `LiveView` owns the
-  HD alignment seek; the HD MSE pipeline suppresses automatic seeks until the handoff finishes.
+  It detects the end of the cached GOP burst when buffered growth returns near real-time over
+  a 100 ms window, with a one-second startup cap. It then seeks once to one second behind the
+  newest frame when it is more than 1.5 seconds behind. Later drift jumps when it exceeds three
+  seconds. During an SD to HD handoff, `LiveView` owns the HD alignment seek; the HD MSE pipeline
+  suppresses automatic seeks until the handoff finishes.
 - HLS (hls.js) plays the session's `index.m3u8` instead when the browser has no MSE, the
   codec is not H.264, the stream fails before it starts, or it fails again after three
   reconnects.

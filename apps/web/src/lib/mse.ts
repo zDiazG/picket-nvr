@@ -1,3 +1,5 @@
+import { LIVE_EDGE_SECONDS } from './liveAlignment.ts';
+
 /**
  * Live video a fraction of a second behind the camera, with Media Source Extensions.
  *
@@ -8,15 +10,15 @@
  */
 
 /** Wanted distance behind the newest buffered frame, and how far behind triggers a jump. */
-const EDGE_SECONDS = 1;
 const STARTUP_CATCHUP_SECONDS = 1.5;
 const JUMP_SECONDS = 3;
-const STARTUP_QUIET_MS = 120;
+const STARTUP_RATE_WINDOW_MS = 100;
+const STARTUP_REALTIME_MAX_RATE = 2.5;
 const STARTUP_MAX_WAIT_MS = 1000;
 /** Buffer kept behind the playhead. */
 const KEEP_SECONDS = 6;
 const MAX_HEADER_BYTES = 256 * 1024;
-const MAX_QUEUED = 300;
+const MAX_QUEUED_BYTES = 32 * 1024 * 1024;
 
 export function mseSupported(): boolean {
   return typeof MediaSource !== 'undefined' && typeof ReadableStream !== 'undefined' && typeof fetch === 'function';
@@ -61,7 +63,8 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
   let playing = false;
   let startupSettled = false;
   let startupStartedAt = 0;
-  let lastDataAt = 0;
+  let startupWindowAt = 0;
+  let startupWindowEnd: number | null = null;
   let startupTimer: ReturnType<typeof setInterval> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let objectUrl: string | null = null;
@@ -128,11 +131,26 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
       buffer.mode = 'sequence';   // the fragments carry the camera's clock; play them back to back
 
       const queue: Uint8Array[] = [head];
+      let queuedBytes = head.byteLength;
       let pendingTrim = false;
+      const latestBufferedEnd = () => video.buffered.length ? video.buffered.end(video.buffered.length - 1) : null;
       const pump = () => {
         if (stopped || buffer.updating) return;
-        const next = queue.shift();
-        if (next) {
+        maybeSettleStartup();
+        if (queue.length) {
+          const next = queue.length === 1
+            ? queue[0]!
+            : (() => {
+              const joined = new Uint8Array(queuedBytes);
+              let offset = 0;
+              for (const chunk of queue) {
+                joined.set(chunk, offset);
+                offset += chunk.byteLength;
+              }
+              return joined;
+            })();
+          queue.length = 0;
+          queuedBytes = 0;
           try {
             buffer.appendBuffer(next as BufferSource);
           } catch {
@@ -150,7 +168,6 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
             }
           }
         }
-        maybeSettleStartup();
       };
       const settleStartup = () => {
         if (startupSettled || !playing) return;
@@ -158,7 +175,7 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
         clearInterval(startupTimer);
         if (video.buffered.length && (handlers.canAutoSeek?.() ?? true)) {
           const end = video.buffered.end(video.buffered.length - 1);
-          if (end - video.currentTime > STARTUP_CATCHUP_SECONDS) video.currentTime = end - EDGE_SECONDS;
+          if (end - video.currentTime > STARTUP_CATCHUP_SECONDS) video.currentTime = end - LIVE_EDGE_SECONDS;
         }
         handlers.onStartupSettled?.();
       };
@@ -166,15 +183,36 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
         if (startupSettled || !playing) return;
         const now = performance.now();
         const maxWaitElapsed = now - startupStartedAt >= STARTUP_MAX_WAIT_MS;
-        if (buffer.updating || (!maxWaitElapsed && queue.length)) return;
-        if (maxWaitElapsed || (!queue.length && now - lastDataAt >= STARTUP_QUIET_MS)) settleStartup();
+        if (maxWaitElapsed) {
+          if (!buffer.updating) settleStartup();
+          return;
+        }
+        if (buffer.updating || queue.length) return;
+        if (queue.length) return;
+        const end = latestBufferedEnd();
+        if (end === null) return;
+        if (startupWindowEnd === null) {
+          startupWindowAt = now;
+          startupWindowEnd = end;
+          return;
+        }
+        const elapsed = now - startupWindowAt;
+        if (elapsed < STARTUP_RATE_WINDOW_MS) return;
+        const growthRate = (end - startupWindowEnd) / (elapsed / 1000);
+        if (growthRate <= STARTUP_REALTIME_MAX_RATE) {
+          settleStartup();
+          return;
+        }
+        startupWindowAt = now;
+        startupWindowEnd = end;
       };
       buffer.addEventListener('updateend', pump);
       buffer.addEventListener('error', fail);
       video.addEventListener('playing', () => {
         playing = true;
         startupStartedAt = performance.now();
-        lastDataAt = startupStartedAt;
+        startupWindowAt = startupStartedAt;
+        startupWindowEnd = latestBufferedEnd();
         startupTimer = setInterval(maybeSettleStartup, 25);
       }, { once: true });
       handlers.onReady();
@@ -185,8 +223,8 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
         if (stopped || !video.buffered.length) return;
         const end = video.buffered.end(video.buffered.length - 1);
         const behind = end - video.currentTime;
-        if (startupSettled && (handlers.canAutoSeek?.() ?? true) && behind > JUMP_SECONDS) video.currentTime = end - EDGE_SECONDS;
-        video.playbackRate = !video.paused && behind > EDGE_SECONDS * 1.5 ? 1.05 : 1;
+        if (startupSettled && (handlers.canAutoSeek?.() ?? true) && behind > JUMP_SECONDS) video.currentTime = end - LIVE_EDGE_SECONDS;
+        video.playbackRate = !video.paused && behind > LIVE_EDGE_SECONDS * 1.5 ? 1.05 : 1;
         pendingTrim = true;
         pump();
       }, 250);
@@ -195,9 +233,9 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
         const { done, value } = await reader.read();
         if (done) return fail();
         if (value) {
-          lastDataAt = performance.now();
           queue.push(value);
-          if (queue.length > MAX_QUEUED) return fail();   // appends cannot keep up; reconnect
+          queuedBytes += value.byteLength;
+          if (queuedBytes > MAX_QUEUED_BYTES) return fail(); // appends cannot keep up; reconnect
           pump();
         }
       }
