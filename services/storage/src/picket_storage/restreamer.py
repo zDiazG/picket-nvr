@@ -240,14 +240,18 @@ class Restreamer:
                 source = replace(camera, profile=profile)
                 streams[stream_name(source)] = camera_url(source, user, password)
             # The main stream carries G.711 sound, which an MP4 cannot hold, so the readers of
-            # the main name get its video copied and its sound encoded to AAC. The camera
+            # the main name get its video as it is and its sound encoded to AAC. The camera
             # address with its login stays in the raw stream only; the encoder reads a loopback
-            # address, so no credential reaches a process argument.
+            # address, so no credential reaches a process argument. The encoder reads the sound
+            # alone: when it also copied the video, it held the sound back until the video caught
+            # up, by several seconds when the camera's tracks started apart, for as long as it ran.
             main = replace(camera, profile="main")
             raw = f"{stream_name(main)}_raw"
             streams[raw] = camera_url(main, user, password)
-            streams[stream_name(main)] = (f"ffmpeg:rtsp://127.0.0.1:{self.port}/{raw}"
-                                          "#video=copy#audio=aac#raw=-ar 48000 -ac 1")
+            streams[stream_name(main)] = [
+                f"rtsp://127.0.0.1:{self.port}/{raw}?video=h264,h265",
+                f"ffmpeg:rtsp://127.0.0.1:{self.port}/{raw}?audio#audio=aac#raw=-ar 48000 -ac 1",
+            ]
             sub = replace(camera, profile="sub")
             streams[live_stream_name(camera, "sd")] = [
                 f"rtsp://127.0.0.1:{self.port}/{stream_name(sub)}?video=h264,h265",
