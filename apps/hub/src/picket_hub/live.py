@@ -7,8 +7,9 @@ Where the restream comes from, in this order (ADR-0029):
   2. The storage node: `GET /v1/cameras/{id}/live` over mutual TLS. The hub reads the response
      itself, so it checks the node's identity (the URI SAN), and pipes the bytes to FFmpeg's stdin.
      FFmpeg never opens a network connection, and the hub holds no camera credential.
-  3. When the node cannot be reached or cannot produce the stream, `live.fallback_urls` of the
-     camera: an RTSP restreamer on a vision node. The hub never contacts the camera itself.
+  3. When the node is unreachable, `live.fallback_urls` of the camera: an RTSP restreamer on a
+     vision node. A reachable node that refuses a relay request does not trigger this fallback.
+     The hub never contacts the camera itself.
 
 The choice is made again each time FFmpeg starts, so a stream moves back to the node on the next
 restart after it recovers.
