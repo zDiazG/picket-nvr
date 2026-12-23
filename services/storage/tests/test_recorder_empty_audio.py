@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from picket_storage import fmp4, recorder  # noqa: E402
 
 SUB = "rtsp://127.0.0.1:8554/cam01_sub"
-MAIN = "rtsp://127.0.0.1:8554/cam01_main"
+JOINED = "rtsp://127.0.0.1:8554/cam01_live_sd"
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 FRAGMENTED = "empty_moov+default_base_moof+frag_keyframe"
 
@@ -82,7 +82,7 @@ class RecorderCase(Fixtures):
 
     def rec(self, probe=lambda url: True, **kw) -> recorder.CameraRecorder:
         return recorder.CameraRecorder(root=self.root, camera_id="cam01", source_url=SUB, instance_id=INSTANCE,
-                                       audio_source_url=MAIN, probe_audio=probe, clock=lambda: self.now, **kw)
+                                       joined_source_url=JOINED, probe_audio=probe, clock=lambda: self.now, **kw)
 
     def publish(self, source: Path, name: str, segment_id: str, audio_complete) -> dict:
         """Place a fixture where a published segment lives and return its sidecar fields."""
@@ -158,6 +158,22 @@ class RecorderCase(Fixtures):
         self.assertGreater(rec.audio_hold_until, self.now)
 
 
+class Warmer:
+    """Stands in for the reader that keeps the joined stream open."""
+
+    def __init__(self) -> None:
+        self.code = None
+
+    def poll(self):
+        return self.code
+
+    def kill(self) -> None:
+        self.code = -9
+
+    def wait(self, timeout=None):
+        return self.code
+
+
 class Churn(RecorderCase):
     """A source that keeps reporting sound while its output stays silent. The children are fakes: each
     publishes two silent segments, and the fake clock moves on with each child start."""
@@ -193,6 +209,7 @@ class Churn(RecorderCase):
 
         fake_subprocess = types.SimpleNamespace(Popen=fake_popen, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL)
         rec._terminate = lambda proc: None
+        rec._open_warmer = lambda: Warmer()
         with mock.patch.object(recorder, "subprocess", fake_subprocess), \
                 mock.patch.object(recorder, "BACKOFF_START_S", 0.0), \
                 mock.patch.object(rec, "_publish_listed", silent_publish), \
@@ -201,16 +218,15 @@ class Churn(RecorderCase):
         return audio_flags
 
     def test_a_source_with_sound_and_silent_output_cannot_restart_on_every_segment(self) -> None:
-        flags = self.run_children(probe=lambda url: True, starts=60, seconds_per_child=10.0)
+        flags = self.run_children(probe=lambda url: True, starts=60, seconds_per_child=60.0)
         with_audio = sum(flags)
-        self.assertLessEqual(with_audio, recorder.AUDIO_STALL_RESTARTS + 1 + 1,
-                             "the bound allows a few restarts, then one per recheck interval")
-        elapsed = 10.0 * len(flags)
+        self.assertGreater(with_audio, 0, "the source is tried")
+        elapsed = 60.0 * len(flags)
         self.assertLessEqual(with_audio, recorder.AUDIO_STALL_RESTARTS + 1 + int(elapsed // recorder.AUDIO_RECHECK_S) + 1)
         self.assertFalse(all(flags), "the runs in between go video only")
 
     def test_a_source_without_sound_runs_video_only_and_asks_on_the_recheck_schedule(self) -> None:
-        flags = self.run_children(probe=lambda url: False, starts=20, seconds_per_child=10.0)
+        flags = self.run_children(probe=lambda url: False, starts=20, seconds_per_child=60.0)
         self.assertFalse(any(flags), "no run asks for sound when the source has none")
 
 
@@ -222,13 +238,14 @@ class Restart(Fixtures):
         stop = threading.Event()
         children = Children(root, stop)
         rec = recorder.CameraRecorder(root=root, camera_id="cam01", source_url=SUB, instance_id=INSTANCE,
-                                      audio_source_url=MAIN, probe_audio=lambda url: True)
+                                      joined_source_url=JOINED, probe_audio=lambda url: True)
         published = {"segment_id": "seg-first", "relative_path": "continuous/cam01/2026/12/13/first.mp4",
                      "audio_codec": "aac", "audio_complete": False, "end_utc": "2026-12-13T00:00:00.000Z"}
         target = root / published["relative_path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(self.without_sound, target)
         rec._terminate = lambda proc: None
+        rec._open_warmer = lambda: Warmer()
         # Only the recorder's view of subprocess is replaced: ffprobe in media.py still runs for real.
         fake_subprocess = types.SimpleNamespace(Popen=children, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL)
         with mock.patch.object(recorder, "publish_segment", return_value=published), \

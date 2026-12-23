@@ -178,15 +178,22 @@ and counts it against the camera's budget in `<state-dir>/camera-sessions.json`.
 ## Sound in the continuous archive
 
 The continuous archive of a camera recorded with its sub profile takes the picture from the
-sub stream and the sound from the main stream, as a second input. Many cameras send no sound
-on the sub stream. At each start of a recording run, the node asks the main stream whether it
-has an audio track; a main stream that nobody reads takes about 8 seconds to open, so the
-check allows 20. A run without sound asks again every 300 seconds and restarts to add the
-sound once the main stream has it.
+sub stream and the sound from the main stream. Many cameras send no sound on the sub stream.
+The restreamer joins both in one stream, `<camera>_live_sd`, which the live view also uses.
+
+A recording run starts with the picture alone, so it never waits for the sound. A second reader
+opens the joined stream for 20 seconds, because a main stream that nobody reads takes about 8
+seconds to open and a reader that joins too early keeps the sound off the picture. If the joined stream then has sound, the
+recorder closes the segment and records the joined stream instead. The change costs up to one
+keyframe interval of picture. A stream without sound is asked again every 300 seconds.
+
+The recorder counts the pictures in each segment. When a segment with sound has less than half
+the pictures per second of the last segment without it, the node logs `pictures per second
+instead of`, records the picture alone and tries the sound again after 300 seconds.
 
 To check a camera, run `ffprobe` on a recent segment under `continuous/<camera>/`: an audio
-stream should be listed. The recorder's command line (`pgrep -af ffmpeg` on the node) has two
-`-i` inputs when the run records sound. A run with one input records picture only.
+stream should be listed. The recorder's command line (`pgrep -af ffmpeg` on the node) reads
+`<camera>_live_sd` when the run records sound and `<camera>_sub` when it records picture only.
 
 ## The state directory
 
