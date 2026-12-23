@@ -113,15 +113,17 @@ describe('live session cache', () => {
     second.release(false);
   });
 
-  it('reuses the camera session across profile preferences during its grace period', async () => {
+  it('keeps profile preferences in separate cached sessions', async () => {
     const hub = mockHub();
     const sd = await acquireLiveSession('cam01', undefined, 'sd');
     sd.release();
     const auto = await acquireLiveSession('cam01', undefined, 'auto');
-    expect(auto.session.session_id).toBe(sd.session.session_id);
-    expect(hub.find('POST', '/cameras/cam01/live')).toHaveLength(1);
+    expect(auto.session.session_id).not.toBe(sd.session.session_id);
+    expect(hub.find('POST', '/cameras/cam01/live')).toHaveLength(2);
+    expect(hub.find('POST', '/cameras/cam01/live').map((call) => (call.body as { profile_preference: string }).profile_preference)).toEqual(['sd', 'auto']);
     auto.release(false);
-    expect(hub.find('DELETE', `/live-sessions/${sd.session.session_id}`)).toHaveLength(1);
+    expect(hub.find('DELETE', `/live-sessions/${auto.session.session_id}`)).toHaveLength(1);
+    expect(hub.find('DELETE', `/live-sessions/${sd.session.session_id}`)).toHaveLength(0);
   });
 
   it('clears idle sessions on sign-out and prevents active sessions from returning to the cache', async () => {

@@ -3,6 +3,7 @@ import { HubError, upgradeLiveSession } from '../api/client.ts';
 import type { LiveDegradedReason, LiveProfilePreference, LiveSession, LiveUnavailableReason } from '../api/types.ts';
 import { acquireLiveSession, type LiveSessionLease as Lease } from '../lib/liveSessionCache.ts';
 import { crossfadeLiveAudio } from '../lib/liveAudio.ts';
+import { distanceFromLiveEdge, timeAtLiveEdgeDistance } from '../lib/liveAlignment.ts';
 import { mseSupported } from '../lib/mse.ts';
 import { HlsPlayer, backoffMs, type PlayerFailure } from './HlsPlayer.tsx';
 import { useT, type MessageKey } from '../i18n/index.ts';
@@ -57,6 +58,8 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
   const [hdReady, setHdReady] = useState(false);
   const [upgradeState, setUpgradeState] = useState<'idle' | 'starting' | 'ready' | 'unavailable'>('idle');
   const [upgradeReason, setUpgradeReason] = useState<LiveUnavailableReason | null>(null);
+  const [upgradeError, setUpgradeError] = useState<string | null>(null);
+  const [hdRetryVersion, setHdRetryVersion] = useState(0);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [activeProfile, setActiveProfile] = useState<Profile>('sd');
   const [visibleProfile, setVisibleProfile] = useState<Profile>('sd');
@@ -67,6 +70,8 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
   const leaseRef = useRef<Lease | null>(null);
   const failures = useRef(0);
   const hdLastFrame = useRef(0);
+  const hdAlignmentStarted = useRef<number | null>(null);
+  const hdSeekAttempted = useRef(false);
   const handoff = useRef(false);
   const fallback = useRef(false);
 
@@ -80,6 +85,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
     fallback.current = true;
     handoff.current = false;
     setFallbackReason(reason);
+    setHdRetryVersion((value) => value + 1);
     setShowSd(true);
     setShowHd(true);
     setVisibleProfile('hd');
@@ -100,6 +106,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
       fallback.current = false;
       setShowSd(to === 'sd');
       setShowHd(to === 'hd');
+      if (to === 'sd') setHdReady(false);
       onPlaying?.(true);
       handoff.current = false;
     })();
@@ -107,11 +114,23 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
 
   const onFrame = useCallback((profile: Profile, video: HTMLVideoElement) => {
     if (profile === 'hd') {
-      hdLastFrame.current = performance.now();
+      const now = performance.now();
+      hdLastFrame.current = now;
       if (activeProfile === 'sd' && !fallback.current && !handoff.current) {
         const sd = sdRef.current;
-        if (sd && sd.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && Math.abs(sd.currentTime - video.currentTime) <= 0.5) {
-          finishHandoff('sd', 'hd');
+        if (sd && sd.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          hdAlignmentStarted.current ??= now;
+          const sdDistance = distanceFromLiveEdge(sd);
+          const hdDistance = distanceFromLiveEdge(video);
+          if (sdDistance !== null && hdDistance !== null && Math.abs(sdDistance - hdDistance) <= 0.5) {
+            finishHandoff('sd', 'hd');
+          } else if (!hdSeekAttempted.current && sdDistance !== null) {
+            hdSeekAttempted.current = true;
+            const target = timeAtLiveEdgeDistance(video, sdDistance);
+            if (target !== null && Math.abs(video.currentTime - target) > 0.05) video.currentTime = target;
+          } else if (now - hdAlignmentStarted.current >= 3000) {
+            finishHandoff('sd', 'hd');
+          }
         }
       }
       return;
@@ -138,9 +157,12 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
         if (ctl.signal.aborted) return;
         setUpgradeState(state.hd_state);
         setUpgradeReason(state.hd_reason);
+        setUpgradeError(null);
         if (state.hd_state === 'ready') {
           setHdReady(true);
           setShowHd(true);
+          hdAlignmentStarted.current = null;
+          hdSeekAttempted.current = false;
           return;
         }
         if (state.retry_after_ms > 0) {
@@ -148,9 +170,18 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
         }
       } catch (error) {
         if (ctl.signal.aborted) return;
+        if (error instanceof HubError && error.status === 409) {
+          setUpgradeState('unavailable');
+          setUpgradeReason(null);
+          setUpgradeError(describeHubError(error));
+          setHdReady(false);
+          setShowHd(false);
+          return;
+        }
         if (error instanceof HubError && [401, 403, 404].includes(error.status)) {
           setUpgradeState('unavailable');
           setUpgradeReason('pool_disabled');
+          setUpgradeError(describeHubError(error));
           return;
         }
         const delay = backoffMs(attempt);
@@ -173,6 +204,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
         setHdReady(false);
         setUpgradeState('idle');
         setUpgradeReason(null);
+        setUpgradeError(null);
         setFallbackReason(null);
         setActiveProfile('sd');
         setVisibleProfile('sd');
@@ -181,6 +213,8 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
         fallback.current = false;
         handoff.current = false;
         hdLastFrame.current = 0;
+        hdAlignmentStarted.current = null;
+        hdSeekAttempted.current = false;
         if (effectivePreference === 'sd') return;
         setUpgradeState(lease.session.hd_state);
         setUpgradeReason(lease.session.hd_reason ?? null);
@@ -215,6 +249,50 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
     };
   }, [cameraId, generation, effectivePreference, onPlaying, tr]);
 
+  useEffect(() => {
+    if (!hdRetryVersion || !session || effectivePreference === 'sd' || hdReady) return;
+    const ctl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    const schedule = () => {
+      const delay = Math.min(10_000 * 2 ** attempt, 60_000);
+      timer = window.setTimeout(() => {
+        void (async () => {
+          try {
+            const state = await upgradeLiveSession(session.session_id, ctl.signal);
+            if (ctl.signal.aborted) return;
+            setUpgradeState(state.hd_state);
+            setUpgradeReason(state.hd_reason);
+            setUpgradeError(null);
+            if (state.hd_state === 'ready') {
+              hdLastFrame.current = 0;
+              hdAlignmentStarted.current = null;
+              hdSeekAttempted.current = false;
+              setHdReady(true);
+              setShowHd(true);
+              return;
+            }
+          } catch (error) {
+            if (ctl.signal.aborted) return;
+            if (error instanceof HubError && (error.status === 409 || [401, 403, 404].includes(error.status))) {
+              setUpgradeState('unavailable');
+              setUpgradeReason(error.status === 409 ? null : 'pool_disabled');
+              setUpgradeError(describeHubError(error));
+              return;
+            }
+          }
+          attempt++;
+          schedule();
+        })();
+      }, delay);
+    };
+    schedule();
+    return () => {
+      ctl.abort();
+      clearTimeout(timer);
+    };
+  }, [effectivePreference, hdReady, hdRetryVersion, session]);
+
   const onFailure = useCallback((profile: Profile, failureEvent: PlayerFailure) => {
     if (profile === 'hd' && activeProfile === 'hd') {
       startDowngrade(failureEvent.stalled ? tr('live.hdStalled') : tr('live.hdFailed'));
@@ -223,7 +301,9 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
     if (profile === 'hd') {
       setUpgradeState('unavailable');
       setUpgradeReason('camera_hd_down');
+      setHdReady(false);
       setShowHd(false);
+      setHdRetryVersion((value) => value + 1);
       return;
     }
     leaseRef.current?.release(false);
@@ -253,6 +333,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
     !canPlayHd ? tr('live.quality.hdUnavailable') : activeProfile === 'hd' ? tr('live.quality.hdReady') : upgradeState === 'starting' ? tr('live.quality.hdStartingSd') : tr('live.quality.sdSelected'),
     reason,
     degraded,
+    upgradeError,
     source === 'hub_direct' ? tr('live.source.hubDirect') : null,
     fallbackReason,
   ].filter(Boolean).join(' · ');
@@ -261,7 +342,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
   const initialStatus = phase === 'starting' ? failure ?? tr('live.starting') : undefined;
 
   return (
-    <div className={`relative overflow-hidden bg-neutral-900 ${className ?? ''}`}>
+    <div className={`relative overflow-hidden bg-neutral-900 ${className ?? ''}`} data-visible-profile={visibleProfile}>
       {showFrame && showSd && sdPlaylistPath && (
         <div className={`absolute inset-0 transition-opacity duration-150 motion-reduce:transition-none ${visibleProfile === 'sd' ? 'opacity-100' : 'opacity-0'}`} aria-hidden={visibleProfile !== 'sd'}>
           <HlsPlayer
@@ -306,7 +387,7 @@ function LiveViewSession({ cameraId, className, controls = false, mediaRef, prof
       )}
       {session && (
         <span
-          className="absolute right-2 top-2 z-20 rounded-control bg-black/70 px-2 py-1 text-xs font-medium text-white"
+          className="absolute right-2 top-2 z-20 rounded-control bg-black px-2 py-1 text-xs font-medium text-white"
           title={tooltip}
           aria-label={tooltip}
           role="status"

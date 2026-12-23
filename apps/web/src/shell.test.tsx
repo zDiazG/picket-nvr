@@ -162,10 +162,15 @@ describe('role gating of direct links', () => {
     mount('#/settings/live');
     const idle = await screen.findByRole('combobox', { name: 'HD idle after no viewers' });
     expect(await screen.findByText('Ready')).toBeInTheDocument();
-    await user.selectOptions(idle, '21600');
+    await user.selectOptions(idle, '3600');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Live pool setting saved.');
-    expect(hubApi.find('PUT', '/settings/live')[0]?.body).toEqual({ hd_idle_seconds: 21600 });
+    expect(hubApi.find('PUT', '/settings/live')[0]?.body).toEqual({ hd_idle_seconds: 3600 });
+
+    await user.selectOptions(idle, '0');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(hubApi.find('PUT', '/settings/live')).toHaveLength(2));
+    expect(hubApi.find('PUT', '/settings/live')[1]?.body).toEqual({ hd_idle_seconds: 0 });
   });
 });
 

@@ -232,6 +232,11 @@ const expectOffline = async (page) => {
 const expectHdQuality = async (page) => {
   await expectVisible(page, page.getByRole('status', { name: /HD is live/ }), 'the HD quality badge');
   await expectVisible(page, page.getByLabel('Live quality'), 'the live quality selector');
+  try {
+    await page.locator('[data-visible-profile="hd"]').waitFor({ state: 'visible', timeout: 5000 });
+  } catch {
+    throw new ExpectFailed('the HD profile did not become visible after its stream joined');
+  }
 };
 const expectDegradedLive = async (page) => {
   await expectVisible(page, page.getByRole('status', { name: /standard quality/ }), 'the SD quality badge');

@@ -89,7 +89,7 @@ export function LiveSettings() {
       <Card title={t('settings.live.title')}>
         <ResourceView resource={settings} title={t('settings.live.title')} what={t('settings.live.what')}>
           {(value) => {
-            const current = saved?.hd_idle_seconds ?? draft ?? value.hd_idle_seconds;
+            const current = draft ?? saved?.hd_idle_seconds ?? value.hd_idle_seconds;
             const selected = customMode || (!PRESETS.includes(current as (typeof PRESETS)[number]) && current !== 0) ? 'custom' : String(current);
             const customValid = /^\d+$/.test(custom) && Number(custom) >= 300 && Number(custom) <= 604800;
             return (

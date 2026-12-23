@@ -30,14 +30,14 @@ function endSession(session: LiveSession): void {
   void deleteLiveSession(session.session_id).catch(() => undefined);
 }
 
-/** Take an idle session for exclusive playback, or create a new one for this viewer. */
+/** Take an idle camera/profile session for exclusive playback, or create a new one for this viewer. */
 export async function acquireLiveSession(
   cameraId: string,
   signal?: AbortSignal,
   profilePreference: LiveProfilePreference = 'sd',
 ): Promise<LiveSessionLease> {
   const epoch = cacheEpoch;
-  const key = cameraId;
+  const key = `${cameraId}\u0000${profilePreference}`;
   let cached = idleSessions.get(key);
   if (cached && cached.expiresAt <= Date.now()) {
     clearTimeout(cached.timer);

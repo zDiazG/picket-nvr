@@ -12,6 +12,7 @@ const MEDIA_DIR = join(import.meta.dirname, 'media');
 const SEG_COUNT = 30;
 const SEG_SECONDS = 2;
 const RETENTION_MS = 30 * 24 * 3600_000;
+const LIVE_HD_JOIN_DELAY_MS = 1200;
 
 const DEMO_USER = 'demo';
 const DEMO_PASSWORD = 'demo-password-123';
@@ -33,6 +34,55 @@ const DEMO_PASSWORD = 'demo-password-123';
 // (no port) is refused on save with port_required, as the storage node does.
 const ROLE = ['viewer', 'operator'].includes(process.env.PICKET_MOCK_ROLE ?? '') ? process.env.PICKET_MOCK_ROLE! : 'admin';
 const UNAVAILABLE = new Set((process.env.PICKET_MOCK_UNAVAILABLE ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+const liveMp4Cache = new Map<string, { init: Buffer; fragments: Buffer[] }>();
+
+function mp4Boxes(data: Buffer) {
+  const boxes: Array<{ offset: number; size: number; type: string }> = [];
+  for (let offset = 0; offset + 8 <= data.length;) {
+    let size = data.readUInt32BE(offset);
+    const type = data.toString('ascii', offset + 4, offset + 8);
+    if (size === 1) {
+      if (offset + 16 > data.length) break;
+      size = Number(data.readBigUInt64BE(offset + 8));
+    } else if (size === 0) size = data.length - offset;
+    if (size < 8 || offset + size > data.length) break;
+    boxes.push({ offset, size, type });
+    offset += size;
+  }
+  return boxes;
+}
+
+function loadLiveMp4(file: string) {
+  let cached = liveMp4Cache.get(file);
+  if (cached) return cached;
+  const data = readFileSync(file);
+  const boxes = mp4Boxes(data);
+  const firstMoof = boxes.find((box) => box.type === 'moof');
+  if (!firstMoof) throw new Error('The mock live MP4 has no media fragments.');
+  const fragments: Buffer[] = [];
+  let start = firstMoof.offset;
+  for (const box of boxes) {
+    if (box.type === 'moof' && box.offset > start) {
+      fragments.push(data.subarray(start, box.offset));
+      start = box.offset;
+    }
+  }
+  if (start < data.length) fragments.push(data.subarray(start));
+  if (fragments.length === 0) throw new Error('The mock live MP4 has no media fragments.');
+  cached = { init: data.subarray(0, firstMoof.offset), fragments };
+  liveMp4Cache.set(file, cached);
+  return cached;
+}
+
+function resequence(fragment: Buffer, sequence: number) {
+  const copy = Buffer.from(fragment);
+  const moof = mp4Boxes(copy).find((box) => box.type === 'moof');
+  if (!moof) return copy;
+  const nested = mp4Boxes(copy.subarray(moof.offset + 8, moof.offset + moof.size));
+  const mfhd = nested.find((box) => box.type === 'mfhd');
+  if (mfhd) copy.writeUInt32BE(sequence, moof.offset + 8 + mfhd.offset + 12);
+  return copy;
+}
 
 // Camera management changes this list in memory. Logins are never stored: the mock only
 // remembers that one was set.
@@ -594,6 +644,7 @@ export function mockHub(): Plugin {
             container: 'fmp4',
             profile_preference: preference,
             sd_video_codec: 'h264',
+            video_codec: 'h264',
             hd_video_codec: 'h264',
             audio_codec: 'aac',
             audio_sample_rate_hz: 48000,
@@ -681,19 +732,32 @@ export function mockHub(): Plugin {
         return send(res, 200, m3u8(first, 4, { live: true }), { 'Cache-Control': 'no-store' });
       }
       if (live && method === 'GET' && live[3] === 'live.mp4') {
-        const file = join(MEDIA_DIR, 'live.mp4');
+        const file = join(MEDIA_DIR, live[2] === 'hd' ? 'live-hd.mp4' : 'live.mp4');
         if (!existsSync(file)) return err(res, 404, 'not_found', 'Run `npm run mock:media` to create the test video.');
+        const stream = loadLiveMp4(file);
         res.setHeader('Content-Type', 'video/mp4');
         res.setHeader('Cache-Control', 'no-store');
         const key = `${live[1]!}/${live[2]!}`;
         const readers = liveReaders.get(key) ?? new Set<ServerResponse>();
         readers.add(res);
         liveReaders.set(key, readers);
+        let fragment = 0;
+        let sequence = 1;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const sendFragment = () => {
+          if (res.destroyed || res.writableEnded) return;
+          res.write(resequence(stream.fragments[fragment]!, sequence++));
+          fragment = (fragment + 1) % stream.fragments.length;
+          timer = setTimeout(sendFragment, SEG_SECONDS * 1000);
+        };
+        res.write(stream.init);
+        timer = setTimeout(sendFragment, live[2] === 'hd' ? LIVE_HD_JOIN_DELAY_MS : 0);
         res.once('close', () => {
+          clearTimeout(timer);
           readers.delete(res);
           if (readers.size === 0) liveReaders.delete(key);
         });
-        return res.write(readFileSync(file));
+        return;
       }
 
       const media = /^\/mock-media\/(.+)$/.exec(path);
