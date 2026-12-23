@@ -37,6 +37,7 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints, field_validator
 
 from .auth import Session, utc
@@ -383,13 +384,16 @@ def preference_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_k
         return hub_ref().preferences.live()
 
     @api.put("/settings/live")
-    def put_live_settings(body: LiveSettingsIn, request: Request, admin: RecentAdmin):
+    async def put_live_settings(body: LiveSettingsIn, request: Request, admin: RecentAdmin):
+        # On the event loop: the feeds and their idle timers belong to it, and a pool that is already
+        # idle takes the new period at once.
         hub = hub_ref()
         document = body.model_dump()
-        hub.preferences.put_live(document)
+        await run_in_threadpool(hub.preferences.put_live, document)
         hub.live.feeds.set_linger("hd", document["hd_idle_seconds"])
-        hub.accounts.audit("settings.live", "success", actor=admin.user, address=client_key(request),
-                           target=("setting", "live"), request_id=request.state.request_id)
+        await run_in_threadpool(hub.accounts.audit, "settings.live", "success", actor=admin.user,
+                                address=client_key(request), target=("setting", "live"),
+                                request_id=request.state.request_id)
         return document
 
     @api.get("/settings/appearance")
