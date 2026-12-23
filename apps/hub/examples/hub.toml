@@ -32,6 +32,13 @@ client_cert = "~/.local/state/picket/pki/hub/hub.crt"
 client_key = "~/.local/state/picket/pki/hub/hub.key"
 ca = "~/.local/state/picket/pki/ca/ca.crt"
 
+# Optional vision health endpoint. The hub presents the same internal client certificate and
+# verifies the vision node URI identity urn:picket:node:vision:<node_id>.
+# [vision]
+# base_url = "https://127.0.0.1:18690"
+# node_id = "vision-hub"
+# timeout_seconds = 15
+
 # The hub lists the cameras named here and the ones added through its API. Its camera list does
 # not come from the storage node, although the node's PTZ capabilities are read for each camera.
 # Live video comes from the node's mutual-TLS relay, unless
@@ -53,8 +60,8 @@ session_ttl_seconds = 30
 # [live.fallback_urls]
 # cam01 = "rtsp://127.0.0.1:18564/cam01_main"
 
-# The hub asks the storage node for its health this often. Three missed polls in a row make
-# the node unreachable.
+# The hub asks configured nodes for health this often. Three missed polls in a row make
+# a node unreachable.
 [nodes]
 poll_seconds = 30
 

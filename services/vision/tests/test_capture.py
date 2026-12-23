@@ -237,6 +237,12 @@ class RealFfmpeg(unittest.TestCase):
         self.assertEqual(command[command.index("-af") + 1], capture.AUDIO_FILTER)
         self.assertLess(command.index("-af"), command.index("aac"))
 
+    def test_fallback_capture_requires_an_audio_stream(self) -> None:
+        command = capture.build_command("file:/x.mkv", capture.CaptureSettings(require_audio=True),
+                                        Path("/s"), "run", Path("/s/l.csv"))
+        self.assertEqual(command[command.index("-map", command.index("-map") + 1) + 1], "0:a:0")
+        self.assertLess(command.index("-af"), command.index("aac"))
+
     def test_a_slow_consumer_makes_the_queue_drop_and_stay_bounded(self) -> None:
         slow = capture.CameraCapture("cam01", f"file:{self.source}",
                                      capture.CaptureSettings(width=160, height=120, fps=10, queue_frames=2,

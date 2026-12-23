@@ -143,6 +143,21 @@ response, and reads it again when the file changes, so a revoke needs no restart
 already open to that node carries at most one more request. Without the file nothing is revoked. A
 file that cannot be read or parsed refuses the node and logs the reason.
 
+An optional `[vision]` table enables polling one vision node over the same mutual-TLS identity and
+CA as storage:
+
+```toml
+[vision]
+base_url = "https://127.0.0.1:18690"
+node_id = "vision-hub"
+timeout_seconds = 15
+```
+
+The node identity must be `urn:picket:node:vision:<node_id>`. Its last health snapshot, including
+per-camera fallback state and spool bounds, appears under `/api/v1/nodes` and
+`/api/v1/nodes/{node_id}/health`. The health overview includes its alert count for the existing
+node health notifications. Omit `[vision]` when no vision node is configured.
+
 ## Backup
 
 `python3 -m picket_hub.backup create --config hub.toml --state-dir DATA_DIR --output FILE` writes

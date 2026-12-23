@@ -71,6 +71,8 @@ class ContractFixtures(unittest.TestCase):
         self.assertEqual(loaded.cache.headroom_seconds, 3600)
         self.assertEqual([c.id for c in loaded.cameras], ["cam01"])
         camera = loaded.cameras[0]
+        self.assertTrue(camera.fallback_only)
+        self.assertEqual(camera.fallback_sessions, 1)
         self.assertEqual((camera.recording.mode, camera.recording.pre_capture_seconds,
                           camera.recording.post_capture_seconds), ("motion", 8, 5))
         self.assertEqual(loaded.recording.mode, "events")
@@ -86,6 +88,16 @@ class ContractFixtures(unittest.TestCase):
         self.assertEqual(loaded.cameras, ())
         self.assertIsNone(loaded.cache.path)
         self.assertFalse(loaded.detection_enabled)
+
+    def test_fallback_defaults_are_safe_and_session_budget_can_disable_it(self) -> None:
+        data = tomllib.loads((FIXTURES / "configuration" / "valid" / "full-example.toml").read_text())
+        data["camera"][0].pop("fallback_only")
+        data["camera"][0].pop("fallback_sessions")
+        loaded = config.parse(data)
+        self.assertFalse(loaded.cameras[0].fallback_only)
+        self.assertEqual(loaded.cameras[0].fallback_sessions, 1)
+        data["camera"][0]["fallback_sessions"] = 0
+        self.assertEqual(config.parse(data).cameras[0].fallback_sessions, 0)
 
     def test_the_storage_node_id_is_optional_in_the_loader_and_checked_when_present(self) -> None:
         data = tomllib.loads((FIXTURES / "configuration" / "valid" / "minimal-no-cameras-yet.toml").read_text())

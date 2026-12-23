@@ -21,6 +21,7 @@ from .unit import render_marker, render_role_config, render_tmpfiles, render_uni
 HELPER_CONFIG = "root-helper.toml"
 PLACEHOLDER_ID = "<generated at apply>"
 RESTREAMER_ROLES = ("storage", "vision")  # roles whose service runs the restreamer
+WATCHDOG_DROPIN = "/etc/systemd/system.conf.d/50-picket-storage-watchdog.conf"
 
 
 @dataclass(frozen=True)
@@ -131,6 +132,7 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
 
     if desc.role == "storage":  # before the unit: its ReadWritePaths names the media root
         items.append(_media_registration(desc, host))
+        items.append(_watchdog_item(desc, host))
 
     tmpfiles_name = f"picket-{desc.role}"
     tmpfiles = render_tmpfiles(desc)
@@ -188,6 +190,23 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
     else:
         items.append(Item("keep", f"{desc.unit_name} not started (pass --start once TLS material and credentials exist)"))
     return items
+
+
+def _watchdog_item(desc: Descriptor, host: Host) -> Item:
+    """Manage the host watchdog only through this named system manager drop-in."""
+    enabled = desc.settings.get("runtime_watchdog", False)
+    exists = host.exists("/dev/watchdog0")
+    if enabled and not exists:
+        return Item("blocked", "runtime watchdog requested but /dev/watchdog0 is absent")
+    current = host.read_text(WATCHDOG_DROPIN)
+    if not enabled and current is None:
+        return Item("keep", "runtime watchdog disabled (no Picket systemd drop-in)")
+    desired = "[Manager]\nRuntimeWatchdogSec=30s\n" if enabled else "[Manager]\n# Runtime watchdog disabled by Picket\n"
+    if current == desired:
+        return Item("keep", f"runtime watchdog {'enabled at 30 seconds' if enabled else 'disabled'}")
+    steps = (Step("write runtime watchdog setting and re-exec systemd", "write-watchdog",
+                  ("on" if enabled else "off",)),)
+    return Item("change", f"{'enable' if enabled else 'disable'} 30-second runtime watchdog", tuple(steps))
 
 
 def _venv_items(desc: Descriptor, host: Host) -> list[Item]:

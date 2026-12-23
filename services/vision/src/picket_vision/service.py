@@ -26,13 +26,14 @@ import os
 import signal
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
 from . import alerts, config as config_module
 from .capture import CameraCapture, CaptureSettings, SegmentFile, choose_preset
+from .health_server import HealthServer
 from .recording import RecordingManager, Spool
 from .restreamer import Restreamer, stream_name
 from .uploader import HttpsUploader, Uploader
@@ -75,7 +76,9 @@ class Service:
         self.started_at = self.clock()
         self.restream_port = self.restream_port or self.config.restream_port
         self.restreamer: Restreamer | None = None
+        self.health_server: HealthServer | None = None
         self.captures: dict[str, CameraCapture] = {}
+        self.fallback_recovered_at: dict[str, datetime] = {}
         self.threads: list[threading.Thread] = []
         self.manager: RecordingManager | None = None
         self.alert_state = alerts.AlertState(self.state_dir / "alerts.json")
@@ -136,17 +139,139 @@ class Service:
     def start_captures(self) -> None:
         assert self.manager is not None, "prepare() first"
         for camera in self.config.cameras:
-            source = self.source_for(camera) if self.source_for else restream_url(self.restream_port, camera)
-
-            def hand_over(segment: SegmentFile) -> None:
-                self.manager.ingest(segment.camera_id, segment.path, segment.closed_utc)
-            capture = CameraCapture(camera.id, source, self._settings(camera), self.manager.segment_dir(camera.id),
-                                    on_segment=hand_over)
-            self.captures[camera.id] = capture
-            capture.start()
+            if camera.fallback_only:
+                continue
+            self._start_capture(camera)
         drain = threading.Thread(target=self._drain_loop, name="drain", daemon=True)
         self.threads.append(drain)
         drain.start()
+
+    def _start_capture(self, camera: config_module.Camera) -> None:
+        if camera.id in self.captures:
+            return
+        source = self.source_for(camera) if self.source_for else restream_url(self.restream_port, camera)
+
+        def hand_over(segment: SegmentFile) -> None:
+            assert self.manager is not None
+            self.manager.ingest(segment.camera_id, segment.path, segment.closed_utc)
+
+        settings = self._settings(camera)
+        if camera.fallback_only:
+            settings = replace(settings, require_audio=True, backoff_start=30.0, backoff_max=300.0,
+                               failed_retry=300.0)
+        capture = CameraCapture(camera.id, source, settings, self.manager.segment_dir(camera.id),
+                                on_segment=hand_over)
+        self.captures[camera.id] = capture
+        capture.start()
+
+    def _sync_fallback_captures(self, now: datetime) -> None:
+        assert self.manager is not None, "prepare() first"
+        for camera in self.config.cameras:
+            if not camera.fallback_only or camera.fallback_sessions == 0:
+                continue
+            active = self.captures.get(camera.id)
+            outage_elapsed = (self.manager.down_since is not None
+                              and now - self.manager.down_since >= self.manager.fallback_after)
+            if outage_elapsed:
+                self.fallback_recovered_at.pop(camera.id, None)
+                if active is None:
+                    self._start_capture(camera)
+                continue
+            if active is None:
+                self.fallback_recovered_at.pop(camera.id, None)
+                continue
+            if self.manager.down_since is not None:
+                self.fallback_recovered_at.pop(camera.id, None)
+                continue
+            recovered_at = self.fallback_recovered_at.setdefault(camera.id, now)
+            if now - recovered_at >= timedelta(seconds=self.segment_seconds):
+                active.stop()
+                del self.captures[camera.id]
+                self.fallback_recovered_at.pop(camera.id, None)
+
+    def _fallback_status(self, camera: config_module.Camera, now: datetime) -> dict:
+        enabled = camera.fallback_only and camera.fallback_sessions > 0
+        result = {"enabled": enabled, "sessions": camera.fallback_sessions}
+        if not enabled:
+            result["state"] = "disabled"
+            return result
+        capture = self.captures.get(camera.id)
+        if capture is None:
+            pending = self.manager.spool.items() if self.manager else []
+            result["state"] = ("draining" if any(item.camera_id == camera.id for item in pending)
+                               and self.manager is not None and self.manager.down_since is None else "waiting")
+            return result
+        health = capture.health()
+        if self.manager and self.manager.down_since is None and camera.id in self.fallback_recovered_at:
+            result["state"] = "draining"
+        elif health["state"] in ("backoff", "stalled", "failed"):
+            result["state"] = "refused"
+            result["retry_after_seconds"] = min(300, max(30, 30 * 2 ** max(0, health["consecutive_failures"] - 1)))
+        else:
+            result["state"] = "recording"
+        return result
+
+    def health_snapshot(self) -> dict:
+        try:
+            status = json.loads((self.state_dir / "status.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            status = {}
+        if not isinstance(status, dict):
+            status = {}
+        recording = status.get("recording", {})
+        if not isinstance(recording, dict):
+            recording = {}
+        camera_statuses = status.get("cameras", {})
+        if not isinstance(camera_statuses, dict):
+            camera_statuses = {}
+        manager_down = bool(recording.get("storage_down_since_utc"))
+        cameras = []
+        for camera in self.config.cameras:
+            camera_status = camera_statuses.get(camera.id, {})
+            if not isinstance(camera_status, dict):
+                camera_status = {}
+            capture = camera_status.get("capture", {})
+            if not isinstance(capture, dict):
+                capture = {}
+            capture_state = capture.get("state", "stopped")
+            fallback = camera_status.get("fallback")
+            if not isinstance(fallback, dict):
+                enabled = camera.fallback_only and camera.fallback_sessions > 0
+                fallback = {"enabled": enabled, "sessions": camera.fallback_sessions,
+                            "state": "waiting" if enabled else "disabled"}
+            if capture_state == "running":
+                capture_public = "capturing"
+            elif capture_state in ("backoff", "stalled"):
+                capture_public = "stalled"
+            elif capture_state == "failed":
+                capture_public = "unreachable"
+            else:
+                capture_public = "stopped"
+            if fallback["state"] in ("recording", "draining"):
+                recording_public = "spooling"
+            elif capture_state == "running":
+                recording_public = "recording"
+            else:
+                recording_public = "stopped"
+            entry = {"camera_id": camera.id, "capture": capture_public, "recording": recording_public,
+                     "detection": "off", "last_frame_utc": capture.get("last_frame_utc") or None,
+                     "fallback": fallback}
+            cameras.append(entry)
+        return {"role": "vision", "instance_id": self.config.instance_id, "version": "unreleased",
+                "ready": bool(status), "cameras": cameras,
+                "spool": {"used_bytes": recording.get("spool", {}).get("bytes", 0),
+                          "max_bytes": self.config.spool.max_bytes, "storage_reachable": not manager_down,
+                          "fallback_active": bool(recording.get("fallback_active", False))},
+                "open_alerts": len(status.get("open_alerts", [])) if isinstance(status.get("open_alerts", []), list) else 0}
+
+    def start_health_server(self) -> None:
+        if self.credentials_dir is None:
+            return
+        key = self.credentials_dir / self.config.listen.tls_key_credential
+        if not self.config.listen.tls_certificate.is_file() or not key.is_file():
+            return
+        self.health_server = HealthServer(self.config, key, self.health_snapshot)
+        self.health_server.start()
 
     def _drain_loop(self) -> None:
         assert self.manager is not None
@@ -164,6 +289,10 @@ class Service:
             if capture.health()["state"] == "failed":
                 found.append(alerts.Condition(f"capture-failed:{camera_id}",
                                               f"Capture for {camera_id} keeps failing; retrying slowly."))
+            camera = next((item for item in self.config.cameras if item.id == camera_id), None)
+            if camera and camera.fallback_only and capture.health()["state"] in ("backoff", "stalled", "failed"):
+                found.append(alerts.Condition(f"fallback-camera-refused:{camera_id}",
+                                              f"Fallback capture for {camera_id} cannot open its camera stream; retrying with backoff."))
         down = self.restreamer.down_since if self.restreamer else None
         if down is not None and now - down > timedelta(seconds=RESTREAMER_DOWN_LIMIT_S):
             found.append(alerts.Condition("restreamer-stopped", "The local restreamer has been down for several minutes."))
@@ -174,6 +303,7 @@ class Service:
         assert self.manager is not None, "prepare() first"
         now = now or self.clock()
         self.manager.tick(now)
+        self._sync_fallback_captures(now)
         events = alerts.evaluate(self.alert_state, self.conditions(now), now)
         alerts.dispatch(events, self.channels, self.alert_state)
         self.alert_state.save()
@@ -182,6 +312,7 @@ class Service:
             covered, gaps = self.manager.coverage(camera.id)
             capture = self.captures.get(camera.id)
             cameras[camera.id] = {"capture": capture.health() if capture else {"state": "stopped"},
+                                  "fallback": self._fallback_status(camera, now),
                                   "local_footage_intervals": len(covered), "local_footage_gaps": len(gaps)}
         status = {
             "instance_id": self.config.instance_id,
@@ -211,9 +342,10 @@ class Service:
     def run(self, tick_seconds: float = TICK_SECONDS) -> int:
         report = self.prepare()
         print(f"ready: spooled={report['spooled']} cameras={report['cameras']}", flush=True)
-        self.start_restreamer()
-        self.start_captures()
         try:
+            self.start_restreamer()
+            self.start_captures()
+            self.start_health_server()
             while not self.stop.wait(tick_seconds):
                 self.maintenance()
         finally:
@@ -230,6 +362,8 @@ class Service:
             self.restreamer.stop()  # after capture, so the last segments close against a live source
         if self.manager is not None:
             self.maintenance()
+        if self.health_server is not None:
+            self.health_server.stop()
 
 
 def ntfy_channel(config: config_module.Config, credentials_dir: Path | None) -> alerts.Channel | None:

@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from .config import StorageNode
+from .config import StorageNode, VisionNode
 from .revocation import RevocationList
 
 URI_PREFIX = "urn:picket:node:"
@@ -56,7 +56,7 @@ class StorageStatus(Exception):
         self.status, self.code, self.message = status, code, message
 
 
-def make_context(node: StorageNode, revoked: RevocationList | None = None) -> ssl.SSLContext:
+def make_context(node: StorageNode | VisionNode, revoked: RevocationList | None = None) -> ssl.SSLContext:
     expected = node.expected_san
     revoked = revoked or RevocationList.beside(node.ca)
 
@@ -80,22 +80,24 @@ def make_context(node: StorageNode, revoked: RevocationList | None = None) -> ss
 
 
 def check_peer_uri(certificate: dict | None, expected: str) -> None:
+    role = expected.split(":")[3] if len(expected.split(":")) > 3 else "node"
     uris = [value for kind, value in (certificate or {}).get("subjectAltName", ()) if kind == "URI"]
     node_uris = [value for value in uris if value.startswith(URI_PREFIX)]
     if node_uris != [expected]:
-        raise StorageRefused("the storage node presented an unexpected identity")
+        raise StorageRefused(f"the {role} node presented an unexpected identity")
 
 
 def check_peer(certificate: dict | None, expected: str, revoked: RevocationList) -> None:
     check_peer_uri(certificate, expected)
     reason = revoked.refusal(certificate)
     if reason:
-        LOG.warning("refused the storage node certificate: %s", reason)
-        raise StorageRefused(f"the storage node certificate is revoked ({reason})")
+        role = expected.split(":")[3] if len(expected.split(":")) > 3 else "node"
+        LOG.warning("refused the %s node certificate: %s", role, reason)
+        raise StorageRefused(f"the {role} node certificate is revoked ({reason})")
 
 
 class StorageClient:
-    def __init__(self, node: StorageNode, clock=time.monotonic) -> None:
+    def __init__(self, node: StorageNode | VisionNode, clock=time.monotonic) -> None:
         self.node = node
         self._clock = clock
         self._down_until = 0.0
@@ -115,7 +117,7 @@ class StorageClient:
     async def _send(self, path: str, params: dict | None = None, headers: dict | None = None,
                     method: str = "GET", json_body: Any = None, probe: bool = False) -> httpx.Response:
         if not probe and self._clock() < self._down_until:
-            raise StorageUnavailable("storage node unreachable: it did not answer a moment ago", reason="refused")
+            raise StorageUnavailable(f"{self.role} node unreachable: it did not answer a moment ago", reason="refused")
         request = self._client.build_request(method, path, params=params, headers=headers, json=json_body)
         try:
             response = await self._client.send(request, stream=True)
@@ -124,10 +126,10 @@ class StorageClient:
             while cause is not None:
                 if isinstance(cause, ssl.SSLCertVerificationError):
                     if "unexpected identity" in str(cause):
-                        raise StorageRefused("the storage node presented an unexpected identity") from exc
+                        raise StorageRefused(f"the {self.role} node presented an unexpected identity") from exc
                     if "is revoked" in str(cause):
-                        raise StorageRefused("the storage node certificate is revoked") from exc
-                    raise StorageRefused("the storage node certificate was not accepted") from exc
+                        raise StorageRefused(f"the {self.role} node certificate is revoked") from exc
+                    raise StorageRefused(f"the {self.role} node certificate was not accepted") from exc
                 cause = cause.__cause__ or cause.__context__
             self._down_until = self._clock() + DOWN_HOLD_SECONDS
             # A refused or timed-out connect never sent the request. A read or write timeout may have
@@ -138,7 +140,7 @@ class StorageClient:
                 reason = "timed_out"
             else:
                 reason = "unknown"
-            raise StorageUnavailable(f"storage node unreachable: {type(exc).__name__}", reason=reason) from exc
+            raise StorageUnavailable(f"{self.role} node unreachable: {type(exc).__name__}", reason=reason) from exc
         self._down_until = 0.0
         try:
             stream = response.extensions.get("network_stream")
@@ -163,6 +165,11 @@ class StorageClient:
             await response.aclose()
         return StorageStatus(response.status_code, code, message)
 
+    @property
+    def role(self) -> str:
+        parts = self.node.expected_san.split(":")
+        return parts[3] if len(parts) > 3 else "storage"
+
     async def _json(self, response: httpx.Response) -> Any:
         if response.status_code != 200:
             raise await self._error(response)
@@ -170,7 +177,7 @@ class StorageClient:
             await response.aread()
             return response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise StorageUnavailable("the storage node sent an unreadable answer") from exc
+            raise StorageUnavailable(f"the {self.role} node sent an unreadable answer") from exc
         finally:
             await response.aclose()
 
@@ -195,7 +202,7 @@ class StorageClient:
             await response.aread()
             return response.status_code, response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise StorageUnavailable("the storage node sent an unreadable answer") from exc
+            raise StorageUnavailable(f"the {self.role} node sent an unreadable answer") from exc
         finally:
             await response.aclose()
 
@@ -256,6 +263,6 @@ class StorageClient:
                 total = int(response.headers.get("content-length", len(data)))
             return data, total
         except (httpx.HTTPError, KeyError, ValueError) as exc:
-            raise StorageUnavailable("the storage node sent an unreadable answer") from exc
+            raise StorageUnavailable(f"the {self.role} node sent an unreadable answer") from exc
         finally:
             await response.aclose()

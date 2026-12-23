@@ -67,6 +67,18 @@ Every privileged step goes through `deploy/picket-root-helper`. See
   The TLS key is the credential `vision-tls-key`, which the operator provides. `python = "venv"`
   is accepted, but the vision source has no `requirements.lock` yet, so `plan` reports the venv
   as blocked until the release ships one (see [Release virtual environments](#release-virtual-environments)).
+- **Fallback recording.** Set `fallback_only = true` on selected camera entries in
+  `/etc/picket/vision.toml`. They stay idle while storage answers and begin recording the main
+  stream with AAC audio after `spool.fallback_after_seconds` of failed health checks, 120 seconds
+  by default. `fallback_sessions` accepts `0` or `1` as the per-camera additional camera-session
+  budget; `0` disables fallback. The configured Vision source is shared with Hub live
+  playback through the loopback restreamer when the Hub's `live.fallback_urls` maps that camera to
+  the Vision RTSP source. When storage returns, capture records one more segment for overlap, then
+  stops; spool uploads can finish later.
+- **Hub health display.** When Vision runs on the same machine as Hub, put its loopback HTTPS URL
+  and node ID in the Hub role descriptor as `vision_url` and `vision_node_id`. The Hub health poll
+  exposes the Vision snapshot and fallback states under the node routes and node health overview.
+  Vision serves `GET /v1/health` over mutual TLS and requires the Hub role certificate.
 - **Upgrade and rollback.** As for storage (see below), without a migration step. The backup
   taken before the upgrade holds the configuration, `alerts.json` and the layout marker; the clip
   spool and cache are left out.
@@ -74,8 +86,8 @@ Every privileged step goes through `deploy/picket-root-helper`. See
 ## Hub role
 
 - **Install.** `picket-deploy --role hub apply --start` after `plan`, with a `[hub]` table: listen
-  address and port, `public_origin`, and the storage peer's `storage_url` and `storage_node_id`,
-  and `credentials = ["hub-identity-hmac"]`. The skeleton `/etc/picket/hub.toml` is written
+  address and port, `public_origin`, the storage peer's `storage_url` and `storage_node_id`,
+  optional `vision_url` and `vision_node_id`, and `credentials = ["hub-identity-hmac"]`. The skeleton `/etc/picket/hub.toml` is written
   only when missing. The unit runs `/usr/bin/python3`, which must already import the packages in
   `apps/hub/requirements.lock`, unless `python = "venv"` is set in the `[hub]` table. With that
   setting the tool builds a virtual environment for the release from the lock file; see
@@ -191,6 +203,27 @@ address that appears after the VPN daemon connects. The journal then shows `api 
 error name, and the node records without the API. The node retries the bind on every tick, so the
 API starts by itself within a minute of the address appearing and no restart is needed. To confirm,
 look for the listener on `listen.port` with `ss -ltn` on the storage node.
+
+The storage unit also checks its configured listen address before starting. If that address has not
+arrived yet, `ExecStartPre` fails and systemd retries the unit after five seconds. Check
+`systemctl status picket-storage` and `journalctl -u picket-storage` for repeated pre-start failures,
+then verify the address with `ip address` and check the network service that assigns it. The unit
+still waits for `network-online.target`; the pre-start check covers systems where that target is
+reached before the configured address exists.
+
+### Runtime watchdog
+
+The storage host descriptor can opt into the systemd runtime watchdog with
+`runtime_watchdog = true` under `[storage]`. Deploy refuses this setting when `/dev/watchdog0` is
+absent. When enabled, it writes the Picket-owned manager drop-in
+`/etc/systemd/system.conf.d/50-picket-storage-watchdog.conf` with a 30-second timeout and re-execs
+systemd to apply it. The watchdog is disabled by default. To roll it back, set the value to `false`
+and apply the descriptor; the same drop-in is cleared of its watchdog setting, followed by a systemd
+re-exec. This leaves any other system manager watchdog configuration in effect. This is a host-level
+reboot watchdog, so enable it only after confirming that the platform watchdog driver is stable.
+Verify with `systemctl show --property=RuntimeWatchdogUSec`
+and inspect the system journal after a controlled host reboot. This setting is separate from the
+service's restart policy.
 
 ## Upgrade and rollback between releases
 

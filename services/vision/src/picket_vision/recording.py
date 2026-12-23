@@ -837,7 +837,6 @@ class RecordingManager:
             except (UploadError, OSError) as exc:
                 with self.lock:
                     self.stats.last_error = f"upload failed: {type(exc).__name__}"
-                self.report_link(False)
                 break
             self.spool.remove(item)
             with self.lock:

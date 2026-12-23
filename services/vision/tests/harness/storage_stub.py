@@ -106,16 +106,23 @@ def _run(*args: str, cwd: Path) -> None:
     subprocess.run(args, cwd=cwd, check=True, capture_output=True, timeout=60)
 
 
-def make_pki(directory: Path, server_node: str = STORAGE_NODE, client_cn: str = "vision-main") -> dict[str, Path]:
+def make_pki(directory: Path, server_node: str = STORAGE_NODE, client_cn: str = "vision-main",
+             client_role: str | None = None) -> dict[str, Path]:
     """A CA, a server certificate for 127.0.0.1 carrying the storage URI name for ``server_node``, and a
     client certificate, all P-256. The real ``pki`` module is exercised in test_pki_interop."""
     directory.mkdir(parents=True, exist_ok=True)
     _run("openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", "ca.key", cwd=directory)
     _run("openssl", "req", "-x509", "-new", "-key", "ca.key", "-days", "2", "-subj", "/CN=test-ca",
          "-out", "ca.crt", cwd=directory)
-    for name, cn, san in (("server", server_node, f"subjectAltName=IP:127.0.0.1,URI:urn:picket:node:storage:{server_node}"), ("client", client_cn, "")):
+    client_san = f"subjectAltName=URI:urn:picket:node:{client_role}:{client_cn}" if client_role else ""
+    client_subject = f"/O=Picket/OU={client_role}/CN={client_cn}" if client_role else f"/CN={client_cn}"
+    for name, cn, san, subject in (
+        ("server", server_node, f"subjectAltName=IP:127.0.0.1,URI:urn:picket:node:storage:{server_node}",
+         f"/CN={server_node}"),
+        ("client", client_cn, client_san, client_subject),
+    ):
         _run("openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", f"{name}.key", cwd=directory)
-        _run("openssl", "req", "-new", "-key", f"{name}.key", "-subj", f"/CN={cn}", "-out", f"{name}.csr", cwd=directory)
+        _run("openssl", "req", "-new", "-key", f"{name}.key", "-subj", subject, "-out", f"{name}.csr", cwd=directory)
         extra = directory / f"{name}.ext"
         extra.write_text((san or "basicConstraints=CA:FALSE") + "\n")
         _run("openssl", "x509", "-req", "-in", f"{name}.csr", "-CA", "ca.crt", "-CAkey", "ca.key",
