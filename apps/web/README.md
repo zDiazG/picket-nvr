@@ -246,6 +246,8 @@ to the hub use UTC.
   `POST /cameras/{id}/presets`; each preset has a Delete action (`DELETE /cameras/{id}/presets/{preset_id}`).
   Both show only to a user with the `ptz` action. A refusal, such as a full preset list, shows in the panel.
 - A press sends one move at speed 0.25 for 800 ms (`duration_ms`). The camera stops by itself.
+  Presses go out one at a time: the next one waits for the answer to the one before. At most two wait, a press in
+  another direction or Stop drops them, and one that waited over 4 s is not sent.
   The Stop button sends `stop`. Releasing the press sends nothing.
 - Each press needs a control lease (`POST /cameras/{id}/ptz/control`), which the page renews
   before it expires. Each command carries an increasing sequence, so a delayed command cannot
@@ -676,7 +678,8 @@ Open:
 
 - Firefox and mobile Chrome.
 - Live view on a physical camera, including live sound.
-- PTZ on a real camera. PTZ has not moved a real camera.
+- The PTZ pad end to end on a real camera since a move became fixed steps. The node's steps were
+  measured on one.
 - Manual recording, clip playback and the Media page against a hub with a camera.
 
 The shell and the pages beyond live and recordings are checked by unit tests against a stubbed
