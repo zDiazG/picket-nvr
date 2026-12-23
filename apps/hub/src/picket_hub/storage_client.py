@@ -236,11 +236,13 @@ class StorageClient:
             raise await self._error(response)
         return response
 
-    async def open_live(self, camera_id: str) -> httpx.Response:
+    async def open_live(self, camera_id: str, profile: str = "hd") -> httpx.Response:
         """The node's live stream of one camera (fragmented MP4 without a length) for the caller
         to read and close. The node's identity was checked before this returns; error statuses
         are raised. The stream carries no camera address or credential."""
-        response = await self._send(f"/v1/cameras/{camera_id}/live")
+        if profile not in ("sd", "hd"):
+            raise ValueError("profile must be sd or hd")
+        response = await self._send(f"/v1/cameras/{camera_id}/live", params={"profile": profile})
         if response.status_code != 200:
             raise await self._error(response)
         return response

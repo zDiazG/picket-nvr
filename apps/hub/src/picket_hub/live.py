@@ -1,4 +1,4 @@
-"""Live view: one FFmpeg per camera turns the camera's restream into HLS (fMP4) without transcoding.
+"""Live view compatibility HLS: one FFmpeg per camera turns the shared SD profile into fMP4 HLS.
 
 Where the restream comes from, in this order (ADR-0029):
 
@@ -7,15 +7,17 @@ Where the restream comes from, in this order (ADR-0029):
   2. The storage node: `GET /v1/cameras/{id}/live` over mutual TLS. The hub reads the response
      itself, so it checks the node's identity (the URI SAN), and pipes the bytes to FFmpeg's stdin.
      FFmpeg never opens a network connection, and the hub holds no camera credential.
-  3. When the node cannot be reached or cannot produce the stream, `live.fallback_urls` of the
-     camera: an RTSP restreamer on a vision node. The hub never contacts the camera itself.
+  3. When the node is unreachable, `live.fallback_urls` of the camera: an RTSP restreamer on a
+     vision node. A reachable node that refuses a relay request does not trigger this fallback.
+     The hub never contacts the camera itself.
 
 The choice is made again each time FFmpeg starts, so a stream moves back to the node on the next
 restart after it recovers.
 
 The stream is shared by every viewer. It starts when a live session is created and stops
-`idle_stop_seconds` after the last session ended or went quiet. Video is copied as is; audio is
-dropped because the camera audio (G.711) cannot be carried in HLS without transcoding.
+`idle_stop_seconds` after the last session ended or went quiet. Video is copied as is. The storage
+node's SD profile carries AAC audio, which FFmpeg copies into HLS. A direct RTSP override encodes
+its audio as AAC because the camera may send G.711.
 Files live in a per-camera directory under the data directory and are served only through the
 session-checked route, by fixed name pattern, never from request input.
 """
@@ -36,8 +38,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import CameraConfig, LiveConfig
-from .live_feed import FeedSet, FeedUnavailable
-from .storage_client import StorageStatus, StorageUnavailable
+from .live_feed import FeedInput, FeedSet, FeedUnavailable
+from .storage_client import StorageRefused, StorageStatus, StorageUnavailable
 
 log = logging.getLogger("picket_hub.live")
 
@@ -71,6 +73,28 @@ class Source:
     args: list
     response: httpx.Response | None = None
     url: str = ""
+    degraded_reason: str | None = None
+
+
+class ProcessResponse:
+    """An asynchronous byte source backed by the shared FFmpeg reader for one RTSP profile."""
+    def __init__(self, process: asyncio.subprocess.Process, *, degraded_reason: str | None = None) -> None:
+        self.process = process
+        self.degraded_reason = degraded_reason
+
+    async def aiter_raw(self):
+        assert self.process.stdout is not None
+        while chunk := await self.process.stdout.read(64 * 1024):
+            yield chunk
+
+    async def aclose(self) -> None:
+        if self.process.returncode is None:
+            self.process.terminate()
+            try:
+                await asyncio.wait_for(self.process.wait(), 5)
+            except asyncio.TimeoutError:
+                self.process.kill()
+                await self.process.wait()
 
 
 @dataclass
@@ -80,6 +104,7 @@ class LiveSession:
     user_id: str
     codec: str
     last_seen: float
+    profile_preference: str = "auto"
 
 
 @dataclass
@@ -115,7 +140,35 @@ class LiveManager:
         self._reaper: asyncio.Task | None = None
         self._stills: dict[tuple[str, int], tuple[float, bytes]] = {}
         self._still_gate = asyncio.Semaphore(2)
-        self.feeds = FeedSet(storage, config.start_timeout_seconds, config.idle_stop_seconds)
+        self.feeds = FeedSet(self.open_feed, config.start_timeout_seconds, config.idle_stop_seconds)
+
+    async def open_feed(self, camera_id: str, profile: str):
+        camera = await asyncio.to_thread(self.resolve, camera_id)
+        if camera is None:
+            # Existing sessions are already authorized. Keep their relay path usable while a
+            # configuration refresh is removing the camera from the local inventory.
+            return FeedInput(await self.storage.open_live(camera_id, profile))
+        try:
+            source = await self.open_source(camera, profile=profile)
+        except LiveUnavailable as exc:
+            raise FeedUnavailable(str(exc)) from None
+        if source.response is not None:
+            return FeedInput(source.response, degraded_reason=source.degraded_reason)
+        audio = ["-c:a", "copy"] if source.kind == "node" else ["-c:a", "aac", "-ar", "48000", "-ac", "1"]
+        command = [self.config.ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostdin", *source.args,
+                   "-map", "0:v:0", "-c:v", "copy", "-map", "0:a:0?", *audio,
+                   "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"]
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *command, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL)
+        except OSError as exc:
+            reason = "storage_down_budget_exhausted" if source.kind == "fallback" \
+                else "ffmpeg could not start the shared live profile"
+            raise FeedUnavailable(reason) from exc
+        return FeedInput(ProcessResponse(process, degraded_reason=source.degraded_reason),
+                         source="hub_direct", degraded_reason=source.degraded_reason,
+                         failure_reason="storage_down_budget_exhausted" if source.kind == "fallback" else None)
 
     def stream_for(self, camera: CameraConfig) -> Stream:
         stream = self.streams.get(camera.id)
@@ -155,8 +208,9 @@ class LiveManager:
     # -- ffmpeg ------------------------------------------------------------------------------
     def _command(self, stream: Stream, source: Source) -> list[str]:
         d = stream.directory
+        audio = ["-c:a", "copy"] if source.kind == "node" else ["-c:a", "aac", "-ar", "48000", "-ac", "1"]
         return [self.config.ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostdin",
-                *source.args, "-map", "0:v:0", "-c:v", "copy", "-an",
+                *source.args, "-map", "0:v:0", "-c:v", "copy", "-map", "0:a:0?", *audio,
                 "-f", "hls", "-hls_time", str(self.config.segment_seconds),
                 "-hls_list_size", str(self.config.list_size), "-hls_segment_type", "fmp4",
                 "-hls_fmp4_init_filename", "init.mp4",
@@ -168,24 +222,29 @@ class LiveManager:
     def _rtsp(url: str, timeout_us: int) -> list:
         return ["-rtsp_transport", "tcp", "-timeout", str(timeout_us), "-i", url]
 
-    async def open_source(self, camera: CameraConfig, timeout_us: int = 15_000_000) -> Source:
+    async def open_source(self, camera: CameraConfig, timeout_us: int = 15_000_000,
+                          profile: str = "sd") -> Source:
         """Choose where FFmpeg reads from. Raises LiveUnavailable when there is no source."""
         if camera.restream_url:
             return Source("override", self._rtsp(camera.restream_url, timeout_us), url=camera.restream_url)
         fallback = self.config.fallback_urls.get(camera.id, "")
         try:
-            response = await self.storage.open_live(camera.id)
+            response = await self.storage.open_live(camera.id, profile)
             return Source("node", ["-f", "mp4", "-i", "pipe:0"], response)
+        except StorageRefused as exc:
+            raise LiveUnavailable(f"the storage node was refused ({type(exc).__name__})") from None
         except StorageUnavailable as exc:
             reason = f"the storage node is unreachable ({type(exc).__name__})"
         except StorageStatus as exc:
-            if exc.status < 500:
+            if exc.status != 503 or exc.code != "node_unreachable":
                 raise LiveUnavailable(f"the storage node refused the stream ({exc.status} {exc.code})") from None
-            reason = f"the storage node cannot produce the stream ({exc.status} {exc.code})"
+            reason = f"the storage node is unreachable ({exc.status} {exc.code})"
         if not fallback:
             raise LiveUnavailable(reason)
         log.warning("live camera=%s: %s; using the fallback restreamer", camera.id, reason)
-        return Source("fallback", self._rtsp(fallback, timeout_us), url=fallback)
+        degraded_reason = "storage_unreachable"
+        return Source("fallback", self._rtsp(fallback, timeout_us), url=fallback,
+                      degraded_reason=degraded_reason)
 
     async def _pump(self, response: httpx.Response, process: asyncio.subprocess.Process) -> None:
         """Copy the node's stream into FFmpeg's stdin until either side ends."""
@@ -286,9 +345,36 @@ class LiveManager:
             raise LiveUnavailable("the stream has no video codec")
         return codec
 
+    async def _probe_feed_codec(self, init: bytes) -> str:
+        path = self.root / f".probe-{uuid.uuid4().hex}.mp4"
+        try:
+            await asyncio.to_thread(path.write_bytes, init)
+            return await self._probe_codec(path)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                path.unlink()
+
+    async def ensure_hls(self, camera_id: str) -> Stream:
+        """Start the SD HLS compatibility packager only when a browser asks for HLS."""
+        camera = await asyncio.to_thread(self.resolve, camera_id)
+        if camera is None:
+            raise LookupError(camera_id)
+        stream = self.stream_for(camera)
+        async with stream.lock:
+            stream.last_activity = self.clock()
+            if not stream.running:
+                await self._stop(stream)
+                await self._spawn(stream)
+            await self._ready(stream)
+        return stream
+
+    @staticmethod
+    def valid_file_name(name: str) -> bool:
+        return bool(FILE_NAME.match(name))
+
     # -- sessions ----------------------------------------------------------------------------
     async def create_session(self, camera_id: str, user_id: str, session_id: str,
-                             accepted: list[str]) -> tuple[LiveSession, bool]:
+                             accepted: list[str], profile_preference: str = "auto") -> tuple[LiveSession, bool]:
         """Returns (session, created). Raises LiveUnavailable, CodecUnsupported or PermissionError."""
         existing = self.sessions.get(session_id)
         if existing is not None:
@@ -301,19 +387,23 @@ class LiveManager:
             raise LookupError(camera_id)
         if sum(1 for s in self.sessions.values() if s.user_id == user_id) >= MAX_SESSIONS_PER_USER:
             raise TooManySessions(user_id)
-        stream = self.stream_for(camera)
-        async with stream.lock:
-            stream.last_activity = self.clock()
-            if not stream.running:
-                await self._stop(stream)
-                await self._spawn(stream)
-            await self._ready(stream)
-        codec = stream.codec or "unknown"
+        try:
+            feed, sub = await self.feeds.subscribe(camera_id, "sd")
+        except FeedUnavailable as exc:
+            raise LiveUnavailable(str(exc)) from None
+        try:
+            codec = await self._probe_feed_codec(feed.init)
+        finally:
+            await self.feeds.unsubscribe(feed, sub)
         if codec not in accepted:
             raise CodecUnsupported(codec)
-        session = LiveSession(session_id, camera_id, user_id, codec, self.clock())
+        if profile_preference not in ("auto", "sd", "hd"):
+            raise ValueError("profile_preference must be auto, sd or hd")
+        session = LiveSession(session_id, camera_id, user_id, codec, self.clock(), profile_preference)
         self.sessions[session_id] = session
-        stream.last_activity = self.clock()
+        # Auto starts the shared HD pool while the browser begins with the SD path.
+        if profile_preference in ("auto", "hd"):
+            self.feeds.schedule_warm(camera_id, "hd")
         return session, True
 
     def touch(self, session_id: str) -> LiveSession | None:
@@ -348,7 +438,8 @@ class LiveManager:
         path = stream.directory / name
         return path if path.is_file() else None
 
-    async def fragments(self, session: LiveSession, allowed: Callable[[], Awaitable[bool]] | None = None):
+    async def fragments(self, session: LiveSession, allowed: Callable[[], Awaitable[bool]] | None = None,
+                        profile: str = "hd"):
         """The session's low-latency stream: the initial segment, then fragments from a keyframe on.
         The first item is produced before this returns it, so a camera that cannot be read raises
         LiveUnavailable instead of an empty answer. The session is renewed while the viewer plays.
@@ -356,7 +447,7 @@ class LiveManager:
         session and the stream, so a revoked grant, a disabled account or a closed browser
         session stops an open stream within that time."""
         try:
-            feed, sub = await self.feeds.subscribe(session.camera_id)
+            feed, sub = await self.feeds.subscribe(session.camera_id, profile)
         except FeedUnavailable as exc:
             raise LiveUnavailable(str(exc)) from None
         try:
@@ -421,7 +512,7 @@ class LiveManager:
             cached = self._stills.get(key)   # a request that waited here reuses the frame just made
             if cached and self.clock() - cached[0] < STILL_TTL:
                 return cached[1]
-            source = await self.open_source(camera, 8_000_000)
+            source = await self.open_source(camera, 8_000_000, "sd")
             command = [self.config.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *source.args,
                        "-frames:v", "1", "-an", "-vf", f"scale='min({width},iw)':-2", "-q:v", "5", "-f", "image2",
                        "-c:v", "mjpeg", "pipe:1"]

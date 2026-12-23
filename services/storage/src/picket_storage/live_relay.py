@@ -5,10 +5,10 @@ node over the same mutual-TLS listener as everything else, and FFmpeg on the hub
 stream into HLS. The node does the least it can:
 
   * it opens one reader on the restreamer's control API (a Unix socket, see restreamer.py) and
-    copies the main-profile bytes through; readers share go2rtc's source, so each viewer does
+    copies the selected profile's bytes through; readers share go2rtc's source, so each viewer does
     not open another camera session;
   * the restreamer produces the fragmented MP4 (``/api/stream.mp4``), so the node starts no
-    FFmpeg and does not transcode or parse video; audio that MP4 cannot carry never appears;
+    FFmpeg and does not transcode or parse video; both live profiles use AAC audio from main;
   * at most ``restream.live_relays`` streams run at once, each a thread and a few buffers.
 
 The hub role only; any other role gets 403. The body has no Content-Length and ends when the
@@ -17,13 +17,12 @@ connection closes. A stream that gives no byte within ``FIRST_BYTE_SECONDS`` is 
 
 from __future__ import annotations
 
-from dataclasses import replace
 import http.client
 import threading
 from urllib.parse import quote
 
 from .node_routes import NodeContext, camera_of
-from .restreamer import UnixHTTPConnection, stream_name
+from .restreamer import UnixHTTPConnection, live_stream_name
 from .server import ApiError, Request, Response, Router
 
 FIRST_BYTE_SECONDS = 20.0
@@ -60,6 +59,9 @@ def read_live(request: Request) -> Response:
     if request.peer is None or request.peer.role != "hub":
         raise ApiError(403, "forbidden", "only the hub may read live video")
     camera = camera_of(context, request.params["camera"])
+    profile = request.query.get("profile", "hd")
+    if profile not in ("sd", "hd"):
+        raise ApiError(400, "invalid_profile", "profile must be sd or hd")
     service = context.service
     restreamer = getattr(service, "restreamer", None)
     socket_path = getattr(restreamer, "api_socket", None)
@@ -73,7 +75,7 @@ def read_live(request: Request) -> Response:
     connection = UnixHTTPConnection(socket_path, timeout=FIRST_BYTE_SECONDS)
     relay = _Relay(connection, slots)
     try:
-        source = stream_name(replace(camera, profile="main"))
+        source = live_stream_name(camera, profile)
         connection.request("GET", f"/api/stream.mp4?src={quote(source, safe='')}")
         upstream = connection.getresponse()
         if upstream.status != 200:

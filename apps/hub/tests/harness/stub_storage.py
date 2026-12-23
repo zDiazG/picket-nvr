@@ -46,7 +46,9 @@ class StubStorage:
         # GET /v1/cameras/{id}/live: None serves a synthetic H.264 stream made by FFmpeg until the
         # client leaves; (status, code) answers that error instead.
         self.live_error: tuple[int, str] | None = None
+        self.live_errors: dict[str, tuple[int, str]] = {}
         self.live_requests: list[str] = []
+        self.live_profiles: list[str] = []
         # (method, path) -> seconds to wait before answering a write; a client that gives up first sees no answer.
         self.delays: dict[tuple[str, str], float] = {}
         self.live_closed = 0
@@ -113,7 +115,7 @@ class StubStorage:
                     return self.coverage(query)
                 live = re.fullmatch(r"/v1/cameras/([a-z0-9-]+)/live", parts.path)
                 if live:
-                    return self.live(live.group(1))
+                    return self.live(live.group(1), parse_qs(parts.query).get("profile", ["hd"])[0])
                 match = re.fullmatch(r"/v1/media/([0-9a-f-]{36})", parts.path)
                 if match:
                     return self.media(match.group(1))
@@ -121,10 +123,12 @@ class StubStorage:
                     return self.send_json(*stub.get_answers[parts.path])
                 self.send_json(404, {"code": "not_found", "message": "no", "request_id": "x"})
 
-            def live(self, camera: str) -> None:
+            def live(self, camera: str, profile: str) -> None:
                 stub.live_requests.append(camera)
-                if stub.live_error is not None:
-                    status, code = stub.live_error
+                stub.live_profiles.append(profile)
+                error = stub.live_errors.get(profile, stub.live_error)
+                if error is not None:
+                    status, code = error
                     return self.send_json(status, {"code": code, "message": "no", "request_id": "x"})
                 process = subprocess.Popen(
                     ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-re", "-f", "lavfi", "-i",

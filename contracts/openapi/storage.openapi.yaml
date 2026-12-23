@@ -243,24 +243,29 @@ paths:
   /v1/cameras/{camera}/live:
     get:
       operationId: readCameraLive
-      summary: Live video of one camera as a fragmented MP4 stream, for the hub.
+      summary: Live video of one camera profile as a fragmented MP4 stream, for the hub.
       description: >
         Only a client certificate with the role hub may call this route; any other
-        role gets 403. The node relays its loopback restreamer's stream for the
-        camera's configured profile and opens no camera session (ADR-0008). Video is
-        copied as the restreamer delivers it; the node does not transcode, and audio
-        a fragmented MP4 cannot carry is left out. The body is an unbounded
+        role gets 403. `profile=hd` selects the shared main-profile source; `profile=sd`
+        selects the shared sub-profile video combined with the main-profile AAC audio.
+        The node opens no camera session for this request (ADR-0008). Video is copied
+        as the restreamer delivers it; the body is an unbounded
         video/mp4 stream: an initialisation segment followed by fragments, with no
         Content-Length, ended by closing the connection. The first fragment may
         start up to one keyframe interval after the request. The stream ends when the
         caller closes the connection, the camera's stream stops or the node stops.
-        The node serves at most restream.live_relays streams at once (default 4);
+        The node serves at most restream.live_relays streams at once (default 12);
         more is 503 live_busy. A node whose relay is switched off, or that runs
         without a restreamer, answers 503 live_disabled. A camera whose stream gives
         no data within 20 seconds is 503 live_unavailable. An unknown camera is 404.
         Neither the request nor the stream carries a camera address or credential.
       parameters:
         - $ref: "#/components/parameters/CameraPath"
+        - name: profile
+          in: query
+          required: false
+          description: The live profile. Absent means hd for compatibility with older hub clients.
+          schema: {enum: [sd, hd], default: hd}
       responses:
         "200":
           description: The live stream.

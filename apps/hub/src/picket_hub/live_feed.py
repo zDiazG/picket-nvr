@@ -1,14 +1,15 @@
-"""Live video for the browser without HLS segments.
+"""Shared SD and HD live feeds for Media Source Extensions.
 
-HLS cuts a segment at a keyframe, and the cameras send one every few seconds, so an HLS picture is
-always a segment or two behind. The storage node already streams the camera as fragmented MP4 in
-real time. This module reads that stream once per camera and hands the same fragments to every
-viewer, who plays them with Media Source Extensions a fraction of a second behind the camera.
+The storage node streams each camera profile as fragmented MP4 in real time. This module reads each
+profile once per camera and hands the same fragments to every viewer, who plays them with Media
+Source Extensions a fraction of a second behind the camera. When Hub uses a direct RTSP fallback,
+one FFmpeg process creates the fragmented MP4 stream for the shared profile.
 
 A viewer gets the initial segment (`ftyp` and `moov`), then fragments from the first one that
 starts on a keyframe, so its decoder never starts in the middle of a picture. A viewer that falls
-behind is dropped rather than buffered without limit; its player reconnects. The reader stops when
-the last viewer leaves. Nothing is decoded or re-encoded here.
+behind is dropped rather than buffered without limit; its player reconnects. SD remains open and
+reconnects after a source failure. HD stays open for its configured idle period after the last
+viewer leaves. Storage MP4 bytes pass through unchanged.
 """
 
 from __future__ import annotations
@@ -27,11 +28,24 @@ log = logging.getLogger("picket_hub.live_feed")
 
 MAX_BOX_BYTES = 16 * 1024 * 1024    # no sane fragment is larger; more means the stream is corrupt
 QUEUE_FRAGMENTS = 256               # about 25 s of a 10 fps camera before a slow viewer is dropped
+MAX_GOP_FRAGMENTS = 256
+MAX_GOP_BYTES = 32 * 1024 * 1024
+RECONNECT_BACKOFF_SECONDS = 5.0
+MAX_RECONNECT_SECONDS = 60.0        # a source that stays down is asked again at most this far apart
 NON_SYNC = 0x10000                  # sample_is_non_sync_sample, in the ISO sample flags
 
 
 class FeedUnavailable(Exception):
     """The node's stream cannot be read or never produced an initial segment."""
+
+
+@dataclass
+class FeedInput:
+    response: object
+    source: str = "storage"
+    degraded_reason: str | None = None
+    failure_reason: str | None = None
+    fallback_failure_reason: str | None = None
 
 
 def split_boxes(buffer: bytearray) -> Iterator[tuple[bytes, bytes]]:
@@ -98,21 +112,41 @@ class Subscriber:
 @dataclass(eq=False)
 class Feed:
     camera_id: str
+    profile: str = "hd"
     init: bytes = b""
     ended: bool = False
     reaper: asyncio.Task | None = None
     idle_since: float = 0.0
     waiting: int = 0                            # viewers that asked and wait for the initial segment
     gop: list = field(default_factory=list)     # fragments since the last keyframe, for a viewer who joins now
+    gop_bytes: int = 0
+    source: str = "storage"
+    degraded_reason: str | None = None
+    failure_reason: str | None = None
+    fallback_failure_reason: str | None = None
+    last_start: float = 0.0
     subscribers: set = field(default_factory=set)
     task: asyncio.Task | None = None
     ready: asyncio.Event = field(default_factory=asyncio.Event)
 
     def publish(self, fragment: bytes, keyframe: bool) -> None:
         if keyframe:
-            self.gop = [fragment]
+            if len(fragment) <= MAX_GOP_BYTES:
+                self.gop = [fragment]
+                self.gop_bytes = len(fragment)
+                self.ready.set()
+            else:
+                self.gop.clear()
+                self.gop_bytes = 0
+                self.ready.clear()
         elif self.gop:
-            self.gop.append(fragment)
+            if len(self.gop) >= MAX_GOP_FRAGMENTS or self.gop_bytes + len(fragment) > MAX_GOP_BYTES:
+                self.gop.clear()
+                self.gop_bytes = 0
+                self.ready.clear()
+            else:
+                self.gop.append(fragment)
+                self.gop_bytes += len(fragment)
         for sub in list(self.subscribers):
             if sub.closed:
                 continue
@@ -135,40 +169,120 @@ class Feed:
 
 
 class FeedSet:
-    """One reader of the node's stream per camera, shared by its viewers."""
+    """One reader of each camera profile, shared by its viewers."""
 
     def __init__(self, storage, start_timeout: float, linger: float = 0.0) -> None:
         self.storage = storage
         self.start_timeout = start_timeout
         self.linger = linger      # seconds a feed with no viewer stays open, so the next one starts at once
-        self.feeds: dict[str, Feed] = {}
+        self.feeds: dict[tuple[str, str], Feed] = {}
+        self.linger_by_profile = {"sd": linger, "hd": linger}
+        self.never_stop_hd = False
         self._lock = asyncio.Lock()
+        self.reconnect_seconds = 5.0
+        self.warm_tasks: dict[tuple[str, str], asyncio.Task] = {}
+        self.recovery: dict[tuple[str, str], asyncio.Task] = {}   # one retry loop per profile kept open
 
-    async def subscribe(self, camera_id: str) -> tuple[Feed, Subscriber]:
+    def set_linger(self, profile: str, seconds: float) -> None:
+        if profile not in ("sd", "hd") or seconds < 0:
+            raise ValueError("invalid profile linger")
+        self.linger_by_profile[profile] = seconds
+        if profile == "hd":
+            self.never_stop_hd = seconds == 0
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        for feed in list(self.feeds.values()):
+            if feed.profile == profile and feed.ended and self._kept(profile):
+                self.keep(feed.camera_id, profile)
+            if feed.profile != profile or feed.subscribers or feed.waiting:
+                continue
+            feed.idle_since = loop.time() if seconds > 0 and not feed.ended else 0.0
+            if feed.reaper is not None and not feed.reaper.done():
+                feed.reaper.cancel()
+            if profile != "sd" and seconds > 0 and not feed.ended:
+                feed.reaper = loop.create_task(self._reap(feed))
+
+    def state(self, camera_id: str, profile: str) -> str:
+        feed = self.feeds.get((camera_id, profile))
+        if feed is None:
+            return "idle"
+        if feed.ended:
+            return "unavailable"
+        return "ready" if feed.init and feed.gop else "starting"
+
+    async def subscribe(self, camera_id: str, profile: str = "hd") -> tuple[Feed, Subscriber]:
         """Joins the camera's feed, starting it when nobody has. Raises FeedUnavailable."""
+        if profile not in ("sd", "hd"):
+            raise ValueError("profile must be sd or hd")
+        key = (camera_id, profile)
         async with self._lock:
-            feed = self.feeds.get(camera_id)
-            if feed is None or feed.ended:
-                feed = self.feeds[camera_id] = Feed(camera_id)
-                feed.task = asyncio.create_task(self._read(feed), name=f"live-feed-{camera_id}")
+            feed = self.feeds.get(key)
+            if feed is not None and feed.ended:
+                remaining = feed.last_start + RECONNECT_BACKOFF_SECONDS - asyncio.get_running_loop().time()
+                if profile == "hd" and remaining > 0:   # SD is the first picture: a viewer never waits for a retry
+                    raise FeedUnavailable("the profile is waiting before its next start")
+                feed = None
+            if feed is None:
+                feed = self.feeds[key] = Feed(camera_id, profile)
+                feed.last_start = asyncio.get_running_loop().time()
+                feed.task = asyncio.create_task(self._read(feed), name=f"live-feed-{camera_id}-{profile}")
             feed.waiting += 1
+            feed.idle_since = 0.0
+        ready = False
+        timed_out = False
         try:
             await asyncio.wait_for(feed.ready.wait(), self.start_timeout)
+            ready = True
         except asyncio.TimeoutError:
+            timed_out = True
+        finally:
             feed.waiting -= 1
-            await self._release(feed)
+            if not ready:
+                await asyncio.shield(self._release(feed))
+        if timed_out:
             raise FeedUnavailable("no video from the node in time") from None
-        feed.waiting -= 1
+        if feed.failure_reason:
+            await self._release(feed)
+            raise FeedUnavailable(feed.failure_reason)
         if not feed.init:
             await self._release(feed)
             raise FeedUnavailable("the node's stream has no initial segment")
+        if not feed.gop:
+            await self._release(feed)
+            raise FeedUnavailable("the node's stream has no keyframe")
         # Joined and filled in one step: the viewer starts on the keyframe the camera sent last, so
         # the picture appears at once, and its player skips ahead to the live edge.
         sub = Subscriber(started=bool(feed.gop))
-        for fragment in feed.gop:
-            sub.queue.put_nowait(fragment)
+        try:
+            for fragment in feed.gop:
+                sub.queue.put_nowait(fragment)
+        except asyncio.QueueFull:
+            await self._release(feed)
+            raise FeedUnavailable("the cached keyframe group is too large") from None
         feed.subscribers.add(sub)
         return feed, sub
+
+    async def warm(self, camera_id: str, profile: str) -> bool:
+        """Start a shared profile pool and leave it ready under its normal idle policy."""
+        try:
+            feed, sub = await self.subscribe(camera_id, profile)
+        except FeedUnavailable:
+            return False
+        await self.unsubscribe(feed, sub)
+        return True
+
+    def schedule_warm(self, camera_id: str, profile: str) -> asyncio.Task:
+        key = (camera_id, profile)
+        task = self.warm_tasks.get(key)
+        if task is not None and not task.done():
+            return task
+        task = asyncio.create_task(self.warm(camera_id, profile), name=f"live-{profile}-warm-{camera_id}")
+        self.warm_tasks[key] = task
+        task.add_done_callback(lambda done, key=key: self.warm_tasks.pop(key, None)
+                               if self.warm_tasks.get(key) is done else None)
+        return task
 
     async def unsubscribe(self, feed: Feed, sub: Subscriber) -> None:
         feed.subscribers.discard(sub)
@@ -178,40 +292,58 @@ class FeedSet:
         """Stops the feed when nobody is on it and nobody is waiting to join."""
         if feed.subscribers or feed.waiting:
             return
-        if self.linger > 0 and not feed.ended:
+        if feed.ended:
+            return                         # keep its failure state and cooldown for the next viewer
+        linger = self.linger_by_profile[feed.profile]
+        if not feed.ended and ((feed.profile == "sd" and feed.init and feed.gop)
+                               or (feed.profile == "hd" and self.never_stop_hd)):
+            return                         # SD stays warm; the admin can keep HD warm too
+        if linger > 0 and not feed.ended:
             feed.idle_since = asyncio.get_running_loop().time()
             if feed.reaper is None or feed.reaper.done():
                 feed.reaper = asyncio.create_task(self._reap(feed))
             return
         async with self._lock:
-            if feed.subscribers or feed.waiting or self.feeds.get(feed.camera_id) is not feed:
+            if feed.subscribers or feed.waiting or self.feeds.get((feed.camera_id, feed.profile)) is not feed:
                 return
-            del self.feeds[feed.camera_id]
+            del self.feeds[(feed.camera_id, feed.profile)]
         await self._stop(feed)
 
     async def _reap(self, feed: Feed) -> None:
         """Closes the feed once it has been without a viewer for `linger` seconds."""
         loop = asyncio.get_running_loop()
         while True:
-            wait = feed.idle_since + self.linger - loop.time()
+            linger = self.linger_by_profile[feed.profile]
+            wait = feed.idle_since + linger - loop.time()
             if wait > 0:
                 await asyncio.sleep(wait)
                 continue
             async with self._lock:
                 if feed.subscribers or feed.waiting:
                     return                 # a viewer came back; the next release starts a new wait
-                if self.feeds.get(feed.camera_id) is feed:
-                    del self.feeds[feed.camera_id]
+                if self.feeds.get((feed.camera_id, feed.profile)) is feed:
+                    del self.feeds[(feed.camera_id, feed.profile)]
             await self._stop(feed, reaping=True)
             return
 
     async def forget(self, camera_id: str) -> None:
-        feed = self.feeds.pop(camera_id, None)
-        if feed is not None:
-            await self._stop(feed)
+        for profile in ("sd", "hd"):
+            recovery = self.recovery.pop((camera_id, profile), None)
+            if recovery is not None:
+                recovery.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await recovery
+            feed = self.feeds.pop((camera_id, profile), None)
+            if feed is not None:
+                await self._stop(feed)
 
     async def close(self) -> None:
-        for camera_id in list(self.feeds):
+        for task in self.warm_tasks.values():
+            task.cancel()
+        if self.warm_tasks:
+            await asyncio.gather(*self.warm_tasks.values(), return_exceptions=True)
+        self.warm_tasks.clear()
+        for camera_id in {key[0] for key in (*self.feeds, *self.recovery)}:
             await self.forget(camera_id)
 
     @staticmethod
@@ -227,7 +359,17 @@ class FeedSet:
     async def _read(self, feed: Feed) -> None:
         response = None
         try:
-            response = await self.storage.open_live(feed.camera_id)
+            if callable(self.storage):
+                opened = await self.storage(feed.camera_id, feed.profile)
+            else:
+                opened = await self.storage.open_live(feed.camera_id, feed.profile)
+            if isinstance(opened, FeedInput):
+                response = opened.response
+                feed.source = opened.source
+                feed.degraded_reason = opened.degraded_reason
+                feed.fallback_failure_reason = opened.failure_reason
+            else:
+                response = opened
             buffer, init, moof = bytearray(), bytearray(), b""
             async for chunk in response.aiter_raw():
                 buffer += chunk
@@ -236,16 +378,61 @@ class FeedSet:
                         init += box
                         if kind == b"moov":
                             feed.init = bytes(init)
-                            feed.ready.set()
                     elif kind == b"moof":
                         moof = box
                     elif kind == b"mdat" and moof:
                         feed.publish(moof + box, starts_with_sync_sample(moof))
                         moof = b""
         except (StorageUnavailable, StorageStatus, httpx.HTTPError, OSError, ValueError) as exc:
-            log.warning("live feed camera=%s ended: %s", feed.camera_id, type(exc).__name__)
+            feed.failure_reason = "live profile reader failed"
+            log.warning("live feed camera=%s profile=%s ended: %s", feed.camera_id, feed.profile, type(exc).__name__)
+        except FeedUnavailable as exc:
+            feed.failure_reason = feed.fallback_failure_reason or str(exc)
+            log.warning("live feed camera=%s profile=%s ended: %s", feed.camera_id, feed.profile, exc)
+        except Exception:
+            feed.failure_reason = "live profile reader failed"
+            log.exception("live feed camera=%s profile=%s failed unexpectedly", feed.camera_id, feed.profile)
         finally:
+            if not feed.gop and feed.fallback_failure_reason and feed.failure_reason is None:
+                feed.failure_reason = feed.fallback_failure_reason
             feed.finish()
             if response is not None:
                 with contextlib.suppress(Exception):
                     await response.aclose()
+            if self._kept(feed.profile) and self.feeds.get((feed.camera_id, feed.profile)) is feed:
+                self.keep(feed.camera_id, feed.profile, self.reconnect_seconds)
+
+    def retry_after_ms(self, camera_id: str, profile: str) -> int:
+        feed = self.feeds.get((camera_id, profile))
+        if feed is None or not feed.ended:
+            return 0
+        remaining = feed.last_start + RECONNECT_BACKOFF_SECONDS - asyncio.get_running_loop().time()
+        return max(1, int(remaining * 1000)) if remaining > 0 else 0
+
+    def _kept(self, profile: str) -> bool:
+        """Whether a profile stays open without viewers: SD always, HD when it never idles."""
+        return profile == "sd" or self.never_stop_hd
+
+    def keep(self, camera_id: str, profile: str, delay: float = 0.0) -> None:
+        """Open a profile that stays open, and retry until its source answers."""
+        key = (camera_id, profile)
+        running = self.recovery.get(key)
+        if running is None or running.done():
+            self.recovery[key] = asyncio.create_task(self._recover(key, delay),
+                                                     name=f"live-feed-recover-{camera_id}-{profile}")
+
+    async def _recover(self, key: tuple[str, str], delay: float) -> None:
+        retry = self.reconnect_seconds
+        while True:
+            await asyncio.sleep(delay)
+            if not self._kept(key[1]):
+                return
+            async with self._lock:
+                feed = self.feeds.get(key)
+                if feed is not None and feed.ended:
+                    del self.feeds[key]
+            await self.warm(*key)
+            feed = self.feeds.get(key)
+            if feed is not None and feed.init and not feed.ended:
+                return                     # when this feed ends, its reader starts a new recovery
+            delay, retry = retry, min(retry * 2, MAX_RECONNECT_SECONDS)

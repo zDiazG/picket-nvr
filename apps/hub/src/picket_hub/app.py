@@ -14,7 +14,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -87,6 +87,7 @@ class LiveRequest(BaseModel):
     session_id: Annotated[str, StringConstraints(pattern=UUID.pattern)]
     accept_video_codecs: Annotated[list[Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{2,16}$")]],
                                    Field(min_length=1, max_length=8)]
+    profile_preference: Literal["auto", "sd", "hd"] = "auto"
 
 
 def timestamp(text: str | None, name: str) -> datetime:
@@ -130,9 +131,10 @@ class Hub:
         self.storage = StorageClient(config.storage)
         self.vision = StorageClient(config.vision) if config.vision is not None else None
         self.archive = Archive(self.storage, config.archive.segment_seconds)
-        self.live = LiveManager(config.data_dir / "live", self.camera, self.storage, config.live)
-        self.nodes = NodeMonitor(self.db, config, self.storage, self.vision)
         self.preferences = Preferences(self.db)
+        self.live = LiveManager(config.data_dir / "live", self.camera, self.storage, config.live)
+        self.live.feeds.set_linger("hd", self.preferences.live()["hd_idle_seconds"])
+        self.nodes = NodeMonitor(self.db, config, self.storage, self.vision)
         self.notify = NotifyPreferences(self.db)
         self.avatars = Avatars(self.db)
         self.ptz = PtzRouter(self.storage)
@@ -230,6 +232,8 @@ def create_app(config: Config) -> FastAPI:
         _app.state.hub = hub
         prepare_setup_token(hub)
         await hub.live.start()
+        for camera in hub.cameras():
+            hub.live.feeds.keep(camera.id, "sd")   # the first viewer after a restart does not wait for a cold start
         hub.nodes.start()
         identity_task = None
         if identity_sync_configured():
@@ -493,17 +497,35 @@ def create_app(config: Config) -> FastAPI:
     # -- live --------------------------------------------------------------------------------
     def live_body(live_session) -> dict:
         expires = datetime.now(timezone.utc) + timedelta(seconds=hub.live.expires_in(live_session))
+        state = hub.live.feeds.state(live_session.camera_id, "hd")
+        sd_feed = hub.live.feeds.feeds.get((live_session.camera_id, "sd"))
+        hd_feed = hub.live.feeds.feeds.get((live_session.camera_id, "hd"))
+        source_feed = sd_feed or hd_feed
+        source = source_feed.source if source_feed else "storage"
+        degraded_reason = source_feed.degraded_reason if source_feed else None
+        hd_reason = hd_feed.failure_reason if hd_feed is not None else None
+        if hd_reason and hd_reason != "storage_down_budget_exhausted":
+            hd_reason = "camera_hd_down"
         return {"session_id": live_session.id, "camera_id": live_session.camera_id, "container": "fmp4",
                 "video_codec": live_session.codec, "expires_utc": format_utc(expires),
                 "connect_path": f"{API}/live-sessions/{live_session.id}", "recheck_seconds": 30,
-                "playlist_path": f"{API}/live-sessions/{live_session.id}/index.m3u8"}
+                "playlist_path": f"{API}/live-sessions/{live_session.id}/index.m3u8",
+                "profile_preference": live_session.profile_preference,
+                "sd_video_codec": live_session.codec, "hd_video_codec": None,
+                "sd_path": f"{API}/live-sessions/{live_session.id}/sd",
+                "hd_path": f"{API}/live-sessions/{live_session.id}/hd",
+                "sd_playlist_path": f"{API}/live-sessions/{live_session.id}/sd/index.m3u8",
+                "hd_playlist_path": None,
+                "hd_state": state, "hd_reason": hd_reason if state == "unavailable" else None,
+                "audio_codec": "aac", "audio_sample_rate_hz": 48000, "audio_channels": 1,
+                "source": source, "degraded_reason": degraded_reason}
 
     @api.post("/cameras/{camera_id}/live")
     async def create_live(camera_id: str, body: LiveRequest, response: Response,
                           session: Annotated[Session, Depends(camera_access("view_live"))]):
         try:
             live_session, created = await hub.live.create_session(camera_id, session.user.id, body.session_id,
-                                                                  body.accept_video_codecs)
+                                                                  body.accept_video_codecs, body.profile_preference)
         except PermissionError:
             raise ApiError(409, "session_exists", "that session ID is in use") from None
         except LookupError:
@@ -533,48 +555,127 @@ def create_app(config: Config) -> FastAPI:
             raise ApiError(403, "forbidden", "the camera grant was revoked")
         return found
 
-    @api.get("/live-sessions/{session_id}")
-    async def get_live(session_id: str, session: SessionDep):
-        return live_body(await owned_live_session(session_id, session))
+    async def live_media(found, profile: str, request: Request):
+        token = request.cookies.get(config.session.cookie_name, "")
 
-    @api.get("/live-sessions/{session_id}/{name}")
-    async def live_file(session_id: str, name: str, request: Request, session: SessionDep):
-        found = await owned_live_session(session_id, session)
-        if name == STREAM_NAME:
-            token = request.cookies.get(config.session.cookie_name, "")
+        async def still_allowed() -> bool:
+            """Recheck the browser session and live grant while the stream stays open."""
+            def check() -> bool:
+                current = hub.accounts.load_session(token, renew=False) if token else None
+                return (current is not None and not current.user.must_change_password
+                        and "view_live" in hub.accounts.actions_for(current.user, found.camera_id))
+            return await run_in_threadpool(check)
 
-            async def still_allowed() -> bool:
-                """The same checks the stream passed when it opened: the browser session is valid and
-                the account still holds the live grant. Asked again while the stream stays open. The
-                check does not renew the browser session's idle timer."""
-                def check() -> bool:
-                    current = hub.accounts.load_session(token, renew=False) if token else None
-                    return (current is not None and not current.user.must_change_password
-                            and "view_live" in hub.accounts.actions_for(current.user, found.camera_id))
-                return await run_in_threadpool(check)
+        fragments = hub.live.fragments(found, still_allowed, profile=profile)
+        try:
+            first = await fragments.__anext__()
+        except (LiveUnavailable, StopAsyncIteration):
+            raise ApiError(503, "camera_offline", "the camera stream is not available") from None
 
-            fragments = hub.live.fragments(found, still_allowed)
+        async def body():
             try:
-                first = await fragments.__anext__()
-            except (LiveUnavailable, StopAsyncIteration):
-                raise ApiError(503, "camera_offline", "the camera stream is not available") from None
+                yield first
+                async for fragment in fragments:
+                    yield fragment
+            finally:
+                await fragments.aclose()
 
-            async def body():
-                try:
-                    yield first
-                    async for fragment in fragments:
-                        yield fragment
-                finally:
-                    await fragments.aclose()
+        return StreamingResponse(body(), media_type="video/mp4",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
-            return StreamingResponse(body(), media_type="video/mp4",
-                                     headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    async def hls_file(found, name: str):
+        if not hub.live.valid_file_name(name):
+            raise ApiError(404, "not_found", "no such file")
+        try:
+            await hub.live.ensure_hls(found.camera_id)
+        except LookupError:
+            raise ApiError(404, "not_found", "no such live session") from None
+        except LiveUnavailable:
+            raise ApiError(503, "camera_offline", "the camera stream is not available") from None
         path = hub.live.file(found, name)
         if path is None:
             raise ApiError(404, "not_found", "no such file")
         kind = "application/vnd.apple.mpegurl" if name.endswith(".m3u8") else "video/mp4"
         cache = "no-store" if name.endswith(".m3u8") else "private, max-age=60"
         return FileResponse(path, media_type=kind, headers={"Cache-Control": cache})
+
+    @api.get("/live-sessions/{session_id}")
+    async def get_live(session_id: str, session: SessionDep):
+        return live_body(await owned_live_session(session_id, session))
+
+    @api.post("/live-sessions/{session_id}/upgrade")
+    async def upgrade_live(session_id: str, session: SessionDep):
+        found = await owned_live_session(session_id, session)
+        if found.profile_preference == "sd":
+            raise ApiError(409, "profile_pinned", "this live session is pinned to SD")
+        state = hub.live.feeds.state(found.camera_id, "hd")
+        retry_after_ms = hub.live.feeds.retry_after_ms(found.camera_id, "hd")
+        if state == "idle" or (state == "unavailable" and retry_after_ms == 0):
+            hub.live.feeds.schedule_warm(found.camera_id, "hd")
+            state = "starting"
+            retry_after_ms = 250
+        elif state == "starting":
+            retry_after_ms = 250
+        feed = hub.live.feeds.feeds.get((found.camera_id, "hd"))
+        source = feed.source if feed is not None else "storage"
+        degraded_reason = feed.degraded_reason if feed is not None else None
+        hd_reason = feed.failure_reason if feed is not None else None
+        if hd_reason and hd_reason != "storage_down_budget_exhausted":
+            hd_reason = "camera_hd_down"
+        return {"hd_state": state, "retry_after_ms": retry_after_ms,
+                "hd_path": f"{API}/live-sessions/{found.id}/hd",
+                "hd_playlist_path": None,
+                "hd_reason": hd_reason if state == "unavailable" else None,
+                "source": source, "degraded_reason": degraded_reason}
+
+    @api.get("/live-pools")
+    async def get_live_pools(session: SessionDep):
+        if not session.user.is_admin:
+            raise ApiError(403, "forbidden", "this needs the admin role")
+        pools = []
+        for camera in hub.cameras():
+            hd = hub.live.feeds.feeds.get((camera.id, "hd"))
+            sd = hub.live.feeds.feeds.get((camera.id, "sd"))
+            legacy = hub.live.streams.get(camera.id)
+            sd_sessions = sum(1 for live_session in hub.live.sessions.values()
+                              if live_session.camera_id == camera.id)
+            hd_idle_seconds = hub.preferences.live()["hd_idle_seconds"]
+            hd_viewers = len(hd.subscribers) if hd else 0
+            hd_last_viewer = hd.idle_since if hd is not None and not hd_viewers and hd.idle_since else 0
+            hd_deadline = (hd_last_viewer + hd_idle_seconds - asyncio.get_running_loop().time()
+                           if hd_last_viewer and hd_idle_seconds else None)
+            now = datetime.now(timezone.utc)
+            pools.append({"camera_id": camera.id,
+                          "sd_state": "ready" if legacy is not None and legacy.running
+                          else hub.live.feeds.state(camera.id, "sd"),
+                          "sd_viewers": (len(sd.subscribers) if sd else 0) + sd_sessions,
+                          "hd_state": hub.live.feeds.state(camera.id, "hd"),
+                          "hd_viewers": hd_viewers,
+                          "hd_idle_seconds": hd_idle_seconds,
+                          "hd_last_viewer_utc": format_utc(now - timedelta(seconds=max(0, asyncio.get_running_loop().time() - hd_last_viewer)))
+                          if hd_last_viewer else None,
+                          "hd_idle_deadline_utc": format_utc(now + timedelta(seconds=max(0, hd_deadline)))
+                          if hd_deadline is not None else None})
+        return {"pools": pools}
+
+    @api.get("/live-sessions/{session_id}/{name}")
+    async def live_file(session_id: str, name: str, request: Request, session: SessionDep):
+        found = await owned_live_session(session_id, session)
+        if name == STREAM_NAME:
+            return await live_media(found, "sd", request)
+        return await hls_file(found, name)
+
+    @api.get("/live-sessions/{session_id}/{profile}/{name}")
+    async def live_profile_file(session_id: str, profile: str, name: str, request: Request,
+                                session: SessionDep):
+        if profile not in ("sd", "hd"):
+            raise ApiError(404, "not_found", "no such file")
+        found = await owned_live_session(session_id, session)
+        if name == STREAM_NAME:
+            return await live_media(found, profile, request)
+        if profile == "sd":
+            return await hls_file(found, name)
+        raise ApiError(404, "not_found", "no such file")
 
     @api.delete("/live-sessions/{session_id}", status_code=204)
     def end_live(session_id: str, session: SessionDep):

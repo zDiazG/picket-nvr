@@ -297,37 +297,38 @@ the journal; a restore then removes that access, which fails closed.
   name or an out-of-range default is `400`. A write that omits either keeps the stored value, and a
   document stored before they existed reads as the defaults.
 - **Live.** `POST /cameras/{id}/live` creates a session (`201`; `200` when the session ID already
-  exists) and answers with `connect_path` and `playlist_path`, both under `/api/v1/live-sessions/{id}`.
+  exists) and returns SD and HD paths on one session. `profile_preference` is `auto` by default;
+  `sd` keeps HD idle, and `hd` asks for HD. `GET /live-sessions/{id}` returns the current HD state.
+  `POST /live-sessions/{id}/upgrade` wakes HD when a viewer requests it. The old `connect_path` and
+  `playlist_path` fields still point to the session status and SD HLS paths. Creating a session
+  starts the SD MSE pool but not the HLS packager; HLS starts on its first playlist or segment request.
   A session is renewed while its viewer plays. It ends 30 s after the last renewal
   (`live.session_ttl_seconds`), or at `DELETE /live-sessions/{id}`. A user holds at most 32 sessions;
-  more get `429`. Every request for a session checks the camera grant again, and an open
-  low-latency stream checks the browser session and the grant every 30 seconds (`recheck_seconds`):
-  a closed browser session, a disabled account or a revoked grant ends the stream and the live
-  session. Two streams serve the session:
-  - **Low-latency MP4.** `GET /live-sessions/{id}/live.mp4` is fragmented MP4: the initial segment,
-    then fragments. One reader per camera calls the storage node's `GET /v1/cameras/{id}/live` over
-    mutual TLS. It passes each fragment to every viewer as it arrives, so no segment is cut first. A
-    new viewer starts at the last keyframe the camera sent, so the picture appears at once. A viewer
-    that falls 256 fragments behind is dropped, and its player reconnects. The reader stops
-    `live.idle_stop_seconds` (60 by default) after the last viewer leaves. This stream always reads
-    the node: `restream_url` and `live.fallback_urls` do not apply to it. The bundled web interface
-    plays this stream with Media Source Extensions and uses HLS only where the browser cannot.
-    The node's live source carries the video as sent and the camera audio as AAC, and this path
-    passes both on unchanged.
-  - **HLS.** One FFmpeg per camera copies the video into HLS (fMP4, 2 s segments by default) in a
-    temporary directory under `data_dir`. Viewers share it. It is served as
-    `/api/v1/live-sessions/{id}/index.m3u8`, `init.mp4` and `segN.m4s`. Audio is dropped on this path
-    (`-an`); only the MP4 stream above carries sound. FFmpeg reads one source, chosen again at
-    every start: 1. the camera's `restream_url`, when the configuration sets one (same-host setups only); 2.
-    the storage node's `GET /v1/cameras/{id}/live` over mutual TLS. The hub reads the response in Python,
-    which checks the node's URI identity, and pipes it to FFmpeg's stdin, so FFmpeg opens no connection
-    and the hub holds no camera credential; 3. when the node is unreachable or answers 5xx,
-    `live.fallback_urls.<camera>`, the RTSP restream of a vision node. Without a fallback the answer is
-    `503 camera_offline`. A node answer below 500 (for example an unknown camera) never triggers the
-    fallback. The stream stops `live.idle_stop_seconds` after the last session ended or went quiet.
-  - The hub never contacts a camera. `GET /cameras/{id}/still` takes one frame from the same source as
-    FFmpeg, so each still holds one relay slot on the node for a moment (the node allows
-    `restream.live_relays`, default 4). At most two stills are made at once, and a frame is reused for 5 s.
+  more get `429`. Every request for a session checks the camera grant again, and an open stream checks
+  the browser session and the grant every 30 seconds (`recheck_seconds`). A closed browser session,
+  a disabled account or a revoked grant ends the stream and the live session.
+  SD and HD each have one shared fragmented MP4 reader per camera. New viewers receive the cached GOP
+  that starts at the latest keyframe, then follow the live edge. A viewer that falls 256 fragments
+  behind is dropped and its player reconnects. The hub opens the SD pool of each camera when it starts
+  and keeps it open. After a source failure it retries, first after 5 s and then at most 60 s apart. The HD pool starts in auto mode and stops after the configured idle period.
+  `GET /live-pools` reports pool states to administrators. `GET /settings/live` reads the HD idle
+  timeout, and `PUT /settings/live` changes it with a recent admin sign-in. The default is 3 h;
+  `0` keeps HD open without an idle timeout.
+  `GET /live-sessions/{id}/sd/live.mp4` and `/hd/live.mp4` are the MSE paths. One reader per profile
+  calls storage's `GET /v1/cameras/{id}/live?profile=sd|hd` over mutual TLS. Storage provides SD video
+  with AAC audio from the main camera profile, and HD video with AAC audio from the main profile.
+  `GET /live-sessions/{id}/sd/index.m3u8` is the HLS compatibility path for browsers that need it.
+  It copies the storage SD video's AAC audio into HLS. The hub never contacts a camera. A configured
+  `live.fallback_urls.<camera>` RTSP source opens only when Storage is unreachable. Storage's own
+  `503 live_busy` and `503 live_disabled` responses do not open the fallback. The hub shares one
+  fallback reader per camera and does not enforce a camera-session budget. The session reports
+  `source: hub_direct` and `degraded_reason: storage_unreachable`; if the fallback source refuses or
+  cannot produce video, HD reports `storage_down_budget_exhausted`. Without a configured fallback,
+  an unreachable Storage node returns `503 camera_offline`.
+  `GET /cameras/{id}/still` takes one frame from the same source as FFmpeg, so each still holds one
+  relay slot on the node for a moment. `restream.live_relays` defaults to 12, enough for SD MSE, HD
+  MSE and HLS readers on four cameras. At most two stills are made at once, and a frame is reused
+  for 5 s.
 - **Archive.** `GET /cameras/{id}/coverage` relays storage coverage for a window of at most 31 days.
   `GET /cameras/{id}/playlist?from&to`
   (at most 24 h) returns an HLS VOD playlist of one audio run (see Audio runs), or the contract's JSON

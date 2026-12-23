@@ -49,7 +49,7 @@ class ContractFixtures(unittest.TestCase):
         self.assertIsNone(config.load(FIXTURES / "full-example.toml").quarantine_max_bytes)
 
     def test_live_relay_limit(self) -> None:
-        self.assertEqual(config.load(FIXTURES / "full-example.toml").live_relays, 4)
+        self.assertEqual(config.load(FIXTURES / "full-example.toml").live_relays, 12)
         self.assertEqual(config.load(FIXTURES / "restream-live-relays.toml").live_relays, 2)
         self.assertEqual(config.load(FIXTURES / "restream-live-relays-off.toml").live_relays, 0)
 

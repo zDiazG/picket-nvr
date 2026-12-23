@@ -73,7 +73,7 @@ array of tables) are optional. The keys:
 - `listen`: `address`, `port`, `tls_certificate`, `client_ca` (absolute paths),
   `tls_key_credential` (a credential name), and optionally `public_origin`, an https
   origin.
-- `restream`: `port` (default 8554), `live_relays` (default 4, 0 to 32; 0 switches the
+- `restream`: `port` (default 8554), `live_relays` (default 12, 0 to 32; 0 switches the
   live relay off).
 - `camera` (an array): `id`, `name`, `vendor`, `onvif` (`host:port`), `profile` (`main`
   or `sub`; `primary` and `secondary` are accepted aliases), `credential` (a credential

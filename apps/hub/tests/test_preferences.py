@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import ORIGIN, PASSWORD, Browser, make_config, running
 from picket_hub import preferences
+from picket_hub.live_feed import Feed
 
 API = "/api/v1"
 
@@ -64,6 +65,41 @@ def test_contrast_matches_known_wcag_values():
     assert round(preferences.ratio("#767676", "#ffffff"), 2) == 4.54      # the usual AA grey on white
     assert round(preferences.ratio("#777777", "#ffffff"), 2) == 4.48
     assert preferences.ratio("#d29922", "#0d1117") == preferences.ratio("#0d1117", "#d29922")
+
+
+def test_live_settings_are_admin_only_recently_confirmed_and_apply_hd_linger(admin, viewer):
+    hub = admin.app.state.hub
+    assert admin.get(f"{API}/settings/live").json() == {"hd_idle_seconds": 10800}
+    assert viewer.get(f"{API}/settings/live").status_code == 403
+
+    with hub.db.connect() as db:
+        db.execute("UPDATE sessions SET recent_until=0")
+    denied = admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 3600})
+    assert denied.status_code == 403 and denied.json()["code"] == "recent_sign_in_required"
+
+    assert admin.sign_in("owner", PASSWORD).status_code == 200
+    response = admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 3600})
+    assert response.status_code == 200 and response.json() == {"hd_idle_seconds": 3600}
+    assert hub.live.feeds.linger_by_profile["hd"] == 3600
+
+    invalid = admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 299})
+    assert invalid.status_code == 400
+    assert admin.get(f"{API}/settings/live").json() == {"hd_idle_seconds": 3600}
+
+
+def test_a_saved_hd_idle_period_applies_to_a_pool_that_is_already_idle(admin):
+    feeds = admin.app.state.hub.live.feeds
+    feed = Feed("cam01", "hd")
+    feeds.feeds[("cam01", "hd")] = feed
+    assert admin.sign_in("owner", PASSWORD).status_code == 200
+
+    assert admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 600}).status_code == 200
+    timer = feed.reaper
+    assert feed.idle_since and timer is not None and not timer.done()
+
+    assert admin.request("PUT", f"{API}/settings/live", json={"hd_idle_seconds": 0}).status_code == 200
+    assert admin.get(f"{API}/settings/live").json() == {"hd_idle_seconds": 0}
+    assert timer.cancelled() and feeds.feeds[("cam01", "hd")] is feed
 
 
 def test_the_built_in_themes_pass_their_own_rule():
