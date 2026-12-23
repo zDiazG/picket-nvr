@@ -309,8 +309,8 @@ the journal; a restore then removes that access, which fails closed.
   a disabled account or a revoked grant ends the stream and the live session.
   SD and HD each have one shared fragmented MP4 reader per camera. New viewers receive the cached GOP
   that starts at the latest keyframe, then follow the live edge. A viewer that falls 256 fragments
-  behind is dropped and its player reconnects. The SD pool stays open after it starts and retries
-  after a source failure. The HD pool starts in auto mode and stops after the configured idle period.
+  behind is dropped and its player reconnects. The hub opens the SD pool of each camera when it starts
+  and keeps it open. After a source failure it retries, first after 5 s and then at most 60 s apart. The HD pool starts in auto mode and stops after the configured idle period.
   `GET /live-pools` reports pool states to administrators. `GET /settings/live` reads the HD idle
   timeout, and `PUT /settings/live` changes it with a recent admin sign-in. The default is 3 h;
   `0` keeps HD open without an idle timeout.

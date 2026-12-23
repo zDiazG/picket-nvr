@@ -31,6 +31,7 @@ QUEUE_FRAGMENTS = 256               # about 25 s of a 10 fps camera before a slo
 MAX_GOP_FRAGMENTS = 256
 MAX_GOP_BYTES = 32 * 1024 * 1024
 RECONNECT_BACKOFF_SECONDS = 5.0
+MAX_RECONNECT_SECONDS = 60.0        # a source that stays down is asked again at most this far apart
 NON_SYNC = 0x10000                  # sample_is_non_sync_sample, in the ISO sample flags
 
 
@@ -180,6 +181,7 @@ class FeedSet:
         self._lock = asyncio.Lock()
         self.reconnect_seconds = 5.0
         self.warm_tasks: dict[tuple[str, str], asyncio.Task] = {}
+        self.recovery: dict[tuple[str, str], asyncio.Task] = {}   # one retry loop per profile kept open
 
     def set_linger(self, profile: str, seconds: float) -> None:
         if profile not in ("sd", "hd") or seconds < 0:
@@ -191,7 +193,9 @@ class FeedSet:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        for feed in self.feeds.values():
+        for feed in list(self.feeds.values()):
+            if feed.profile == profile and feed.ended and self._kept(profile):
+                self.keep(feed.camera_id, profile)
             if feed.profile != profile or feed.subscribers or feed.waiting:
                 continue
             feed.idle_since = loop.time() if seconds > 0 and not feed.ended else 0.0
@@ -217,7 +221,7 @@ class FeedSet:
             feed = self.feeds.get(key)
             if feed is not None and feed.ended:
                 remaining = feed.last_start + RECONNECT_BACKOFF_SECONDS - asyncio.get_running_loop().time()
-                if remaining > 0:
+                if profile == "hd" and remaining > 0:   # SD is the first picture: a viewer never waits for a retry
                     raise FeedUnavailable("the profile is waiting before its next start")
                 feed = None
             if feed is None:
@@ -288,8 +292,8 @@ class FeedSet:
         """Stops the feed when nobody is on it and nobody is waiting to join."""
         if feed.subscribers or feed.waiting:
             return
-        if feed.ended and feed.profile == "hd":
-            return                         # keep its failure state and cooldown for the next upgrade
+        if feed.ended:
+            return                         # keep its failure state and cooldown for the next viewer
         linger = self.linger_by_profile[feed.profile]
         if not feed.ended and ((feed.profile == "sd" and feed.init and feed.gop)
                                or (feed.profile == "hd" and self.never_stop_hd)):
@@ -324,6 +328,11 @@ class FeedSet:
 
     async def forget(self, camera_id: str) -> None:
         for profile in ("sd", "hd"):
+            recovery = self.recovery.pop((camera_id, profile), None)
+            if recovery is not None:
+                recovery.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await recovery
             feed = self.feeds.pop((camera_id, profile), None)
             if feed is not None:
                 await self._stop(feed)
@@ -334,7 +343,7 @@ class FeedSet:
         if self.warm_tasks:
             await asyncio.gather(*self.warm_tasks.values(), return_exceptions=True)
         self.warm_tasks.clear()
-        for camera_id in {key[0] for key in self.feeds}:
+        for camera_id in {key[0] for key in (*self.feeds, *self.recovery)}:
             await self.forget(camera_id)
 
     @staticmethod
@@ -390,10 +399,8 @@ class FeedSet:
             if response is not None:
                 with contextlib.suppress(Exception):
                     await response.aclose()
-            if (feed.profile == "sd" or (feed.profile == "hd" and self.never_stop_hd)) \
-                    and self.feeds.get((feed.camera_id, feed.profile)) is feed:
-                feed.reaper = asyncio.create_task(self._recover(feed),
-                                                  name=f"live-feed-recover-{feed.camera_id}-{feed.profile}")
+            if self._kept(feed.profile) and self.feeds.get((feed.camera_id, feed.profile)) is feed:
+                self.keep(feed.camera_id, feed.profile, self.reconnect_seconds)
 
     def retry_after_ms(self, camera_id: str, profile: str) -> int:
         feed = self.feeds.get((camera_id, profile))
@@ -402,22 +409,30 @@ class FeedSet:
         remaining = feed.last_start + RECONNECT_BACKOFF_SECONDS - asyncio.get_running_loop().time()
         return max(1, int(remaining * 1000)) if remaining > 0 else 0
 
-    async def _recover(self, feed: Feed) -> None:
-        key = (feed.camera_id, feed.profile)
+    def _kept(self, profile: str) -> bool:
+        """Whether a profile stays open without viewers: SD always, HD when it never idles."""
+        return profile == "sd" or self.never_stop_hd
+
+    def keep(self, camera_id: str, profile: str, delay: float = 0.0) -> None:
+        """Open a profile that stays open, and retry until its source answers."""
+        key = (camera_id, profile)
+        running = self.recovery.get(key)
+        if running is None or running.done():
+            self.recovery[key] = asyncio.create_task(self._recover(key, delay),
+                                                     name=f"live-feed-recover-{camera_id}-{profile}")
+
+    async def _recover(self, key: tuple[str, str], delay: float) -> None:
+        retry = self.reconnect_seconds
         while True:
-            await asyncio.sleep(self.reconnect_seconds)
+            await asyncio.sleep(delay)
+            if not self._kept(key[1]):
+                return
             async with self._lock:
-                current = self.feeds.get(key)
-                if current is not None and current is not feed:
-                    return
-                if current is feed:
-                    if feed.subscribers or feed.waiting:
-                        return
+                feed = self.feeds.get(key)
+                if feed is not None and feed.ended:
                     del self.feeds[key]
-                elif feed.profile != "hd" or not self.never_stop_hd:
-                    return
-            if await self.warm(feed.camera_id, feed.profile):
-                return
-            if feed.profile != "hd" or not self.never_stop_hd:
-                return
-            feed = self.feeds.get(key, feed)
+            await self.warm(*key)
+            feed = self.feeds.get(key)
+            if feed is not None and feed.init and not feed.ended:
+                return                     # when this feed ends, its reader starts a new recovery
+            delay, retry = retry, min(retry * 2, MAX_RECONNECT_SECONDS)

@@ -232,6 +232,8 @@ def create_app(config: Config) -> FastAPI:
         _app.state.hub = hub
         prepare_setup_token(hub)
         await hub.live.start()
+        for camera in hub.cameras():
+            hub.live.feeds.keep(camera.id, "sd")   # the first viewer after a restart does not wait for a cold start
         hub.nodes.start()
         identity_task = None
         if identity_sync_configured():

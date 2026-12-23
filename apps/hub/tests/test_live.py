@@ -90,7 +90,8 @@ def test_viewers_share_one_stream_and_it_stops_after_the_last_one(live_hub, came
     assert live_hub.get(first.json()["playlist_path"]).status_code == 200
     streams = ffmpeg_children(live_hub)
     assert len(streams) == 1   # one transmux for both viewers
-    assert camera.sessions == 3   # SD MSE, HD MSE and the lazy HLS packager each read the shared restreamer
+    # cam01 reads SD MSE, HD MSE and the lazy HLS packager; cam02 has the same source and its SD opens at start
+    assert camera.sessions == 4
 
     again = live_hub.post("/api/v1/cameras/cam01/live", json={"session_id": first_id, "accept_video_codecs": ["h264"]})
     assert again.status_code == 200 and again.json()["session_id"] == first_id

@@ -34,7 +34,7 @@ class LiveRtspSource:
         self._tcp.settimeout(0.2)
         self.port = self._tcp.getsockname()[1]
         self._closing = threading.Event()
-        self._sink: socket.socket | None = None
+        self._sinks: set[socket.socket] = set()   # everyone playing, as on the real restreamer
         self._sink_lock = threading.Lock()
         self._threads: list[threading.Thread] = []
         self.sessions = 0
@@ -96,13 +96,11 @@ class LiveRtspSource:
             except OSError:
                 return
             with self._sink_lock:
-                sink = self._sink
-                if sink is None:
-                    continue
-                try:
-                    sink.sendall(b"$\x00" + len(packet).to_bytes(2, "big") + packet)
-                except OSError:
-                    self._sink = None
+                for sink in list(self._sinks):
+                    try:
+                        sink.sendall(b"$\x00" + len(packet).to_bytes(2, "big") + packet)
+                    except OSError:
+                        self._sinks.discard(sink)
 
     def _accept(self) -> None:
         while not self._closing.is_set():
@@ -137,8 +135,7 @@ class LiveRtspSource:
             pass
         finally:
             with self._sink_lock:
-                if self._sink is conn:
-                    self._sink = None
+                self._sinks.discard(conn)
             conn.close()
 
     def _reply(self, conn: socket.socket, head: str) -> None:
@@ -163,4 +160,4 @@ class LiveRtspSource:
         conn.sendall(response)
         if method == "PLAY":
             with self._sink_lock:
-                self._sink = conn
+                self._sinks.add(conn)

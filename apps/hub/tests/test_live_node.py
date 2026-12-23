@@ -83,6 +83,12 @@ def test_live_is_read_from_the_node_without_a_restream_url(tmp_path, pki, storag
         assert wait_until(lambda: storage.live_closed == 1, 20)
 
 
+def test_the_hub_opens_sd_at_start_without_a_viewer(tmp_path, pki, storage, need_ffmpeg):
+    with node_hub(tmp_path, pki, storage) as (app, _browser):
+        assert wait_until(lambda: app.state.hub.live.feeds.state("cam01", "sd") == "ready")
+        assert set(storage.live_profiles) == {"sd"}
+
+
 def test_a_camera_added_through_the_api_has_live_view(tmp_path, pki, storage, need_ffmpeg):
     with node_hub(tmp_path, pki, storage) as (app, browser):
         assert browser.setup(app.state.hub.config).status_code == 201
@@ -98,7 +104,7 @@ def test_a_camera_added_through_the_api_has_live_view(tmp_path, pki, storage, ne
         _session, response = open_session(browser, "cam03")
         assert response.status_code == 201, response.text
         check_playlist(browser, response.json())
-        assert storage.live_requests[:2] == ["cam03", "cam03"]
+        assert [c for c in storage.live_requests if c == "cam03"][:2] == ["cam03", "cam03"]
         assert wait_until(lambda: "hd" in storage.live_profiles)
         still = browser.get(f"{API}/cameras/cam03/still?max_width=160")
         assert still.status_code == 200 and still.content.startswith(b"\xff\xd8")
