@@ -13,7 +13,9 @@ control API that the node uses, on that socket:
   DELETE /api/streams?src=<name>      records the call, drops the stream
   GET    /api/stream.mp4?src=<name>   the bytes of ``record/stream-<name>.mp4`` as chunked
                                       video/mp4, then the end (or, when ``record/hold`` exists,
-                                      an open connection until the client leaves); a name with
+                                      an open connection until the client leaves); when
+                                      ``record/pace`` exists, one fragment per second, as a
+                                      camera with one keyframe per second sends them; a name with
                                       ``record/stall-<name>`` sends headers and then nothing;
                                       an unknown name is 404
 
@@ -86,6 +88,17 @@ class Api(BaseHTTPRequestHandler):
                     time.sleep(60)
                     return
                 data = open(path, "rb").read()
+                if os.path.exists(os.path.join(record, "pace")):
+                    at = sent = 0
+                    while at + 8 <= len(data):
+                        size = int.from_bytes(data[at:at + 4], "big")
+                        if data[at + 4:at + 8] == b"moof":
+                            time.sleep(1 if sent else 0)
+                            sent += 1
+                        self.wfile.write(b"%x\\r\\n" % size + data[at:at + size] + b"\\r\\n")
+                        self.wfile.flush()
+                        at += size
+                    data = b""
                 for i in range(0, len(data), 8192):
                     piece = data[i:i + 8192]
                     self.wfile.write(b"%x\\r\\n" % len(piece) + piece + b"\\r\\n")
