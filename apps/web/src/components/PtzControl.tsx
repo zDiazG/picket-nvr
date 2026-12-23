@@ -2,7 +2,7 @@ import type { Camera } from '../api/types.ts';
 import { usePtz } from '../hooks/usePtz.ts';
 import { PtzView } from './PtzView.tsx';
 
-export { canMove, describePtzError } from '../hooks/usePtz.ts';
+export { canMove } from '../hooks/usePtz.ts';
 
 /**
  * Pan, tilt and zoom for one camera. A press moves the camera for a short fixed time and the

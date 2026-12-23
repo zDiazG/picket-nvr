@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
-from picket_storage import alerts, config, quarantined, retention  # noqa: E402
+from picket_storage import config, quarantined, retention  # noqa: E402
 from picket_storage.root import RootRefused  # noqa: E402
 from picket_storage.service import Service, restream_url  # noqa: E402
 

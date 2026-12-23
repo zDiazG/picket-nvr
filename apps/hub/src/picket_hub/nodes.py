@@ -257,7 +257,6 @@ class NodeMonitor:
                 for cid in camera_ids}
 
     def overview(self, row: dict, cameras: list[tuple[str, str]], include_nodes: bool) -> dict:
-        snapshot, stale = self.snapshot_of(row), self.is_stale(row)
         states = self.camera_states(row, [cid for cid, _ in cameras])
         nodes = []
         if include_nodes:

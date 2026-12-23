@@ -10,7 +10,7 @@ from pathlib import Path
 
 import deploy_fakes as fakes
 from picket_deploy import apply as apply_module
-from picket_deploy import extra_sources, plan, restreamer, unit
+from picket_deploy import plan, restreamer, unit
 
 BIN = "/opt/picket/bin/restreamer"
 

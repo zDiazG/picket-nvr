@@ -648,11 +648,6 @@ files wrongly without saying so.
 
 ## Contract gaps (hub.openapi.yaml 0.9.0)
 
-- Live view. The live session answer is the session's status (`connect_path`) and carries
-  `playlist_path`, the HLS playlist. The player takes `playlist_path` and uses `connect_path`
-  only when the answer has no `playlist_path` (`liveManifestPath` in
-  `src/components/LiveView.tsx`). The `live.mp4` stream is used only when the manifest path ends
-  in `index.m3u8`.
 - `UserSettings` (`PUT /me/settings`) holds a theme, a scale, a density, the camera layout and animation
   switches, and it refuses other fields. The side menu choice therefore lives in this browser, per user
   (`src/lib/sidebar.ts`). A field for it in the contract would let the choice follow the user

@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from . import mp4
-from .storage_client import StorageClient, StorageStatus, StorageUnavailable
+from .storage_client import StorageClient, StorageStatus
 
 MAX_PLAYLIST_SPAN = timedelta(hours=24)
 COVERAGE_PADDING = timedelta(hours=1)

@@ -143,7 +143,7 @@ class Listener(unittest.TestCase):
         connection.close()
 
     def test_an_oversized_body_is_refused_before_it_is_read(self) -> None:
-        status, _r, body = self.call("PUT", f"/v1/echo/a", "vision", body=b"x" * 1001)
+        status, _r, body = self.call("PUT", "/v1/echo/a", "vision", body=b"x" * 1001)
         self.assertEqual(status, 413)
         self.assert_error(body, "payload_too_large")
         self.assertEqual(self.call("PUT", "/v1/echo/a", "vision", body=b"x" * 1000)[2], {"length": 1000})

@@ -328,7 +328,7 @@ def _toml(data: dict) -> str:
     """Just enough TOML for the shapes used above."""
     def value(v) -> str:
         return json.dumps(v) if not isinstance(v, bool) else str(v).lower()
-    lines = [f"schema = 1", f'instance_id = "{data["instance_id"]}"', f'node_id = "{data["node_id"]}"']
+    lines = ["schema = 1", f'instance_id = "{data["instance_id"]}"', f'node_id = "{data["node_id"]}"']
     for table in ("listen", "storage", "spool", "cache", "recording"):
         lines.append(f"\n[{table}]")
         lines += [f"{k} = {value(v)}" for k, v in data[table].items()]

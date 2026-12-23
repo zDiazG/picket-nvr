@@ -40,10 +40,6 @@ let csrfToken: string | null = null;
 export function setCsrfToken(token: string | null): void {
   csrfToken = token;
 }
-export function getCsrfToken(): string | null {
-  return csrfToken;
-}
-
 type Query = Record<string, string | number | boolean | undefined | null>;
 
 export function buildUrl(path: string, query?: Query): string {

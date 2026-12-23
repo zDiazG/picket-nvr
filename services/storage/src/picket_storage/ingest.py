@@ -30,7 +30,7 @@ import json
 import os
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from . import media, retention
@@ -38,7 +38,6 @@ from .ids import valid_uuid
 from .node_routes import NodeContext, camera_of, timestamp
 from .publish import MediaConflict, publish_segment, relative_path_for
 from .server import ApiError, Request, Response, Router
-from .timeutil import format_utc
 
 MAX_BODY_BYTES = 2 * 1024**3
 MAX_DURATION = timedelta(hours=24)

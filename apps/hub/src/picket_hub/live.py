@@ -558,7 +558,3 @@ class LiveManager:
         for old in [k for k, (at, _) in self._stills.items() if now - at >= STILL_TTL]:
             del self._stills[old]
         self._stills[key] = (now, data)
-
-
-def new_session_id() -> str:
-    return str(uuid.uuid4())

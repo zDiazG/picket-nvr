@@ -4,11 +4,9 @@ clip listing. The recording command reads a synthetic source, so no camera or re
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -18,7 +16,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from picket_storage import capture, config as config_module, index as index_module  # noqa: E402
+from picket_storage import capture, index as index_module  # noqa: E402
 from picket_storage.recorder import SEGMENT_MOVFLAGS  # noqa: E402
 from picket_storage.server import Router  # noqa: E402
 from picket_storage.timeutil import format_utc  # noqa: E402
@@ -145,7 +143,6 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(published[0].sha256, sidecar["sha256"])
 
     def test_a_stop_ends_the_part_being_written_and_publishes_it_at_its_actual_end(self) -> None:
-        clock = Clock()
         m = self.manager()
         session, _ = m.start("cam01", REQUEST, datetime.now(timezone.utc) + timedelta(minutes=5), 300)
         wait_for(lambda: session.parts and session.parts[0].state == "writing")

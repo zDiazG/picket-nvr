@@ -433,10 +433,6 @@ class AccountStore:
         row = db.execute("SELECT expires_at FROM identity_snapshot WHERE singleton=1").fetchone()
         return row is None or now < row[0]
 
-    def identity_fresh(self) -> bool:
-        with self._session() as db:
-            return self._identity_current(db, self.clock())
-
     # -- federated snapshot ---------------------------------------------------------------------
 
     def _read_snapshot(self, snapshot: dict) -> dict[str, _SnapshotAccount]:
@@ -519,10 +515,6 @@ class AccountStore:
                         for camera, actions in entry.grants.items() for action in actions])
 
     # -- account management ---------------------------------------------------------------------
-
-    def needs_bootstrap(self) -> bool:
-        with self._session() as db:
-            return db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
 
     @staticmethod
     def _require_local_mode(db: sqlite3.Connection) -> None:
