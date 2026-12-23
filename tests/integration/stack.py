@@ -160,6 +160,8 @@ main_path = "/live/main"
         self.record.mkdir()
         live_source = synthetic.make_fragmented_mp4(self.record / f"stream-{CAMERA}_main.mp4", seconds=6)
         assert live_source.is_file()
+        # The hub opens SD first. It is another stream name on the restreamer.
+        shutil.copyfile(live_source, self.record / f"stream-{CAMERA}_live_sd.mp4")
         # With "hold", the fake keeps the connection open after the file's bytes, so the live path
         # sees no end of stream. The bytes it then sends are filler, not MP4: the hub reads only the
         # first fragments, and the test stops there.
