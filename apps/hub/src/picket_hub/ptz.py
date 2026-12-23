@@ -15,7 +15,8 @@ Access: a camera the caller cannot see is 404, a visible camera without the ``pt
 stop bypasses the movement limit. A move is audited
 once per movement start, not per repeat: a move that arrives before the previous one would have
 ended, with no stop or preset between them, continues the movement and writes no row. Stop and
-preset recall are audited each time.
+preset recall are audited each time. The row of an accepted command is written after the answer
+is sent: a disk commit can take longer than the camera, and the next press must not wait for it.
 
 The node decides what the camera can do. Its codes pass through: 409 ``ptz_unsupported``,
 ``zoom_unsupported``, ``presets_unsupported``, ``ptz_busy``, ``ptz_control_expired``,
@@ -38,7 +39,7 @@ from collections import defaultdict, deque
 from contextlib import contextmanager
 from typing import Annotated, Callable, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, BackgroundTasks, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints, model_validator
 from starlette.concurrency import run_in_threadpool
 
@@ -350,7 +351,7 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
             raise ApiError(429, "too_many_requests", "too many PTZ commands; slow down", {"Retry-After": str(wait)})
 
     @api.post("/cameras/{camera_id}/ptz/control", status_code=201)
-    async def acquire_ptz_control(camera_id: str, request: Request, session: SessionDep):
+    async def acquire_ptz_control(camera_id: str, request: Request, session: SessionDep, after: BackgroundTasks):
         with traced(request, "control", camera_id) as fields:
             await authorize(camera_id, session)
             router: PtzRouter = hub().ptz
@@ -375,11 +376,11 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
                 router.settled(session.user.id, camera_id)
                 fields["outcome"] = answer.get("outcome")
                 if answer.get("outcome") == "accepted":
-                    await run_in_threadpool(audit, request, session, "ptz.stop", camera_id, "success")
+                    after.add_task(audit, request, session, "ptz.stop", camera_id, "success")
             return {"lease_id": lease_id, "sequence": 1}
 
     @api.post("/cameras/{camera_id}/ptz", status_code=202)
-    async def post_ptz(camera_id: str, body: PtzCommand, request: Request, session: SessionDep):
+    async def post_ptz(camera_id: str, body: PtzCommand, request: Request, session: SessionDep, after: BackgroundTasks):
         with traced(request, body.action, camera_id) as fields:
             await authorize(camera_id, session)
             if body.action == "move" and not body.moves():
@@ -411,11 +412,11 @@ def ptz_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key) -> 
                 if body.action == "move":
                     router.moved(user_id, camera_id, body.duration_ms)
                     if starts and outcome == "accepted":
-                        await run_in_threadpool(audit, request, session, "ptz.move", camera_id, "success")
+                        after.add_task(audit, request, session, "ptz.move", camera_id, "success")
                 else:
                     router.settled(user_id, camera_id)
                     if outcome == "accepted":
-                        await run_in_threadpool(audit, request, session, f"ptz.{audit_name(body)}", camera_id, "success")
+                        after.add_task(audit, request, session, f"ptz.{audit_name(body)}", camera_id, "success")
                 fields["outcome"] = outcome
             return {"command_id": body.command_id, "outcome": outcome}
 

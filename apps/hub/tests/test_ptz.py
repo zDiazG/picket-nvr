@@ -475,6 +475,26 @@ class TestAudit:
         operator.post(f"{API}/cameras/cam01/ptz", json=body)
         assert len(audit(ptz, "ptz.move")) == 4
 
+    def test_a_slow_audit_write_delays_neither_the_first_press_nor_the_next(self, ptz, storage, monkeypatch):
+        # The rows are written on a disk whose commit can take longer than the camera. A press must
+        # reach the camera without waiting for the row of the command before it.
+        accounts = ptz.app.state.hub.accounts
+        write, order = accounts.audit, []
+
+        def slow(action, *args, **kwargs):
+            order.append((action, ptz.app.state.hub.ptz.command_lock("cam01").locked()))
+            return write(action, *args, **kwargs)
+
+        monkeypatch.setattr(accounts, "audit", slow)
+        answered = []
+        real_log = ptz_module.log.info
+        monkeypatch.setattr(ptz_module.log, "info", lambda *a: (answered.append(len(order)), real_log(*a)))
+        self.send(ptz, storage)
+        assert [action for action, _ in order] == ["ptz.stop", "ptz.move"]
+        assert answered == [0, 1], "each call finished before its own row was written"
+        assert not any(locked for _, locked in order), "no row is written while the camera's command lock is held"
+        assert len(audit(ptz, "ptz.move")) == 1 and len(audit(ptz, "ptz.stop")) == 1
+
     def test_the_audit_holds_no_command_content(self, ptz, storage):
         self.send(ptz, storage, pan=0.123456)
         assert "0.123456" not in ptz.get(f"{API}/audit").text
