@@ -166,6 +166,7 @@ describe('role gating of direct links', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Live pool setting saved.');
     expect(hubApi.find('PUT', '/settings/live')[0]?.body).toEqual({ hd_idle_seconds: 3600 });
+    await waitFor(() => expect(hubApi.find('GET', '/live-pools')).toHaveLength(2));
 
     await user.selectOptions(idle, '0');
     await user.click(screen.getByRole('button', { name: 'Save' }));
