@@ -65,7 +65,7 @@ def test_live_is_read_from_the_node_without_a_restream_url(tmp_path, pki, storag
         assert response.json()["hd_path"].endswith(f"/{session_id}/hd")
         check_playlist(browser, response.json())
         assert storage.live_requests[:2] == ["cam01", "cam01"]
-        assert storage.live_profiles[:2] == ["sd", "hd"]
+        assert wait_until(lambda: "hd" in storage.live_profiles)
         assert all(any(u.startswith("urn:picket:node:hub:") for u in uris) for uris in storage.clients)
         stream = app.state.hub.live.streams["cam01"]
         assert stream.source_kind == "node"
@@ -99,7 +99,7 @@ def test_a_camera_added_through_the_api_has_live_view(tmp_path, pki, storage, ne
         assert response.status_code == 201, response.text
         check_playlist(browser, response.json())
         assert storage.live_requests[:2] == ["cam03", "cam03"]
-        assert storage.live_profiles[:2] == ["sd", "hd"]
+        assert wait_until(lambda: "hd" in storage.live_profiles)
         still = browser.get(f"{API}/cameras/cam03/still?max_width=160")
         assert still.status_code == 200 and still.content.startswith(b"\xff\xd8")
 
@@ -111,19 +111,19 @@ def test_a_configured_restream_url_overrides_the_node(tmp_path, pki, storage, so
         _session, response = open_session(browser)
         assert response.status_code == 201, response.text
         assert storage.live_requests == []
-        assert app.state.hub.live.streams["cam01"].source_kind == "override"
+        assert response.json()["source"] == "hub_direct"
+        assert response.json()["degraded_reason"] is None
+        assert "cam01" not in app.state.hub.live.streams
 
 
-@pytest.mark.parametrize("failure", ["unreachable", "busy"])
-def test_the_fallback_restreamer_is_used_when_the_node_cannot_serve(tmp_path, pki, storage, source, failure):
-    if failure == "busy":
-        storage.live_error = (503, "live_busy")
+def test_the_fallback_restreamer_is_used_when_the_node_is_unreachable(tmp_path, pki, storage, source):
     with node_hub(tmp_path, pki, storage, live={"fallback_urls": {"cam01": source.url}}) as (app, browser):
         assert browser.setup(app.state.hub.config).status_code == 201
-        if failure == "unreachable":
-            storage.stop()
+        storage.stop()
         session_id, response = open_session(browser)
         assert response.status_code == 201, response.text
+        assert response.json()["source"] == "hub_direct"
+        assert response.json()["degraded_reason"] == "storage_unreachable"
         check_playlist(browser, response.json())
         assert app.state.hub.live.streams["cam01"].source_kind == "fallback"
         with browser.client.stream("GET", f"{API}/live-sessions/{session_id}/sd/live.mp4",
@@ -141,13 +141,67 @@ def test_without_a_fallback_the_existing_error_is_returned(tmp_path, pki, storag
         assert browser.get(f"{API}/cameras/cam01/still").status_code == 503
 
 
-def test_a_node_refusal_below_500_does_not_fall_back(tmp_path, pki, storage, source):
-    storage.live_error = (404, "not_found")
+@pytest.mark.parametrize("status,code", [(503, "live_busy"), (503, "live_disabled")])
+def test_storage_live_refusals_do_not_open_the_fallback(tmp_path, pki, storage, source, status, code):
+    storage.live_error = (status, code)
     with node_hub(tmp_path, pki, storage, live={"fallback_urls": {"cam01": source.url}}) as (app, browser):
         assert browser.setup(app.state.hub.config).status_code == 201
         _session, response = open_session(browser)
         assert response.status_code == 503
         assert source.sessions == 0, "the hub must not read a fallback for a camera the node does not know"
+
+
+def test_live_post_starts_mse_without_hls_and_replays_the_cached_keyframe(tmp_path, pki, storage):
+    with node_hub(tmp_path, pki, storage) as (app, browser):
+        assert browser.setup(app.state.hub.config).status_code == 201
+        session_id, response = open_session(browser)
+        assert response.status_code == 201, response.text
+        assert "cam01" not in app.state.hub.live.streams
+        assert wait_until(lambda: "hd" in storage.live_profiles)
+
+        got = bytearray()
+        with browser.client.stream("GET", f"{API}/live-sessions/{session_id}/sd/live.mp4",
+                                   headers={"Origin": "https://picket.test"}) as media:
+            assert media.status_code == 200
+            for chunk in media.iter_bytes():
+                got.extend(chunk)
+                if b"moof" in got and b"mdat" in got:
+                    break
+        assert got[4:8] == b"ftyp" and b"moov" in got and b"moof" in got and b"mdat" in got
+        assert "cam01" not in app.state.hub.live.streams
+        assert browser.delete(f"{API}/live-sessions/{session_id}").status_code == 204
+
+
+def test_storage_restart_while_on_sd_allows_a_later_hd_upgrade(tmp_path, pki, storage, monkeypatch):
+    from picket_hub import live_feed
+
+    monkeypatch.setattr(live_feed, "RECONNECT_BACKOFF_SECONDS", 0.2)
+    with node_hub(tmp_path, pki, storage) as (app, browser):
+        assert browser.setup(app.state.hub.config).status_code == 201
+        storage.live_errors["hd"] = (503, "live_unavailable")
+        session_id, response = open_session(browser)
+        assert response.status_code == 201, response.text
+        assert response.json()["profile_preference"] == "auto"
+
+        # Keep the SD pool connected while an attempted HD wake sees the node restart.
+        assert wait_until(lambda: "hd" in storage.live_profiles
+                          and app.state.hub.live.feeds.state("cam01", "hd") == "unavailable")
+        assert app.state.hub.live.feeds.state("cam01", "sd") == "ready"
+
+        wake = browser.post(f"{API}/live-sessions/{session_id}/upgrade")
+        assert wake.status_code == 200
+        assert wake.json()["hd_state"] == "unavailable" and 0 < wake.json()["retry_after_ms"] <= 200
+        assert wake.json()["hd_reason"] == "camera_hd_down"
+        feed = app.state.hub.live.feeds.feeds[("cam01", "hd")]
+        assert wait_until(lambda: time.monotonic() >= feed.last_start + live_feed.RECONNECT_BACKOFF_SECONDS)
+        storage.live_errors.pop("hd")
+        wake = browser.post(f"{API}/live-sessions/{session_id}/upgrade")
+        assert wake.status_code == 200
+        assert wake.json()["hd_state"] == "starting" and wake.json()["retry_after_ms"] > 0
+        assert wait_until(lambda: app.state.hub.live.feeds.state("cam01", "hd") == "ready")
+        assert "hd" in storage.live_profiles
+        assert app.state.hub.live.feeds.state("cam01", "sd") == "ready"
+        assert browser.delete(f"{API}/live-sessions/{session_id}").status_code == 204
 
 
 def test_the_session_of_an_unknown_camera_is_404(tmp_path, pki, storage):

@@ -43,6 +43,7 @@ whole; each schema also carries its major version in its `$id`.
 
 - Dual-profile live sessions: `POST /cameras/{camera_id}/live` accepts `profile_preference` (`auto`, `sd` or `hd`) and returns SD and HD MSE paths on one session. SD also has an HLS compatibility path. `POST /live-sessions/{session_id}/upgrade` wakes the shared HD pool; session reads renew the session and report its state. `GET /live-pools` reports per-camera state to administrators, and `GET`/`PUT /settings/live` stores the HD idle timeout (3 hours by default, 0 means never). Both profiles use AAC audio at 48 kHz mono. A new viewer starts from the cached latest GOP when one is available.
 - Storage live relay accepts `profile=sd|hd`; absent keeps the HD profile for older hub clients. The SD live profile takes video from the sub stream and AAC audio from the main stream.
+- The default `restream.live_relays` capacity is 12, enough for four cameras with SD MSE, HD MSE and SD HLS readers active at once. Increase it for a larger simultaneous live grid; the maximum remains 32.
 
 - Account avatars: `GET`, `PUT` and `DELETE /me/avatar` hold the signed-in user's uploaded picture (a square
   WebP or JPEG, at most 512 px and 256 KB; 415, 422 and 413 refuse the others), and `GET /users/{user_id}/avatar`

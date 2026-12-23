@@ -100,7 +100,7 @@ class Config:
     ntfy: dict[str, str] | None
     raw: dict[str, Any]
     listen_public_origin: str | None = None
-    live_relays: int = 4   # most live streams relayed to the hub at once; 0 switches the relay off
+    live_relays: int = 12  # shared SD, HD and HLS live readers; 0 switches the relay off
 
 
 def _merge(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
@@ -293,7 +293,7 @@ def parse(data: dict[str, Any]) -> Config:
         ntfy=ntfy,
         raw=data,
         listen_public_origin=public_origin,
-        live_relays=_integer(restream.get("live_relays", 4), "restream.live_relays", 0, 32),
+        live_relays=_integer(restream.get("live_relays", 12), "restream.live_relays", 0, 32),
     )
 
 

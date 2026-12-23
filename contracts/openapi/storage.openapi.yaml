@@ -254,7 +254,7 @@ paths:
         Content-Length, ended by closing the connection. The first fragment may
         start up to one keyframe interval after the request. The stream ends when the
         caller closes the connection, the camera's stream stops or the node stops.
-        The node serves at most restream.live_relays streams at once (default 4);
+        The node serves at most restream.live_relays streams at once (default 12);
         more is 503 live_busy. A node whose relay is switched off, or that runs
         without a restreamer, answers 503 live_disabled. A camera whose stream gives
         no data within 20 seconds is 503 live_unavailable. An unknown camera is 404.

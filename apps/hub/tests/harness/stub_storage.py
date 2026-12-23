@@ -46,6 +46,7 @@ class StubStorage:
         # GET /v1/cameras/{id}/live: None serves a synthetic H.264 stream made by FFmpeg until the
         # client leaves; (status, code) answers that error instead.
         self.live_error: tuple[int, str] | None = None
+        self.live_errors: dict[str, tuple[int, str]] = {}
         self.live_requests: list[str] = []
         self.live_profiles: list[str] = []
         # (method, path) -> seconds to wait before answering a write; a client that gives up first sees no answer.
@@ -125,8 +126,9 @@ class StubStorage:
             def live(self, camera: str, profile: str) -> None:
                 stub.live_requests.append(camera)
                 stub.live_profiles.append(profile)
-                if stub.live_error is not None:
-                    status, code = stub.live_error
+                error = stub.live_errors.get(profile, stub.live_error)
+                if error is not None:
+                    status, code = error
                     return self.send_json(status, {"code": code, "message": "no", "request_id": "x"})
                 process = subprocess.Popen(
                     ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-re", "-f", "lavfi", "-i",

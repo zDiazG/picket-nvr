@@ -573,7 +573,7 @@ class LiveRelayAndDeleteTests(unittest.TestCase):
         import json
         schema = json.loads((check_contracts.ROOT / "schemas/storage/configuration.schema.json").read_text(encoding="utf-8"))
         limit = schema["properties"]["restream"]["properties"]["live_relays"]
-        self.assertEqual((limit["minimum"], limit["maximum"], limit["default"]), (0, 32, 4))
+        self.assertEqual((limit["minimum"], limit["maximum"], limit["default"]), (0, 32, 12))
 
     def test_the_hub_delete_calls_the_storage_route_and_reports_a_failed_node(self) -> None:
         operation = self.spec("hub")["paths"]["/cameras/{camera_id}"]["delete"]
@@ -610,6 +610,38 @@ class LiveRelayAndDeleteTests(unittest.TestCase):
         profile = next(p for p in storage["paths"]["/v1/cameras/{camera}/live"]["get"]["parameters"]
                        if p.get("name") == "profile")
         self.assertEqual((profile["schema"]["enum"], profile["schema"]["default"]), (["sd", "hd"], "hd"))
+
+    def test_live_response_examples_validate_against_the_openapi_schemas(self) -> None:
+        from jsonschema import Draft202012Validator
+
+        spec = self.spec("hub")
+        session_id = "0b8f6c1e-5f0a-4d6e-9a53-2f6c1d9d4a10"
+        session_path = f"/api/v1/live-sessions/{session_id}"
+        session = {
+            "session_id": session_id, "camera_id": "cam01", "container": "fmp4",
+            "profile_preference": "auto", "sd_video_codec": "h264", "video_codec": "h264",
+            "hd_video_codec": None, "audio_codec": "aac", "audio_sample_rate_hz": 48000,
+            "audio_channels": 1, "sd_path": session_path + "/sd", "connect_path": session_path,
+            "hd_path": session_path + "/hd", "sd_playlist_path": session_path + "/sd/index.m3u8",
+            "playlist_path": session_path + "/index.m3u8", "hd_playlist_path": None,
+            "hd_state": "starting", "hd_reason": None, "source": "storage", "degraded_reason": None,
+            "expires_utc": "2026-12-23T12:00:00Z", "recheck_seconds": 30,
+        }
+        upgrade = {
+            "hd_state": "starting", "retry_after_ms": 250, "hd_path": session_path + "/hd",
+            "hd_playlist_path": None, "hd_reason": None, "source": "storage", "degraded_reason": None,
+        }
+        pools = {"pools": [{"camera_id": "cam01", "sd_state": "ready", "sd_viewers": 1,
+                            "hd_state": "starting", "hd_viewers": 0, "hd_idle_seconds": 10800,
+                            "hd_last_viewer_utc": None, "hd_idle_deadline_utc": None}]}
+        settings = {"hd_idle_seconds": 10800}
+
+        for name, body in (("LiveSession", session), ("LiveUpgrade", upgrade),
+                           ("LivePools", pools), ("LiveSettings", settings)):
+            with self.subTest(schema=name):
+                validator = Draft202012Validator({"$ref": f"#/components/schemas/{name}",
+                                                  "components": spec["components"]})
+                self.assertEqual(list(validator.iter_errors(body)), [])
 
 
 class PtzTests(unittest.TestCase):

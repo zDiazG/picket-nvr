@@ -280,3 +280,132 @@ def test_zero_hd_linger_disables_idle_shutdown(stream):
         await feeds.close()
 
     asyncio.run(scenario())
+
+
+def test_never_idle_hd_retries_until_storage_returns(stream):
+    async def scenario():
+        first_gate, restored_gate = asyncio.Event(), asyncio.Event()
+        restored_opened = asyncio.Event()
+
+        class Storage:
+            def __init__(self) -> None:
+                self.responses = [FakeResponse(stream, first_gate), FakeResponse(b""),
+                                  FakeResponse(stream, restored_gate)]
+                self.opened = 0
+
+            async def open_live(self, *_):
+                response = self.responses[self.opened]
+                self.opened += 1
+                if self.opened == 3:
+                    restored_opened.set()
+                return response
+
+        storage = Storage()
+        feeds = FeedSet(storage, start_timeout=0.1)
+        feeds.reconnect_seconds = 0.01
+        feeds.set_linger("hd", 0)
+        assert await feeds.warm("cam01", "hd")
+        first_gate.set()
+
+        await asyncio.wait_for(restored_opened.wait(), 2)
+        feed = feeds.feeds[("cam01", "hd")]
+        await asyncio.wait_for(feed.ready.wait(), 2)
+        assert feeds.state("cam01", "hd") == "ready"
+        assert storage.opened == 3
+
+        restored_gate.set()
+        await feeds.close()
+
+    asyncio.run(scenario())
+
+
+class WaitingResponse:
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.closed = False
+
+    async def aiter_raw(self, size: int | None = None):
+        assert size is None
+        self.started.set()
+        await asyncio.Event().wait()
+        yield b""
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+def test_cancelled_cold_subscriber_decrements_waiting_and_releases_feed():
+    async def run():
+        response = WaitingResponse()
+
+        class Storage:
+            async def open_live(self, *_):
+                return response
+
+        feeds = FeedSet(Storage(), start_timeout=60)
+        joining = asyncio.create_task(feeds.subscribe("cam01", "sd"))
+        await response.started.wait()
+        feed = feeds.feeds[("cam01", "sd")]
+        assert feed.waiting == 1
+
+        joining.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await joining
+
+        assert feed.waiting == 0
+        assert ("cam01", "sd") not in feeds.feeds
+        assert response.closed
+
+    asyncio.run(run())
+
+
+def test_cached_gop_drops_deltas_until_next_keyframe_when_capped(monkeypatch):
+    from picket_hub import live_feed
+    from picket_hub.live_feed import Feed
+
+    monkeypatch.setattr(live_feed, "MAX_GOP_FRAGMENTS", 2)
+    monkeypatch.setattr(live_feed, "MAX_GOP_BYTES", 4)
+    feed = Feed("cam01", "sd")
+    feed.publish(b"key", True)
+    feed.publish(b"d", False)
+    assert feed.gop == [b"key", b"d"]
+    feed.publish(b"e", False)
+    assert feed.gop == [] and feed.gop_bytes == 0
+    feed.publish(b"f", False)
+    assert feed.gop == []
+    feed.publish(b"k", True)
+    assert feed.gop == [b"k"] and feed.gop_bytes == 1
+
+
+def test_cached_gop_byte_cap_drops_until_next_keyframe(monkeypatch):
+    from picket_hub import live_feed
+    from picket_hub.live_feed import Feed
+
+    monkeypatch.setattr(live_feed, "MAX_GOP_FRAGMENTS", 10)
+    monkeypatch.setattr(live_feed, "MAX_GOP_BYTES", 4)
+    feed = Feed("cam01", "sd")
+    feed.publish(b"key", True)
+    feed.publish(b"d", False)
+    assert feed.gop_bytes == 4
+    feed.publish(b"e", False)
+    assert feed.gop == [] and feed.gop_bytes == 0 and not feed.ready.is_set()
+    feed.publish(b"f", False)
+    assert feed.gop == []
+    feed.publish(b"k", True)
+    assert feed.gop == [b"k"] and feed.ready.is_set()
+
+
+def test_subscribe_converts_an_oversized_cache_to_feed_unavailable():
+    from picket_hub.live_feed import Feed
+
+    async def run():
+        feed = Feed("cam01", "sd", init=b"init")
+        # The production cap keeps this path unreachable; guard it against regressions anyway.
+        feed.gop = [b"fragment"] * 257
+        feed.ready.set()
+        feeds = FeedSet(FakeStorage(), start_timeout=1)
+        feeds.feeds[("cam01", "sd")] = feed
+        with pytest.raises(FeedUnavailable, match="cached keyframe group"):
+            await feeds.subscribe("cam01", "sd")
+
+    asyncio.run(run())
