@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HlsPlayer } from './components/HlsPlayer.tsx';
 import { instances, resetHls } from './test/hls-mock.ts';
@@ -34,6 +34,16 @@ describe('without Media Source Extensions, hls.js is never loaded', () => {
     await waitFor(() => expect((container.querySelector('video') as HTMLVideoElement).getAttribute('src')).toBe(SRC));
     expect(loaded.count).toBe(0);
     expect(instances).toHaveLength(0);
+  });
+
+  it('marks native live playback ready after the first playing event', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
+    const onStartupSettled = vi.fn();
+    const { container } = render(<HlsPlayer src="/api/v1/live-sessions/id/sd/index.m3u8" live onStartupSettled={onStartupSettled} />);
+    const video = container.querySelector('video')!;
+    await waitFor(() => expect(video.getAttribute('src')).toBe('/api/v1/live-sessions/id/sd/index.m3u8'));
+    act(() => video.dispatchEvent(new Event('playing')));
+    expect(onStartupSettled).toHaveBeenCalledTimes(1);
   });
 
   it('reports the player as unavailable when the browser has no HLS either', async () => {

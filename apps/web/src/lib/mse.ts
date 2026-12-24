@@ -1,3 +1,5 @@
+import { LIVE_EDGE_SECONDS } from './liveAlignment.ts';
+
 /**
  * Live video a fraction of a second behind the camera, with Media Source Extensions.
  *
@@ -8,12 +10,15 @@
  */
 
 /** Wanted distance behind the newest buffered frame, and how far behind triggers a jump. */
-const EDGE_SECONDS = 1;
+const STARTUP_CATCHUP_SECONDS = 1.5;
 const JUMP_SECONDS = 3;
+const STARTUP_RATE_WINDOW_MS = 100;
+const STARTUP_REALTIME_MAX_RATE = 2.5;
+const STARTUP_MAX_WAIT_MS = 1000;
 /** Buffer kept behind the playhead. */
 const KEEP_SECONDS = 6;
 const MAX_HEADER_BYTES = 256 * 1024;
-const MAX_QUEUED = 300;
+const MAX_QUEUED_BYTES = 32 * 1024 * 1024;
 
 export function mseSupported(): boolean {
   return typeof MediaSource !== 'undefined' && typeof ReadableStream !== 'undefined' && typeof fetch === 'function';
@@ -44,6 +49,10 @@ export interface MseHandlers {
   onReady: () => void;
   /** The stream cannot be played or has ended. `playing` tells whether it had started. */
   onFail: (playing: boolean) => void;
+  /** The first buffered burst is complete and startup positioning has been considered. */
+  onStartupSettled?: () => void;
+  /** Return false while another component owns startup and drift seeks. */
+  canAutoSeek?: () => boolean;
 }
 
 /** Plays `url` in `video`. Returns a function that stops it and frees the element. */
@@ -52,6 +61,11 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
   let stopped = false;
   let preservingFrame = false;
   let playing = false;
+  let startupSettled = false;
+  let startupStartedAt = 0;
+  let startupWindowAt = 0;
+  let startupWindowEnd: number | null = null;
+  let startupTimer: ReturnType<typeof setInterval> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let objectUrl: string | null = null;
 
@@ -65,6 +79,7 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
     if (!stopped) {
       stopped = true;
       clearInterval(timer);
+      clearInterval(startupTimer);
       ctl.abort();
     }
     if (preserveFrame && playing) {
@@ -116,11 +131,26 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
       buffer.mode = 'sequence';   // the fragments carry the camera's clock; play them back to back
 
       const queue: Uint8Array[] = [head];
+      let queuedBytes = head.byteLength;
       let pendingTrim = false;
+      const latestBufferedEnd = () => video.buffered.length ? video.buffered.end(video.buffered.length - 1) : null;
       const pump = () => {
         if (stopped || buffer.updating) return;
-        const next = queue.shift();
-        if (next) {
+        maybeSettleStartup();
+        if (queue.length) {
+          const next = queue.length === 1
+            ? queue[0]!
+            : (() => {
+              const joined = new Uint8Array(queuedBytes);
+              let offset = 0;
+              for (const chunk of queue) {
+                joined.set(chunk, offset);
+                offset += chunk.byteLength;
+              }
+              return joined;
+            })();
+          queue.length = 0;
+          queuedBytes = 0;
           try {
             buffer.appendBuffer(next as BufferSource);
           } catch {
@@ -139,9 +169,51 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
           }
         }
       };
+      const settleStartup = () => {
+        if (startupSettled || !playing) return;
+        startupSettled = true;
+        clearInterval(startupTimer);
+        if (video.buffered.length && (handlers.canAutoSeek?.() ?? true)) {
+          const end = video.buffered.end(video.buffered.length - 1);
+          if (end - video.currentTime > STARTUP_CATCHUP_SECONDS) video.currentTime = end - LIVE_EDGE_SECONDS;
+        }
+        handlers.onStartupSettled?.();
+      };
+      const maybeSettleStartup = () => {
+        if (startupSettled || !playing) return;
+        const now = performance.now();
+        const maxWaitElapsed = now - startupStartedAt >= STARTUP_MAX_WAIT_MS;
+        if (maxWaitElapsed) {
+          if (!buffer.updating) settleStartup();
+          return;
+        }
+        if (buffer.updating || queue.length) return;
+        const end = latestBufferedEnd();
+        if (end === null) return;
+        if (startupWindowEnd === null) {
+          startupWindowAt = now;
+          startupWindowEnd = end;
+          return;
+        }
+        const elapsed = now - startupWindowAt;
+        if (elapsed < STARTUP_RATE_WINDOW_MS) return;
+        const growthRate = (end - startupWindowEnd) / (elapsed / 1000);
+        if (growthRate <= STARTUP_REALTIME_MAX_RATE) {
+          settleStartup();
+          return;
+        }
+        startupWindowAt = now;
+        startupWindowEnd = end;
+      };
       buffer.addEventListener('updateend', pump);
       buffer.addEventListener('error', fail);
-      video.addEventListener('playing', () => { playing = true; }, { once: true });
+      video.addEventListener('playing', () => {
+        playing = true;
+        startupStartedAt = performance.now();
+        startupWindowAt = startupStartedAt;
+        startupWindowEnd = latestBufferedEnd();
+        startupTimer = setInterval(maybeSettleStartup, 25);
+      }, { once: true });
       handlers.onReady();
       pump();
 
@@ -150,8 +222,8 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
         if (stopped || !video.buffered.length) return;
         const end = video.buffered.end(video.buffered.length - 1);
         const behind = end - video.currentTime;
-        if (behind > JUMP_SECONDS) video.currentTime = end - EDGE_SECONDS;
-        video.playbackRate = !video.paused && behind > EDGE_SECONDS * 1.5 ? 1.05 : 1;
+        if (startupSettled && (handlers.canAutoSeek?.() ?? true) && behind > JUMP_SECONDS) video.currentTime = end - LIVE_EDGE_SECONDS;
+        video.playbackRate = !video.paused && behind > LIVE_EDGE_SECONDS * 1.5 ? 1.05 : 1;
         pendingTrim = true;
         pump();
       }, 250);
@@ -161,7 +233,8 @@ export function startMse(video: HTMLVideoElement, url: string, handlers: MseHand
         if (done) return fail();
         if (value) {
           queue.push(value);
-          if (queue.length > MAX_QUEUED) return fail();   // appends cannot keep up; reconnect
+          queuedBytes += value.byteLength;
+          if (queuedBytes > MAX_QUEUED_BYTES) return fail(); // appends cannot keep up; reconnect
           pump();
         }
       }

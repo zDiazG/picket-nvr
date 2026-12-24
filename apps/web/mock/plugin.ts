@@ -11,6 +11,9 @@ import { Accounts, Refusal, publicUser, type MockUser, type MockSession, type Ro
 const MEDIA_DIR = join(import.meta.dirname, 'media');
 const SEG_COUNT = 30;
 const SEG_SECONDS = 2;
+const LIVE_CACHED_GOP_CHUNKS = 250;
+const LIVE_FRAGMENT_INTERVAL_MS = 1000 / 62;
+const LIVE_CHUNKS_PER_FRAGMENT = SEG_SECONDS * 62;
 const RETENTION_MS = 30 * 24 * 3600_000;
 const LIVE_HD_JOIN_DELAY_MS = 1200;
 
@@ -744,14 +747,27 @@ export function mockHub(): Plugin {
         let fragment = 0;
         let sequence = 1;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const sendFragment = () => {
+        const splitFragment = (value: Buffer) => {
+          const count = LIVE_CHUNKS_PER_FRAGMENT;
+          const step = Math.ceil(value.length / count);
+          return Array.from({ length: count }, (_, index) => value.subarray(index * step, Math.min(value.length, (index + 1) * step)));
+        };
+        let packet = 0;
+        let packets = splitFragment(resequence(stream.fragments[fragment]!, sequence++));
+        let burstRemaining = LIVE_CACHED_GOP_CHUNKS;
+        const sendPacket = () => {
           if (res.destroyed || res.writableEnded) return;
-          res.write(resequence(stream.fragments[fragment]!, sequence++));
-          fragment = (fragment + 1) % stream.fragments.length;
-          timer = setTimeout(sendFragment, SEG_SECONDS * 1000);
+          res.write(packets[packet++]!);
+          if (packet === packets.length) {
+            fragment = (fragment + 1) % stream.fragments.length;
+            packets = splitFragment(resequence(stream.fragments[fragment]!, sequence++));
+            packet = 0;
+          }
+          burstRemaining--;
+          timer = setTimeout(sendPacket, burstRemaining > 0 ? 0 : LIVE_FRAGMENT_INTERVAL_MS);
         };
         res.write(stream.init);
-        timer = setTimeout(sendFragment, live[2] === 'hd' ? LIVE_HD_JOIN_DELAY_MS : 0);
+        timer = setTimeout(sendPacket, live[2] === 'hd' ? LIVE_HD_JOIN_DELAY_MS : 0);
         res.once('close', () => {
           clearTimeout(timer);
           readers.delete(res);
