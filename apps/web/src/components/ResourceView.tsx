@@ -40,15 +40,6 @@ export function ResourceView<T>({ resource, title, what, children }: Props<T>) {
   }
 }
 
-export function PageHeader({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
-  return (
-    <div className="mb-3 flex flex-wrap items-center gap-2">
-      <h1 className="mr-auto text-lg font-semibold">{children}</h1>
-      {actions}
-    </div>
-  );
-}
-
 export function Card({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="rounded-card border border-line bg-panel p-3">

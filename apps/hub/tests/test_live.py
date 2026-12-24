@@ -8,7 +8,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import ORIGIN, PASSWORD, Browser, make_config, running
+from tests.conftest import ORIGIN, Browser, make_config, running
 from tests.harness.media import probe
 from tests.harness.rtsp_live import LiveRtspSource
 

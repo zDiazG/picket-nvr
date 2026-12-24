@@ -189,7 +189,6 @@ def newest_published_end(index_path: Path) -> dict[str, datetime]:
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
-    import sys
 
     parser = argparse.ArgumentParser(description="Evaluate node alert conditions and send them.")
     parser.add_argument("--root", type=Path, required=True)

@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import schema_lite, synthetic  # noqa: E402
+from harness.fake_uploader import FakeUploader  # noqa: E402
 from picket_vision import media, recording, uploader  # noqa: E402
 from picket_vision.config import RecordingPolicy  # noqa: E402
 from picket_vision.ids import uuid7  # noqa: E402
@@ -73,7 +74,7 @@ class Base(unittest.TestCase):
         self.clock = Clock()
         self.free = 10**12
         self.counter = 0
-        self.fake = uploader.FakeUploader()
+        self.fake = FakeUploader()
         self.build()
 
     def build(self, **extra) -> None:
@@ -708,7 +709,7 @@ class Ingest(unittest.TestCase):
         spool = recording.Spool(self.dir / "spool", 10**9, 86400, self.clock)
         self.manager = recording.RecordingManager(
             node_id="vision-main", producer_id=PRODUCER, policies={"cam01": RecordingPolicy("all", 5, 5)},
-            cache_dir=self.dir / "cache", spool=spool, uploader=uploader.FakeUploader(), cache_max_bytes=10**9,
+            cache_dir=self.dir / "cache", spool=spool, uploader=FakeUploader(), cache_max_bytes=10**9,
             cache_max_age_seconds=600, headroom_seconds=3600, fallback_after_seconds=120, clock=self.clock)
         self.spool = spool
 

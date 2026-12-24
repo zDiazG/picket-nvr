@@ -134,7 +134,3 @@ _PATTERNS = tuple((method, re.compile("^" + re.sub(r"\{[^/}]+\}", "[^/]+", path)
 
 def in_contract(method: str, path: str) -> bool:
     return any(m == method and pattern.match(path) for m, pattern in _PATTERNS)
-
-
-def path_in_contract(path: str) -> bool:
-    return any(pattern.match(path) for _, pattern in _PATTERNS)

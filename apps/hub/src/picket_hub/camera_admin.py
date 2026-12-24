@@ -28,7 +28,7 @@ import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .access_journal import JournalError

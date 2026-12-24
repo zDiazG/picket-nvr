@@ -17,7 +17,7 @@ from . import extra_sources, packages
 from .apply import EXIT_FAILED, EXIT_LOCKED, EXIT_OK, EXIT_REFUSED, LockError, append_history, deploy_lock
 from .descriptor import Descriptor
 from .host import Host
-from .runner import PrintRunner, RootRunner, RunnerError, Step
+from .runner import RootRunner, RunnerError, Step
 
 PLAN_FILE = "bootstrap-plan.json"
 

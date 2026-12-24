@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import synthetic  # noqa: E402
-from picket_storage import media, publish  # noqa: E402
+from picket_storage import publish  # noqa: E402
 from picket_storage.recorder import CameraRecorder  # noqa: E402
 
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"

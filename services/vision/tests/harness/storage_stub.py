@@ -56,7 +56,7 @@ def make_server(state: State, context: ssl.SSLContext | None = None) -> Threadin
 
         def do_PUT(self) -> None:
             parts = urlsplit(self.path)
-            kind, _, media_id = parts.path.strip("/").split("/")[1:], None, parts.path.rsplit("/", 1)[-1]
+            media_id = parts.path.rsplit("/", 1)[-1]
             query = {k: v[0] for k, v in parse_qs(parts.query).items()}
             length = int(self.headers["Content-Length"])
             body = self.rfile.read(length)

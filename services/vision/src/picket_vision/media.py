@@ -92,11 +92,6 @@ def init_length(path: Path, limit: int = 1 << 20) -> int:
     raise MediaError("no fragment found in the first part of the file")
 
 
-def make_writable_directory(path: Path) -> None:
-    path.mkdir(parents=True, exist_ok=True, mode=0o750)
-    fsync_dir(path)
-
-
 def fsync_dir(path: Path) -> None:
     fd = os.open(path, os.O_RDONLY)
     try:

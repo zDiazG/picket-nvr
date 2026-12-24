@@ -9,11 +9,6 @@ import { HlsPlayer, backoffMs, type PlayerFailure } from './HlsPlayer.tsx';
 import { useT, type MessageKey } from '../i18n/index.ts';
 import { describeHubError } from '../lib/errors.ts';
 
-/** SD is always available first; the HLS playlist selects MSE or hls.js in HlsPlayer. */
-export function liveManifestPath(session: LiveSession): string {
-  return session.sd_playlist_path;
-}
-
 type Profile = 'sd' | 'hd';
 type Phase = 'starting' | 'ready' | 'failed';
 

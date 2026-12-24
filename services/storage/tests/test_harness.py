@@ -4,7 +4,6 @@ checked against a real TCP client."""
 
 from __future__ import annotations
 
-import os
 import socket
 import tempfile
 import time
