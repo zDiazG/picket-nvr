@@ -123,6 +123,15 @@ class SignIn(EmergencyCase):
                                                       form={"username": "ana", "password": PASSWORD}))
             self.assertEqual(response.status, 403)
 
+    def test_the_referrer_policy_lets_a_browser_name_the_origin(self) -> None:
+        # With "no-referrer" a browser posts the sign-in form with "Origin: null", which gets 403.
+        page = self.app.dispatch(make_request("GET", "/emergency/signin"))
+        self.assertEqual(page.header("Referrer-Policy"), "same-origin")
+        self.assertIn('<meta name="referrer" content="same-origin">', page.read_all().decode())
+        opaque = self.app.dispatch(make_request("POST", "/emergency/signin", origin="null",
+                                                form={"username": "ana", "password": PASSWORD}))
+        self.assertEqual(opaque.status, 403)
+
     def test_origin_falls_back_to_the_host_header(self) -> None:
         app = self.make_app()
         app.allowed_origins = frozenset()

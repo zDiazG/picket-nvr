@@ -570,7 +570,8 @@ refused once the last accepted snapshot has expired. The Hub and the storage nod
 issue separate browser sessions. Provisioning the key is a host deployment step.
 
 `listen.public_origin` sets the origin the pages accept. Without it, a request's Host
-header has to match its Origin.
+header has to match its Origin. The pages send `Referrer-Policy: same-origin`, because
+under `no-referrer` a browser hides the origin of the sign-in form.
 
 ## Backup and restore
 

@@ -28,7 +28,7 @@ def layout(prefix: str, title: str, content: str, *, page: str, user: str | None
     return (
         '<!doctype html><html lang="en" data-theme="graphite"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<meta name="referrer" content="no-referrer">'
+        '<meta name="referrer" content="same-origin">'
         f'<meta name="csrf-token" content="{e(csrf)}">'
         f'<title>{e(title)}</title>'
         f'<link rel="stylesheet" href="{e(prefix)}/static/emergency.css">'
