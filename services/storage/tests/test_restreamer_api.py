@@ -97,9 +97,11 @@ class Control(unittest.TestCase):
         raw = next(c for c in added if c["name"] == "cam02_main_raw")
         self.assertEqual(raw["src"], "rtsp://admin:pw-one@192.0.2.2:554/onvif1")
         encoded = next(c for c in added if c["name"] == "cam02_main")["src"]
-        self.assertTrue(encoded.startswith("ffmpeg:rtsp://127.0.0.1:") and
-                        encoded.endswith("/cam02_main_raw#video=copy#audio=aac#raw=-ar 48000 -ac 1"))
-        self.assertNotIn("pw-one", encoded, "the encoder's address never carries the login")
+        self.assertEqual(encoded, [
+            f"rtsp://127.0.0.1:{r.port}/cam02_main_raw?video=h264,h265",
+            f"ffmpeg:rtsp://127.0.0.1:{r.port}/cam02_main_raw?audio#audio=aac#raw=-ar 48000 -ac 1",
+        ])
+        self.assertNotIn("pw-one", "".join(encoded), "the encoder's address never carries the login")
         sd = next(c for c in added if c["name"] == "cam02_live_sd")["src"]
         self.assertEqual(sd, [
             f"rtsp://127.0.0.1:{r.port}/cam02_sub?video=h264,h265",

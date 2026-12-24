@@ -48,7 +48,15 @@ MAX_EVENTS = 50
 TERMINATE_GRACE_S = 30.0       # SIGINT lets FFmpeg close the open segment; SIGKILL follows
 AUDIO_SILENT_SEGMENTS = 2      # this many segments without sound from an audio source restart the child
 AUDIO_RECHECK_S = 300.0        # a run without audio asks again this often whether the main stream has it
-AUDIO_PROBE_S = 20             # how long the audio probe may take; a main stream nobody reads takes about 8 s to open
+AUDIO_PROBE_S = 20             # how long the audio probe may take
+# The joined stream is read this long before it is recorded. A main stream nobody reads takes about
+# 8 s to open. A reader that joins while its tracks are still starting keeps the difference between
+# their first packets as an offset between sound and picture for as long as it stays.
+AUDIO_WARM_S = 20.0
+# A joined run whose segments hold fewer pictures per second than this share of the last
+# picture-only segment is losing them: it ends and the next run goes without sound.
+MIN_PICTURE_RATE_SHARE = 0.5
+MIN_RATE_SEGMENT_S = 5.0       # shorter segments say too little about the rate
 
 
 # The picture of the segment being written must advance within this time, or the child is
@@ -100,7 +108,7 @@ class CameraRecorder:
         failpoint: str | None = None,
         on_publish: Callable[[dict], None] | None = None,
         stall_seconds: float | None = None,
-        audio_source_url: str | None = None,
+        joined_source_url: str | None = None,
         probe_audio: Callable[[str], bool] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -111,17 +119,24 @@ class CameraRecorder:
         loopback = source_url.startswith(("rtsp://127.0.0.1:", "rtsp://localhost:"))
         if not loopback and not source_url.startswith("file:"):
             raise ValueError("the source must be a loopback restreamer, never a camera address")
-        if audio_source_url is not None and not audio_source_url.startswith(("rtsp://127.0.0.1:", "rtsp://localhost:")):
-            raise ValueError("the audio source must be a loopback restreamer, never a camera address")
+        if joined_source_url is not None and not joined_source_url.startswith(("rtsp://127.0.0.1:", "rtsp://localhost:")):
+            raise ValueError("the joined source must be a loopback restreamer, never a camera address")
         self.root = root
         self.camera_id = camera_id
         self.source_url = source_url
-        # The sub stream of a camera often carries no sound; the main stream does. When it is given,
-        # sound is read from it beside the video of the source, timed by the arrival clock of both.
-        self.audio_source_url = audio_source_url
+        # The sub stream of a camera often carries no sound; the main stream does. The joined stream is
+        # the restreamer's: the video of the source and the sound of main in one session. A run starts
+        # with the picture alone, a second reader warms the joined stream, and a run with sound follows.
+        self.joined_source_url = joined_source_url
         self.probe_audio = probe_audio or _has_audio
         self.clock = clock
         self.audio_on_run = False
+        self.sound_ready = False                      # the joined stream is warm: the next run records it
+        self.sound_check_at = 0.0                     # a run without sound asks for it from this time on
+        self.warmer: subprocess.Popen | None = None   # the reader that keeps the joined stream open
+        self.warm_since = 0.0
+        self.picture_rate: float | None = None        # pictures per second of the last picture-only segment
+        self.pictures_lost = False
         self.silent_segments = 0
         # Sound that does not arrive (a track the published segments declare but do not fill, or sound
         # that stops from the sound source): the child is restarted so the input reconnects. The count
@@ -151,25 +166,17 @@ class CameraRecorder:
             # Test source only: a local file read at real-time speed and looped,
             # standing in for a live stream. The restreamer path never uses it.
             inputs = ["-re", "-stream_loop", "-1", "-i", self.source_url[len("file:"):]]
-            audio_map = ["-map", "0:a:0?"]
         else:
-            if audio and self.audio_source_url:
-                # Both inputs are stamped by arrival, so the sound and the picture of one
-                # moment keep their order even though they come from two camera sessions.
-                inputs = ["-use_wallclock_as_timestamps", "1", "-rtsp_transport", "tcp", "-timeout",
-                          str(RTSP_TIMEOUT_US), "-i", self.source_url,
-                          "-use_wallclock_as_timestamps", "1", "-rtsp_transport", "tcp", "-timeout",
-                          str(RTSP_TIMEOUT_US), "-i", self.audio_source_url]
-                audio_map = ["-map", "1:a:0?"]
-            else:
-                inputs = ["-rtsp_transport", "tcp", "-timeout", str(RTSP_TIMEOUT_US), "-i", self.source_url]
-                audio_map = ["-map", "0:a:0?"]
+            # One input either way. Two inputs in one FFmpeg have no common clock: their sound and
+            # picture start wherever each session happens to start.
+            url = self.joined_source_url if audio and self.joined_source_url else self.source_url
+            inputs = ["-rtsp_transport", "tcp", "-timeout", str(RTSP_TIMEOUT_US), "-i", url]
         return [
             self.ffmpeg, "-nostdin", "-v", "error",
             *inputs,
             # Video is copied. Audio is optional: a camera without it still records, and
             # a camera with G.711 gets AAC, which browsers play from MP4.
-            "-map", "0:v:0", *audio_map, "-c:v", "copy", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+            "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
             "-f", "segment", "-segment_time", str(self.segment_seconds),
             "-segment_format", "mp4",
             "-segment_format_options", f"movflags={SEGMENT_MOVFLAGS}",
@@ -207,12 +214,32 @@ class CameraRecorder:
                 if self.audio_on_run:
                     self.silent_segments = 0 if sidecar.get("audio_codec") else self.silent_segments + 1
                 self._check_audio(sidecar)
+                self._check_picture_rate(sidecar)
                 if self.on_publish is not None:
                     self.on_publish(sidecar)
             except media.MediaError as exc:
                 self.stats.quarantined += 1
                 self.stats.last_error = str(exc)
         return offset + complete + 1
+
+    def _check_picture_rate(self, sidecar: dict) -> None:
+        """Compare the pictures of a segment with sound to those of the last segment without it. A
+        picture that loses most of its frames still advances, so the stall check does not see it."""
+        seconds = sidecar.get("duration_ms", 0) / 1000
+        if not self.joined_source_url or seconds < MIN_RATE_SEGMENT_S or "relative_path" not in sidecar:
+            return
+        try:
+            rate = fmp4.scan(self.root / sidecar["relative_path"]).sample_count("video") / seconds
+        except media.MediaError:
+            return
+        if not self.audio_on_run:
+            self.picture_rate = rate
+        elif self.picture_rate and rate < MIN_PICTURE_RATE_SHARE * self.picture_rate:
+            self.pictures_lost = True
+            self.audio_hold_until = self.clock() + AUDIO_RECHECK_S
+            reason = f"segment {sidecar['segment_id']} has {rate:.1f} pictures per second instead of {self.picture_rate:.1f}"
+            LOG.warning("camera %s: %s; video only for %d s", self.camera_id, reason, AUDIO_RECHECK_S)
+            self.stats.events.append(f"{reason}; video only for a while")
 
     def _check_audio(self, sidecar: dict) -> None:
         """A published segment whose audio does not cover its picture (`audio_complete` false): the audio
@@ -299,15 +326,17 @@ class CameraRecorder:
     def _run_child(self, run_id: str, listing: Path, halted: Callable[[], bool]) -> tuple[int | None, str]:
         """One FFmpeg child from start to reaped. Returns (exit code, why): why is "exited",
         "stalled" or "stopped". Whatever happens, the child's group is gone on return."""
-        self.audio_on_run = self._want_audio()
+        self.audio_on_run = self.sound_ready
+        self.sound_ready = False
         self.silent_segments = 0
         self.audio_stalled = False
+        self.pictures_lost = False
         proc = subprocess.Popen(
             self._command(run_id, listing, audio=self.audio_on_run),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             start_new_session=True,
         )
-        checked = self.clock()
+        began = self.clock()
         errors: collections.deque = collections.deque(maxlen=STDERR_LINES)
         reader = threading.Thread(target=self._drain, args=(proc.stderr, errors), daemon=True,
                                   name=f"stderr-{self.camera_id}")
@@ -333,6 +362,8 @@ class CameraRecorder:
                 picture = self._picture(run_id)
                 if picture is not None and picture != last_picture:
                     last_picture, last_picture_change = picture, now
+                    if self.audio_on_run and picture[1] is not None:
+                        self._stop_warming()   # this run holds the joined stream open now
                 elif picture is not None and now - last_picture_change > self.video_stall_seconds:
                     why = "video stalled"
                     break
@@ -342,18 +373,26 @@ class CameraRecorder:
                 if self.audio_stalled:
                     why = "audio stalled"
                     break
-                if self.audio_source_url and not self.audio_on_run and self.clock() - checked >= AUDIO_RECHECK_S:
-                    checked = self.clock()
-                    if self._want_audio():   # the main stream has sound again: a run with it replaces this one
-                        why = "sound changed"
-                        break
+                if self.pictures_lost:
+                    why = "pictures lost"
+                    break
+                if self.joined_source_url and not self.audio_on_run and self._sound_arrived():
+                    why = "sound ready"
+                    break
             if proc.poll() is None and why == "exited":   # the loop ended on the deadline or a stop
                 why = "stopped"
             self._terminate(proc)
             offset = self._publish_listed(listing, offset)
             self._note_picture_stall(why)
+            if self.audio_on_run:
+                # The next run warms the joined stream again. One that ended by itself soon after it
+                # started waits longer, so a broken joined stream does not cut the picture every time.
+                failed = why == "exited" and self.clock() - began < SUPERVISE_RESET_S
+                self.sound_check_at = self.clock() + (AUDIO_RECHECK_S if failed else 0.0)
         finally:
             self._terminate(proc)   # any exit path, including an exception from publication
+            if not self.sound_ready:
+                self._stop_warming()
             reader.join(timeout=5)
             if proc.stderr is not None:
                 proc.stderr.close()
@@ -394,19 +433,53 @@ class CameraRecorder:
             self.video_stalls = 0
             self.stats.events.append("picture stalled with sound; next run without sound")
 
+    def _open_warmer(self) -> subprocess.Popen:
+        """A reader of the joined stream that keeps nothing: it holds the restreamer's sources open."""
+        return subprocess.Popen(
+            [self.ffmpeg, "-nostdin", "-v", "quiet", "-rtsp_transport", "tcp", "-timeout", str(RTSP_TIMEOUT_US),
+             "-i", self.joined_source_url, "-map", "0", "-c", "copy", "-f", "null", "-"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+    def _stop_warming(self) -> None:
+        warmer, self.warmer = self.warmer, None
+        if warmer is None:
+            return
+        if warmer.poll() is None:
+            warmer.kill()   # it writes nothing, so there is nothing to close
+        warmer.wait()
+
+    def _sound_arrived(self) -> bool:
+        """Asked on every poll of a run without sound. Opens the warming reader when the time has come,
+        and AUDIO_WARM_S later says whether the joined stream has sound. The picture is recorded
+        meanwhile. On True the reader stays open until the next run has read its first pictures."""
+        now = self.clock()
+        if self.warmer is None:
+            if now >= max(self.sound_check_at, self.audio_hold_until):
+                self.warmer, self.warm_since = self._open_warmer(), now
+            return False
+        running = self.warmer.poll() is None
+        if running and now - self.warm_since < AUDIO_WARM_S:
+            return False
+        if running and self._want_audio():
+            self.sound_ready = True
+            return True
+        self._stop_warming()
+        self.sound_check_at = self.clock() + AUDIO_RECHECK_S
+        return False
+
     def _want_audio(self) -> bool:
-        """Read the sound from the audio source when it has any; the picture never waits for it."""
-        if not self.audio_source_url or self.clock() < self.audio_hold_until:
+        """Whether the joined stream has sound right now."""
+        if not self.joined_source_url or self.clock() < self.audio_hold_until:
             return False
         try:
-            return bool(self.probe_audio(self.audio_source_url))
+            return bool(self.probe_audio(self.joined_source_url))
         except Exception:   # a probe that cannot run means no sound this time, never no picture
             return False
 
     def _sound_changed(self) -> bool:
         """True when a run with sound has gone silent for several segments: it ends and the next
         run asks for the sound again. (A run without sound asks on its own recheck interval.)"""
-        if self.audio_source_url and self.audio_on_run and self.silent_segments >= AUDIO_SILENT_SEGMENTS:
+        if self.joined_source_url and self.audio_on_run and self.silent_segments >= AUDIO_SILENT_SEGMENTS:
             return self._audio_restart("sound stopped from the sound source")
         return False
 
@@ -454,6 +527,13 @@ class CameraRecorder:
         def halted() -> bool:
             return time.monotonic() >= deadline or (stop is not None and stop.is_set())
 
+        try:
+            return self._run_until(halted, deadline, stop, backoff)
+        finally:
+            self._stop_warming()
+
+    def _run_until(self, halted: Callable[[], bool], deadline: float, stop: threading.Event | None,
+                   backoff: float) -> Stats:
         while not halted():
             run_id = uuid.uuid4().hex[:12]
             listing = self.staging / f"{run_id}.csv"
@@ -471,6 +551,9 @@ class CameraRecorder:
                 # over. Consecutive short-lived children keep doubling up to BACKOFF_MAX_S.
                 backoff = BACKOFF_START_S
             self.stats.restarts += 1
+            if why == "sound ready":   # a planned change of source, not a failure: nothing to wait for
+                self.stats.events.append("the joined stream has sound; recording it")
+                continue
             self.stats.events.append(f"ffmpeg {why} (code {code}); restart in {backoff:.0f}s")
             wait = min(backoff, max(0.0, deadline - time.monotonic()))
             if stop is not None:

@@ -1,5 +1,5 @@
-"""The 24/7 recording of a sub stream takes its sound from the main stream (the sub has none),
-and restarts when that sound stops. The FFmpeg command and the decisions are checked here; a live
+"""The 24/7 recording of a sub stream takes its sound from the restreamer's joined stream (the sub
+has none) once that stream is warm, and restarts when that sound stops. The FFmpeg command and the decisions are checked here; a live
 camera checks the rest on the runtime."""
 
 import io
@@ -18,13 +18,13 @@ sys.path.insert(0, str(ROOT / "tests"))
 from picket_storage import recorder  # noqa: E402
 
 SUB = "rtsp://127.0.0.1:8554/cam01_sub"
-MAIN = "rtsp://127.0.0.1:8554/cam01_main"
+JOINED = "rtsp://127.0.0.1:8554/cam01_live_sd"
 INSTANCE = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
 
 
 def make(root: Path, **kw) -> recorder.CameraRecorder:
     (root / ".staging").mkdir(parents=True, exist_ok=True)
-    options = {"audio_source_url": MAIN, **kw}
+    options = {"joined_source_url": JOINED, **kw}
     return recorder.CameraRecorder(root=root, camera_id="cam01", source_url=SUB, instance_id=INSTANCE, **options)
 
 
@@ -95,6 +95,22 @@ class ScriptedProbe:
         return self.answer(self.clock.now)
 
 
+class Warmer:
+    """Stands in for the reader that keeps the joined stream open."""
+
+    def __init__(self) -> None:
+        self.code = None
+
+    def poll(self):
+        return self.code
+
+    def kill(self) -> None:
+        self.code = -9
+
+    def wait(self, timeout=None):
+        return self.code
+
+
 def inputs_of(command: list[str]) -> list[str]:
     return [command[i + 1] for i, a in enumerate(command) if a == "-i"]
 
@@ -109,14 +125,12 @@ class Command(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
 
-    def test_with_sound_the_main_stream_is_a_second_input_timed_by_arrival(self) -> None:
+    def test_with_sound_the_joined_stream_is_the_only_input(self) -> None:
         rec = make(self.root)
         cmd = rec._command("run1", self.root / "run1.csv", audio=True)
-        inputs = [i for i, a in enumerate(cmd) if a == "-i"]
-        self.assertEqual([cmd[i + 1] for i in inputs], [SUB, MAIN])
-        self.assertEqual(cmd.count("-use_wallclock_as_timestamps"), 2, "both inputs are stamped by arrival")
-        maps = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-map"]
-        self.assertEqual(maps, ["0:v:0", "1:a:0?"], "video from the sub, sound from the main, the sound optional")
+        self.assertEqual(inputs_of(cmd), [JOINED])
+        self.assertNotIn("-use_wallclock_as_timestamps", cmd, "arrival times cost most of the pictures")
+        self.assertEqual(maps_of(cmd), ["0:v:0", "0:a:0?"], "the sound is optional")
         self.assertIn("aac", cmd)
 
     def test_without_sound_the_command_is_the_sub_stream_alone(self) -> None:
@@ -128,7 +142,7 @@ class Command(unittest.TestCase):
 
     def test_a_sound_source_outside_the_loopback_is_refused(self) -> None:
         with self.assertRaises(ValueError):
-            make(self.root, audio_source_url="rtsp://192.0.2.1:554/onvif1")
+            make(self.root, joined_source_url="rtsp://192.0.2.1:554/onvif1")
 
 
 class Probe(unittest.TestCase):
@@ -136,19 +150,19 @@ class Probe(unittest.TestCase):
         from unittest import mock
         done = mock.Mock(returncode=0, stdout="audio\n")
         with mock.patch.object(recorder.subprocess, "run", return_value=done) as run:
-            self.assertTrue(recorder._has_audio(MAIN))
+            self.assertTrue(recorder._has_audio(JOINED))
         argv = run.call_args.args[0]
         self.assertEqual(argv[argv.index("-analyzeduration") + 1], "1000000")
         self.assertEqual(argv[argv.index("-probesize") + 1], "100000")
         # A main stream that nobody reads opens in about 8 s; the limit leaves room for that.
         self.assertGreaterEqual(run.call_args.kwargs["timeout"], 20)
-        self.assertEqual(argv[-1], MAIN)
+        self.assertEqual(argv[-1], JOINED)
 
     def test_a_probe_without_an_audio_track_or_with_an_error_is_false(self) -> None:
         from unittest import mock
         for done in (mock.Mock(returncode=0, stdout=""), mock.Mock(returncode=1, stdout="audio\n")):
             with mock.patch.object(recorder.subprocess, "run", return_value=done):
-                self.assertFalse(recorder._has_audio(MAIN))
+                self.assertFalse(recorder._has_audio(JOINED))
 
 
 class Decisions(unittest.TestCase):
@@ -207,11 +221,14 @@ class Runs(unittest.TestCase):
     def rec(self, probe, **kw) -> recorder.CameraRecorder:
         rec = make(self.root, probe_audio=probe, clock=self.clock, **kw)
         rec._terminate = end_child
+        self.warmers = []
+        rec._open_warmer = lambda: self.warmers.append(Warmer()) or self.warmers[-1]
         rec.staging.mkdir(parents=True, exist_ok=True)
         return rec
 
     def test_a_run_with_sound_restarts_after_the_silent_segment_limit(self) -> None:
         rec = self.rec(lambda url: True)
+        rec.sound_ready = True
         listing = rec.staging / "run1.csv"
         written = []
 
@@ -230,32 +247,69 @@ class Runs(unittest.TestCase):
             code, why = rec._run_child("run1", listing, lambda: self.clock.now >= 1000.0)
         self.assertEqual(rec.stats.published, recorder.AUDIO_SILENT_SEGMENTS, "restart right after the limit")
         self.assertLess(self.clock.now, recorder.AUDIO_RECHECK_S, "the restart came from silence, not the recheck")
-        self.assertIn(MAIN, inputs_of(self.children.commands[0]), "the run began with sound")
+        self.assertIn(JOINED, inputs_of(self.children.commands[0]), "the run began with sound")
         self.assertTrue(any(e.startswith("sound stopped from the sound source; restart") for e in rec.stats.events))
 
-    def test_after_the_recheck_a_stream_that_gains_audio_is_recorded_with_aac(self) -> None:
-        probe = ScriptedProbe(self.clock, lambda now: now >= recorder.AUDIO_RECHECK_S)
+    def test_the_picture_is_recorded_while_the_joined_stream_warms_and_the_sound_follows(self) -> None:
+        probe = ScriptedProbe(self.clock, lambda now: True)
         rec = self.rec(probe)
         stop = threading.Event()
-        # The second child is the audio run: it starts after the recheck found sound, and ends the test.
         self.children.on_start = lambda child: stop.set() if len(self.children.children) == 2 else None
-        with mock.patch.object(recorder, "BACKOFF_START_S", 0.0):
-            rec.run(run_seconds=10**9, stop=stop)
-        self.assertEqual(len(probe.times), 3, "at the start, at the recheck, and at the audio restart")
-        self.assertEqual(probe.times[0], 0.0)
-        self.assertTrue(recorder.AUDIO_RECHECK_S <= probe.times[1] < recorder.AUDIO_RECHECK_S + 1.0)
+        rec.run(run_seconds=10**9, stop=stop)
         first, second = self.children.commands
-        self.assertNotIn(MAIN, inputs_of(first), "the first run had no sound")
-        self.assertEqual(inputs_of(second), [SUB, MAIN])
-        self.assertEqual(maps_of(second), ["0:v:0", "1:a:0?"])
+        self.assertEqual(inputs_of(first), [SUB], "the picture does not wait for the sound")
+        self.assertEqual(inputs_of(second), [JOINED])
         self.assertEqual(second[second.index("-c:a") + 1], "aac", "the sound is recorded as AAC")
-        self.assertEqual(rec.stats.restarts, 1)
+        self.assertEqual(len(probe.times), 1)
+        self.assertTrue(recorder.AUDIO_WARM_S <= probe.times[0] < recorder.AUDIO_WARM_S + 1.0)
+        self.assertLess(self.clock.now, recorder.AUDIO_WARM_S + 1.0, "no backoff before the change")
+        self.assertEqual([w.code for w in self.warmers], [-9], "the warming reader is gone after the run")
 
-    def test_no_recheck_before_the_interval_has_passed(self) -> None:
-        probe = ScriptedProbe(self.clock, lambda now: False)
+    def test_the_warming_reader_stays_until_the_run_with_sound_has_pictures(self) -> None:
+        rec = self.rec(lambda url: True)
+        rec.warmer = warmer = Warmer()
+        rec.sound_ready = True
+        seen = []
+
+        def picture(run_id):
+            seen.append(warmer.code)
+            return None if self.clock.now < 5.0 else ("a.mp4", self.clock.now)
+
+        rec._picture = picture
+        rec._run_child("run1", rec.staging / "run1.csv", lambda: self.clock.now >= 10.0)
+        self.assertIsNone(seen[int(4.0 / 0.2)], "still open before the first pictures")
+        self.assertEqual(seen[-1], -9)
+
+    def test_a_stream_without_sound_is_asked_again_after_the_interval(self) -> None:
+        probe = ScriptedProbe(self.clock, lambda now: now >= recorder.AUDIO_RECHECK_S)
         rec = self.rec(probe)
-        rec._run_child("run1", rec.staging / "run1.csv", lambda: self.clock.now >= recorder.AUDIO_RECHECK_S - 1.0)
-        self.assertEqual(probe.times, [0.0], "one probe at the start and none until the interval is over")
+        code, why = rec._run_child("run1", rec.staging / "run1.csv", lambda: self.clock.now >= 10**4)
+        self.assertEqual(why, "sound ready")
+        self.assertEqual(len(probe.times), 2)
+        self.assertGreaterEqual(probe.times[1] - probe.times[0], recorder.AUDIO_RECHECK_S + recorder.AUDIO_WARM_S - 1.0)
+        self.assertEqual(self.warmers[0].code, -9, "nothing holds the main stream between the questions")
+
+    def test_a_warming_reader_that_ends_means_no_sound_for_now(self) -> None:
+        probe = ScriptedProbe(self.clock, lambda now: True)
+        rec = self.rec(probe)
+
+        def ended():
+            warmer = Warmer()
+            warmer.code = 1
+            return warmer
+
+        rec._open_warmer = ended
+        rec._run_child("run1", rec.staging / "run1.csv", lambda: self.clock.now >= 60.0)
+        self.assertEqual(probe.times, [])
+        self.assertGreater(rec.sound_check_at, recorder.AUDIO_RECHECK_S - 1.0)
+
+    def test_a_run_with_sound_that_ends_at_once_is_not_tried_again_soon(self) -> None:
+        rec = self.rec(lambda url: True)
+        rec.sound_ready = True
+        self.clock.on_sleep = lambda now: end_child(self.children.children[-1]) if now >= 3.0 else None
+        code, why = rec._run_child("run1", rec.staging / "run1.csv", lambda: False)
+        self.assertEqual(why, "exited")
+        self.assertGreater(rec.sound_check_at, recorder.AUDIO_RECHECK_S)
 
     def test_a_probe_that_times_out_is_no_sound_for_that_run(self) -> None:
         rec = make(self.root)   # the real ffprobe probe
@@ -270,13 +324,11 @@ class Runs(unittest.TestCase):
         probe = ScriptedProbe(self.clock, broken)
         rec = self.rec(probe)
         code, why = rec._run_child("run1", rec.staging / "run1.csv",
-                                   lambda: self.clock.now >= recorder.AUDIO_RECHECK_S + 1.0)
+                                   lambda: self.clock.now >= recorder.AUDIO_RECHECK_S)
         self.assertEqual(why, "stopped", "no exception, the run ends at its deadline")
         self.assertFalse(rec.audio_on_run)
-        self.assertEqual(len(probe.times), 2, "one probe at the start and one at the recheck")
-        self.assertEqual(probe.times[0], 0.0)
-        self.assertGreaterEqual(probe.times[1], recorder.AUDIO_RECHECK_S)
-        self.assertNotIn(MAIN, inputs_of(self.children.commands[0]))
+        self.assertEqual(len(probe.times), 1)
+        self.assertNotIn(JOINED, inputs_of(self.children.commands[0]))
 
 
 if __name__ == "__main__":
