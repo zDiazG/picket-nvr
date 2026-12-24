@@ -4,7 +4,6 @@ The storage client is a fake that returns one fixed coverage answer. The layout 
 so no media file or TLS connection is needed; byte ranges are not under test here."""
 
 import asyncio
-import re
 
 from picket_hub.archive import Archive, Layout, hls_playlist, parse_utc
 

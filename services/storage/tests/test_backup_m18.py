@@ -19,7 +19,7 @@ import tarfile
 import tempfile
 import threading
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 

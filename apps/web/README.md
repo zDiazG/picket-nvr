@@ -109,8 +109,11 @@ the ones the hub accepts today. An admin sees every camera without grants.
 - One tile per camera the user may watch (`view_live`). Each tile creates a live session
   (`POST /cameras/{id}/live`) and deletes it when the tile unmounts.
 - Video plays with Media Source Extensions from the session's `live.mp4` (`src/lib/mse.ts`).
-  The picture stays about one second behind the newest frame and jumps forward when it is
-  three seconds behind.
+  It detects the end of the cached GOP burst when buffered growth returns near real-time over
+  a 100 ms window, with a one-second startup cap. It then seeks once to one second behind the
+  newest frame when it is more than 1.5 seconds behind. Later drift jumps when it exceeds three
+  seconds. During an SD to HD handoff, `LiveView` owns the HD alignment seek; the HD MSE pipeline
+  suppresses automatic seeks until the handoff finishes.
 - HLS (hls.js) plays the session's `index.m3u8` instead when the browser has no MSE, the
   codec is not H.264, the stream fails before it starts, or it fails again after three
   reconnects.
@@ -246,6 +249,8 @@ to the hub use UTC.
   `POST /cameras/{id}/presets`; each preset has a Delete action (`DELETE /cameras/{id}/presets/{preset_id}`).
   Both show only to a user with the `ptz` action. A refusal, such as a full preset list, shows in the panel.
 - A press sends one move at speed 0.25 for 800 ms (`duration_ms`). The camera stops by itself.
+  Presses go out one at a time: the next one waits for the answer to the one before. At most two wait, a press in
+  another direction or Stop drops them, and one that waited over 4 s is not sent.
   The Stop button sends `stop`. Releasing the press sends nothing.
 - Each press needs a control lease (`POST /cameras/{id}/ptz/control`), which the page renews
   before it expires. Each command carries an increasing sequence, so a delayed command cannot
@@ -648,11 +653,6 @@ files wrongly without saying so.
 
 ## Contract gaps (hub.openapi.yaml 0.9.0)
 
-- Live view. The live session answer is the session's status (`connect_path`) and carries
-  `playlist_path`, the HLS playlist. The player takes `playlist_path` and uses `connect_path`
-  only when the answer has no `playlist_path` (`liveManifestPath` in
-  `src/components/LiveView.tsx`). The `live.mp4` stream is used only when the manifest path ends
-  in `index.m3u8`.
 - `UserSettings` (`PUT /me/settings`) holds a theme, a scale, a density, the camera layout and animation
   switches, and it refuses other fields. The side menu choice therefore lives in this browser, per user
   (`src/lib/sidebar.ts`). A field for it in the contract would let the choice follow the user
@@ -676,7 +676,8 @@ Open:
 
 - Firefox and mobile Chrome.
 - Live view on a physical camera, including live sound.
-- PTZ on a real camera. PTZ has not moved a real camera.
+- The PTZ pad end to end on a real camera since a move became fixed steps. The node's steps were
+  measured on one.
 - Manual recording, clip playback and the Media page against a hub with a camera.
 
 The shell and the pages beyond live and recordings are checked by unit tests against a stubbed

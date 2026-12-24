@@ -1021,7 +1021,8 @@ paths:
         client (ADR-0030). A move ends at its duration even if no stop arrives: the node
         sends the duration to the camera as the ONVIF timeout and also stops the camera
         itself when the time is up, when a stop or a newer command for that camera
-        arrives, and when the node shuts down. One command runs per camera at a time; a
+        arrives, and when the node shuts down. A camera with the profile timed-step-ptz gets
+        a number of fixed steps for the duration instead, and no stop. One command runs per camera at a time; a
         newer move replaces the running one. Commands carry a Hub-issued lease and an
         increasing sequence. The node records the newest lease and sequence before it
         contacts the camera, so an older move arriving after a newer stop is refused.
@@ -1565,10 +1566,11 @@ components:
     PtzProfile:
       description: >
         Named PTZ behavior profile. standard follows the ONVIF specification. timed-step-ptz
-        is for cameras whose firmware drops calls that come too close together, wants
-        WS-Addressing on ContinuousMove, stops with a zero-velocity move, honours moves of
-        about one second at most and needs a pause after a stop. The node refuses any other
-        value with 400 invalid_field.
+        is for cameras that turn one fixed step per ContinuousMove, whatever its speed and
+        duration, drop a command that comes too soon after the last one and want
+        WS-Addressing. The node turns the duration into steps (one per 400 ms, two at most),
+        spaces them, sends no stop, and adds steps after a change of tilt direction for the
+        slack in the gears. The node refuses any other value with 400 invalid_field.
       enum: [standard, timed-step-ptz]
     Profile:
       description: >

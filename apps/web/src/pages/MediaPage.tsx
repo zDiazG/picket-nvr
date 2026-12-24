@@ -7,8 +7,6 @@ import { useT } from '../i18n/index.ts';
 import { useResource } from '../lib/resource.ts';
 import type { Camera } from '../api/types.ts';
 
-export { continuousLayout, type ContinuousLayout } from '../hooks/useMediaBrowser.ts';
-
 /**
  * Every clip file of the cameras you may see, newest first, grouped by day. Filters pick the
  * cameras, the kind and how far back to look. The archive grant of a camera shows all of its

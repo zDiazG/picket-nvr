@@ -1,6 +1,5 @@
 import http.server
 import json
-import re
 import sys
 import threading
 import unittest
@@ -9,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from harness.emergency_env import EmergencyCase, IP, ORIGIN, PASSWORD, cookie_of, make_request  # noqa: E402
+from harness.emergency_env import EmergencyCase, IP, PASSWORD, cookie_of, make_request  # noqa: E402
 from picket_storage.emergency import CSP, RestreamerProxy, SECURITY_HEADERS  # noqa: E402
 from picket_storage.emergency.segments import parse_range  # noqa: E402
 

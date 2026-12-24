@@ -315,7 +315,10 @@ may move it. Admins may move every camera that supports PTZ.
    Zoom in and Zoom out appear when the camera supports zoom.
 4. Select **Stop** to stop the camera at once.
 
-Each press moves the camera for a short fixed time, then the camera stops.
+Each press moves the camera for a short fixed time, then the camera stops. If you press faster than
+the camera turns, up to two presses wait for their turn. A press in another direction, or **Stop**,
+cancels the waiting ones. On some cameras the first tilt after a change of direction takes a few
+seconds to show.
 
 Pad controls:
 
@@ -421,7 +424,8 @@ Admins can change a camera on its page under **Cameras**:
   - **PTZ behavior** offers **Standard (ONVIF)**, where a move runs for the time requested, and **Timed
     steps**. The select shows the stored behavior when the storage node reports one. Without one, it
     starts at **No change**. Choose timed steps only for a camera that drops or ignores PTZ commands sent
-    in quick succession. Timed steps cut each move to one second and space the commands apart.
+    in quick succession, or that turns the same small amount whatever the speed. Each press is then two
+    steps of the camera, about a fifth of the picture.
 - **Address**: a change of port or path keeps the stored login. A change of host needs the camera
   login, and the page asks for it when the save is refused. The stored login is never sent to a new host.
 - **Camera login**: type a new user name and password, then select **Change login**. The stored

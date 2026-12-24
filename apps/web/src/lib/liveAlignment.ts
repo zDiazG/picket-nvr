@@ -1,3 +1,5 @@
+export const LIVE_EDGE_SECONDS = 1;
+
 /** How far the playhead trails the most recent buffered live frame. */
 export function distanceFromLiveEdge(video: HTMLVideoElement): number | null {
   const ranges = video.buffered;

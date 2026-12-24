@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from picket_hub import live as live_module
 from picket_hub.config import LiveConfig
 from picket_hub.live import LiveManager, LiveSession
 from tests.test_live_feed import FakeResponse, FakeStorage

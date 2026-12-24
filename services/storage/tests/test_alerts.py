@@ -9,7 +9,6 @@ executable that records its arguments, so no desktop notification is shown.
 from __future__ import annotations
 
 import io
-import json
 import os
 import shutil
 import stat

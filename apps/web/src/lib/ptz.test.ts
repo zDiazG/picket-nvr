@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MOVE_MS, PRESS_SPEED, createPtzPulse, readPtzView, writePtzView, type PtzCommandDraft } from './ptz.ts';
+import { MAX_WAITING, MOVE_MS, PRESS_EXPIRES_MS, PRESS_SPEED, createPtzPulse, readPtzView, writePtzView, type PtzCommandDraft } from './ptz.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -49,6 +49,90 @@ describe('createPtzPulse', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(send).toHaveBeenCalledTimes(2);
     expect(onError).toHaveBeenCalledWith(failure);
+  });
+
+  describe('presses faster than the camera', () => {
+    const LEFT = { pan: -PRESS_SPEED, tilt: 0, zoom: 0 };
+    const RIGHT = { pan: PRESS_SPEED, tilt: 0, zoom: 0 };
+    /** A sender whose answers the test gives one by one. */
+    function slow() {
+      const calls: { cmd: PtzCommandDraft; ok: () => Promise<void>; fail: (e: unknown) => Promise<void> }[] = [];
+      const send = (cmd: PtzCommandDraft) =>
+        new Promise<void>((ok, fail) => {
+          calls.push({
+            cmd,
+            ok: async () => { ok(); await vi.advanceTimersByTimeAsync(0); },
+            fail: async (e) => { fail(e); await vi.advanceTimersByTimeAsync(0); },
+          });
+        });
+      return { calls, send, pans: () => calls.map((c) => (c.cmd.action === 'move' ? c.cmd.pan : c.cmd.action)) };
+    }
+
+    it('sends them one at a time, so none overtakes and cancels the one before', async () => {
+      const { calls, send, pans } = slow();
+      const pulse = createPtzPulse(send, () => {});
+      pulse.press(LEFT);
+      pulse.press(LEFT);
+      expect(pans()).toEqual([-0.25]);
+      await calls[0]?.ok();
+      expect(pans()).toEqual([-0.25, -0.25]);
+    });
+
+    it('keeps only a few waiting, however often the button is tapped', async () => {
+      const { calls, send } = slow();
+      const pulse = createPtzPulse(send, () => {});
+      for (let i = 0; i < 10; i++) pulse.press(LEFT);
+      for (let i = 0; i < 10; i++) await calls[i]?.ok();
+      expect(calls).toHaveLength(1 + MAX_WAITING);
+    });
+
+    it('turns at once: a press the other way replaces the waiting ones', async () => {
+      const { calls, send, pans } = slow();
+      const pulse = createPtzPulse(send, () => {});
+      pulse.press(LEFT);
+      pulse.press(LEFT);
+      pulse.press(LEFT);
+      pulse.press(RIGHT);
+      await calls[0]?.ok();
+      await calls[1]?.ok();
+      expect(pans()).toEqual([-0.25, 0.25]);
+    });
+
+    it('drops a press that waited too long behind a slow one', async () => {
+      const { calls, send, pans } = slow();
+      const pulse = createPtzPulse(send, () => {});
+      pulse.press(LEFT);
+      pulse.press(LEFT);
+      await vi.advanceTimersByTimeAsync(PRESS_EXPIRES_MS + 1);
+      await calls[0]?.ok();
+      expect(pans()).toEqual([-0.25]);
+      pulse.press(RIGHT);
+      expect(pans()).toEqual([-0.25, 0.25]);
+    });
+
+    it('Stop goes out at once, drops the waiting presses and hides the refusal of the overtaken move', async () => {
+      const { calls, send, pans } = slow();
+      const onError = vi.fn();
+      const pulse = createPtzPulse(send, onError);
+      pulse.press(LEFT);
+      pulse.press(LEFT);
+      pulse.halt();
+      expect(pans()).toEqual([-0.25, 'stop']);
+      await calls[0]?.fail(new Error('stale'));
+      expect(pans()).toEqual([-0.25, 'stop']);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('a failed move is reported once and drops the waiting ones', async () => {
+      const { calls, send } = slow();
+      const onError = vi.fn();
+      const pulse = createPtzPulse(send, onError);
+      pulse.press(LEFT);
+      pulse.press(LEFT);
+      await calls[0]?.fail(new Error('down'));
+      expect(calls).toHaveLength(1);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('reports a failed move', async () => {

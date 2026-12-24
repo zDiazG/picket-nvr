@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.conftest import PASSWORD, make_config, running
+from tests.conftest import make_config, running
 
 
 @pytest.fixture

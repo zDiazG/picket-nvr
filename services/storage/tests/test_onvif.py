@@ -186,7 +186,7 @@ class Ptz(Base):
         c.ptz_stop("profile_main")
         move, stop = cam.ptz_log
         self.assertEqual(move[2:4], (0.5, -0.25))
-        self.assertEqual(stop[:4], ("ContinuousMove", "profile_main", 0.0, 0.0))
+        self.assertEqual(stop, ("Stop", "profile_main"))
 
     def test_presets_and_goto(self) -> None:
         cam = self.camera()
@@ -316,12 +316,6 @@ class Quirks(Base):
         client(cam, ptz_profile="timed-step-ptz").ptz_continuous_move("profile_main", pan=0.5)
         self.assertEqual(cam.ptz_log[-1][0], "ContinuousMove")
 
-    def test_profile_with_zero_velocity_stop_never_calls_stop(self) -> None:
-        cam = self.camera()
-        client(cam, ptz_profile="timed-step-ptz").ptz_stop("profile_main")
-        self.assertNotIn("Stop", cam.onvif_calls)
-        self.assertEqual(cam.ptz_log[-1][0], "ContinuousMove")
-
     def test_min_interval_spaces_calls(self) -> None:
         cam = self.camera()
         waits: list[float] = []
@@ -334,83 +328,46 @@ class Quirks(Base):
         self.assertEqual(len(waits), 1)
         self.assertAlmostEqual(waits[0], 0.4, places=2)
 
-    def test_a_timed_step_move_right_after_a_stop_waits_until_the_camera_takes_moves_again(self) -> None:
-        # The firmware accepts a move sent within about 0.6 s of a stop and then does not move.
-        cam = self.camera()
+    def stepped(self) -> tuple[onvif.OnvifClient, list[float], list[float]]:
+        """A client of the step profile on a clock of its own, that clock and the waits."""
         waits: list[float] = []
         now = [100.0]
-        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, ptz_profile="timed-step-ptz",
+        c = onvif.OnvifClient(self.camera().onvif_address, USER, PASSWORD, ptz_profile="timed-step-ptz",
                               sleep=lambda s: (waits.append(s), now.__setitem__(0, now[0] + s)),
                               clock=lambda: now[0])
-        c.ptz_stop("profile_main")
-        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
-        self.assertAlmostEqual(sum(waits), 0.9, places=2)
-        self.assertEqual(cam.ptz_log[-1][0], "ContinuousMove")
+        return c, now, waits
+
+    def test_a_step_waits_until_the_camera_takes_the_next_one(self) -> None:
+        c, now, waits = self.stepped()
+        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.4)
+        self.assertEqual(waits, [], "the first move goes at once")
+        now[0] += 0.3
+        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.4)
+        self.assertAlmostEqual(sum(waits), 0.6, places=2)
         waits.clear()
         now[0] += 5
-        c.ptz_continuous_move("profile_main", pan=-0.25, seconds=0.8)
-        self.assertEqual(waits, [], "a move long after the stop goes at once")
-
-    def settled_wait(self, stop_kwargs: dict, profile: str = "timed-step-ptz") -> float:
-        cam = self.camera()
-        waits: list[float] = []
-        now = [100.0]
-        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, ptz_profile=profile,
-                              sleep=lambda s: (waits.append(s), now.__setitem__(0, now[0] + s)),
-                              clock=lambda: now[0])
-        c.ptz_stop("profile_main", **stop_kwargs)
-        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
-        return sum(waits)
-
-    def test_the_stop_that_ends_a_timed_move_settles_for_the_profiles_expiry_time(self) -> None:
-        profile = onvif.PTZ_PROFILES["timed-step-ptz"]
-        self.assertEqual(profile.expiry_settle_seconds, 0.8)
-        self.assertAlmostEqual(self.settled_wait({"expired": True}), 0.8, places=2)
-
-    def test_an_operators_stop_keeps_the_full_settle_time(self) -> None:
-        self.assertAlmostEqual(self.settled_wait({}), 0.9, places=2)
-
-    def test_a_profile_without_an_expiry_time_uses_its_stop_time_for_both(self) -> None:
-        onvif.PTZ_PROFILES["test-only"] = onvif.Quirks(stop_settle_seconds=0.5, stop_via_zero_velocity=True)
-        self.addCleanup(onvif.PTZ_PROFILES.pop, "test-only")
-        self.assertAlmostEqual(self.settled_wait({"expired": True}, "test-only"), 0.5, places=2)
-        self.assertAlmostEqual(self.settled_wait({}, "test-only"), 0.5, places=2)
+        c.ptz_continuous_move("profile_main", pan=-0.25, seconds=0.4)
+        self.assertEqual(waits, [], "a move long after the last one goes at once")
 
     def test_take_timing_reports_this_commands_waits_and_then_resets(self) -> None:
-        cam = self.camera()
-        now = [100.0]
-        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, ptz_profile="timed-step-ptz",
-                              sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
-        c.ptz_stop("profile_main")
+        c, now, _ = self.stepped()
+        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.4)
+        c.take_timing()
         now[0] += 0.3
-        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
+        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.4)
         timing = c.take_timing()
         self.assertAlmostEqual(timing["settle"], 0.6, places=2)
         self.assertEqual(timing["interval"], 0.0)
         self.assertEqual(c.take_timing(), {"settle": 0.0, "interval": 0.0, "soap": 0.0})
 
-    def test_other_cameras_do_not_wait_after_a_stop(self) -> None:
+    def test_other_cameras_do_not_wait_between_moves(self) -> None:
         cam = self.camera()
         waits: list[float] = []
         c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, sleep=waits.append, clock=lambda: 100.0)
+        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
         c.ptz_stop("profile_main")
         c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
         self.assertEqual(waits, [])
-
-    def test_the_settle_time_counts_from_the_stop_so_only_the_rest_is_waited(self) -> None:
-        cam = self.camera()
-        waits: list[float] = []
-        now = [100.0]
-        c = onvif.OnvifClient(cam.onvif_address, USER, PASSWORD, ptz_profile="timed-step-ptz",
-                              sleep=lambda s: (waits.append(s), now.__setitem__(0, now[0] + s)),
-                              clock=lambda: now[0])
-        c.ptz_stop("profile_main")
-        now[0] += 0.3   # 0.3 s of the 0.9 s settle time passed before the next move
-        c.ptz_continuous_move("profile_main", pan=0.25, seconds=0.8)
-        self.assertEqual(len(waits), 1)
-        self.assertAlmostEqual(waits[0], 0.6, places=2)
-        self.assertEqual(cam.ptz_log[-2][0:4], ("ContinuousMove", "profile_main", 0.0, 0.0), "the stop was a zero-velocity move")
-        self.assertEqual(cam.ptz_log[-1][2], 0.25)
 
     def test_a_move_longer_than_the_profile_limit_is_cut_to_it(self) -> None:
         cam = self.camera()

@@ -223,10 +223,14 @@ The routes, refusal codes and the emergency page's contract are in the
 
 - A preset recall makes two camera calls: the camera's preset list, then the recall. Recalls
   from the hub and from the emergency page both do this.
-- A move lasts the requested duration, capped at the limit of the camera's PTZ profile. With the `timed-step-ptz` profile, a move sent right
-  after a Stop waits about 0.9 s before the camera starts it, and 0.8 s after the stop the node sends
-  when a timed move runs out (`settle_ms` shows the wait).
+- A move lasts the requested duration, capped at the limit of the camera's PTZ profile. With the
+  `timed-step-ptz` profile, a move is one or two fixed steps, about 1.1 s apart. A move that
+  arrives before the camera is ready waits for the rest of that time (`settle_ms` shows the wait).
   `interval_ms` shows the spacing wait between two camera calls.
+- With the same profile, the first tilt after a change of direction takes about two seconds longer to
+  show: the node first sends two steps that only take up the slack in the camera's gears. The node
+  forgets the last tilt direction when it restarts, so the first tilt after that can go up to two
+  steps too far.
 - Volume: the hub passes at most 10 commands per second per user and camera to the node. An
   accepted command writes one line on the hub and one on the node. A request the hub refuses,
   including one held back by the rate limit, writes one hub line and no node line. A single
@@ -264,7 +268,7 @@ ptz command action=move camera='cam01' ptz_profile=timed-step-ptz request=0c4e9a
   (`ptz_control_expired`, `ptz_control_superseded`, `stale_ptz_command`).
 - `outcome`: `accepted`, `duplicate`, `refused` or `failed`.
 - `duration_ms`: the duration of a move as sent to the camera, after the profile's cap; `-` for other actions.
-- `settle_ms`: time waited for the stop-settle rule of the camera's PTZ profile.
+- `settle_ms`: time waited until a camera that turns in steps takes the next one.
 - `interval_ms`: time waited for the minimum spacing between camera calls.
 - `soap_ms`: time spent in camera SOAP calls. A preset recall counts its preset list as well as
   the recall itself.
@@ -273,7 +277,8 @@ ptz command action=move camera='cam01' ptz_profile=timed-step-ptz request=0c4e9a
   lease, not one stop per press: the browser sends none before a move, and the node sends nothing
   to an idle camera (`soap_ms=0`).
 
-The `picket_storage.emergency.ptz` logger writes one DEBUG line when the timer of a move sends
+The `picket_storage.emergency.ptz` logger writes a WARNING when a later step of a move fails
+(`ptz step failed camera='cam01' left=1 error=OnvifUnavailable`), and one DEBUG line when the timer of a move sends
 its stop: `ptz timer stop camera='cam01' stop=ok soap_ms=18`. The line has no request ID. The
 service prints it only when the logger is set to DEBUG, which the default configuration does not do.
 

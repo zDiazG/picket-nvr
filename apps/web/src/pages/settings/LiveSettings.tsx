@@ -43,6 +43,7 @@ export function LiveSettings() {
       setDraft(null);
       setCustomMode(false);
       setNotice(t('settings.live.saved'));
+      pools.reload(); // the new idle time moves every HD deadline in the table
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {

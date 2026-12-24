@@ -71,6 +71,10 @@ interface Props {
   mediaRef?: (el: HTMLVideoElement | null) => void;
   /** Called for decoded frames, or once on `playing` where frame callbacks are unavailable. */
   onFrame?: (video: HTMLVideoElement) => void;
+  /** Called once when the first live buffer burst has finished startup positioning. */
+  onStartupSettled?: () => void;
+  /** Lets the parent own live edge seeks while profiles are being aligned. */
+  canAutoSeek?: () => boolean;
   /**
    * Called about once a second while playing, with the position in seconds of
    * playlist time and, when the playlist carries EXT-X-PROGRAM-DATE-TIME, the wall
@@ -137,7 +141,7 @@ export function backoffMs(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 15_000);
 }
 
-export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, controls = true, audioId, audioMuted, showAudioControl = true, className, statusMessage, mediaRef, onFrame, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
+export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, controls = true, audioId, audioMuted, showAudioControl = true, className, statusMessage, mediaRef, onFrame, onStartupSettled, canAutoSeek, onTime, onFailure, onStatus, seekAt, onRunEnd }: Props) {
   const tr = useT();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const setVideo = useCallback(
@@ -150,9 +154,9 @@ export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, co
   const [status, setStatus] = useState<PlayerStatus>('loading');
   const [hasPlayed, setHasPlayed] = useState(false);
   // Callbacks change on every render; keep the latest in refs so the stream is not rebuilt.
-  const cb = useRef({ onTime, onFailure, onStatus, onFrame, seekAt, onRunEnd });
+  const cb = useRef({ onTime, onFailure, onStatus, onFrame, onStartupSettled, canAutoSeek, seekAt, onRunEnd });
   useEffect(() => {
-    cb.current = { onTime, onFailure, onStatus, onFrame, seekAt, onRunEnd };
+    cb.current = { onTime, onFailure, onStatus, onFrame, onStartupSettled, canAutoSeek, seekAt, onRunEnd };
   });
   // Audio presence of the stream, keyed by source so a new playlist starts with no answer yet.
   const [codecs, setCodecs] = useState<{ src: string; silent: boolean } | null>(null);
@@ -224,6 +228,13 @@ export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, co
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let mediaRecovered = false;
+    let reportsMseStartup = false;
+    let startupReported = false;
+    const reportStartupSettled = () => {
+      if (startupReported) return;
+      startupReported = true;
+      cb.current.onStartupSettled?.();
+    };
     // Where to resume: the requested instant, then the last wall time the player reported.
     let resumeAt: number | null = cb.current.seekAt ?? null;
     // Set once this attempt has been moved to resumeAt, so the seek runs once per (re)build.
@@ -259,6 +270,7 @@ export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, co
       mediaRecovered = false;
       setHasPlayed(true);
       if (typeof video.requestVideoFrameCallback !== 'function') cb.current.onFrame?.(video);
+      if (live && !reportsMseStartup) reportStartupSettled();
       disarmStall();
       set('playing');
     };
@@ -420,9 +432,13 @@ export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, co
           : null
       : null;
     const beginMse = (url: string) => {
+      reportsMseStartup = true;
+      startupReported = false;
       set(mseRetries === 0 ? 'loading' : 'reconnecting');
       stopMse = startMse(video, url, {
         onReady: play,
+        onStartupSettled: reportStartupSettled,
+        canAutoSeek: () => cb.current.canAutoSeek?.() ?? true,
         onFail: (wasPlaying) => {
           stopMse = null;
           if (disposed) return;
@@ -431,7 +447,11 @@ export function HlsPlayer({ src, live = false, mseOnly = false, muted = live, co
             return;
           }
           if (wasPlaying && mseRetries++ < 3) retryTimer = setTimeout(() => beginMse(url), 500);
-          else start();
+          else {
+            reportsMseStartup = false;
+            startupReported = false;
+            start();
+          }
         },
       });
     };

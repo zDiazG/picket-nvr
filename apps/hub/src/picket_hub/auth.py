@@ -479,11 +479,6 @@ class Accounts:
                               (user.id, camera_id)).fetchall()
         return [r["action"] for r in rows]
 
-    def granted_cameras(self, user: User) -> set[str]:
-        with self.db.connect() as db:
-            rows = db.execute("SELECT DISTINCT camera_id FROM grants WHERE user_id=?", (user.id,)).fetchall()
-        return {r["camera_id"] for r in rows}
-
     def emergency_identity_records(self, camera_ids: set[str]) -> list[dict]:
         """Return active emergency identities without email, display name or Hub sessions."""
         with self.db.connect() as db:
@@ -647,10 +642,6 @@ class Accounts:
                            "ON CONFLICT(media_id) DO UPDATE SET seen=excluded.seen, "
                            "recent_until=MAX(recent_until, excluded.recent_until)",
                            [(m, camera_id, now, (recent_until or {}).get(m, 0)) for m in media_ids])
-
-    def camera_of_media(self, media_id: str) -> str | None:
-        found = self.media_access(media_id)
-        return found[0] if found else None
 
     def media_access(self, media_id: str) -> tuple[str, int] | None:
         """(camera id, time until which the live grant is enough) of a medium the hub has listed."""

@@ -3,7 +3,6 @@ crash; published files are group-readable and never group-writable."""
 
 from __future__ import annotations
 
-import json
 import os
 import stat
 import sys

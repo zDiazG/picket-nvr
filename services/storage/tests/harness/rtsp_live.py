@@ -7,7 +7,8 @@ client sees a live source it can join and leave at any moment, which is what a c
 the restreamer looks like to the recorder. FFmpeg's own RTSP listen mode only accepts a
 publisher, so it cannot play this role.
 
-Bound to 127.0.0.1 on a random port. Video only, one keyframe per second.
+Bound to 127.0.0.1 on a random port, one keyframe per second. Video only, or with ``audio`` an AAC
+tone beside it as a second track, the way the restreamer's joined stream looks.
 """
 
 from __future__ import annotations
@@ -21,8 +22,9 @@ from pathlib import Path
 
 
 class LiveRtspSource:
-    def __init__(self, fps: int = 10, fan_out: bool = False) -> None:
+    def __init__(self, fps: int = 10, fan_out: bool = False, audio: bool = False) -> None:
         self.fps = fps
+        self.audio = audio
         # fan_out: every playing client gets each packet, as with the restreamer. Off, the
         # latest client replaces the previous one.
         self.fan_out = fan_out
@@ -31,6 +33,9 @@ class LiveRtspSource:
         self._udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._udp.bind(("127.0.0.1", 0))
         self._udp.settimeout(0.2)
+        self._udp_audio = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._udp_audio.bind(("127.0.0.1", 0))
+        self._udp_audio.settimeout(0.2)
         self._tcp = socket.socket()
         self._tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._tcp.bind(("127.0.0.1", 0))
@@ -58,18 +63,24 @@ class LiveRtspSource:
             "-g", str(self.fps), "-x264-params", "repeat-headers=1",
             "-f", "rtp", "-sdp_file", str(sdp_file), f"rtp://127.0.0.1:{self._udp.getsockname()[1]}",
         ]
+        if self.audio:
+            at = command.index("-c:v")
+            command[at:at] = ["-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-map", "0:v"]
+            command += ["-map", "1:a", "-c:a", "aac", "-b:a", "48k", "-ac", "1", "-f", "rtp",
+                        "-sdp_file", str(sdp_file), f"rtp://127.0.0.1:{self._udp_audio.getsockname()[1]}"]
         self.ffmpeg = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL)
         for _ in range(100):
-            if sdp_file.exists() and sdp_file.stat().st_size > 0:
+            if sdp_file.exists() and ("m=audio" if self.audio else "m=video") in sdp_file.read_text():
                 break
             threading.Event().wait(0.1)
         text = sdp_file.read_text()
         # The muxer writes no control attribute; the client needs one to set the track up.
-        text = re.sub(r"(m=video [^\r\n]*)", r"\1\r\na=control:streamid=0", text.replace("\r\n", "\n")).replace("\n", "\r\n")
+        text = re.sub(r"(m=video [^\n]*)", r"\1\na=control:streamid=0", text.replace("\r\n", "\n"))
+        text = re.sub(r"(m=audio [^\n]*)", r"\1\na=control:streamid=1", text).replace("\n", "\r\n")
         self.sdp = text
-        for target in (self._relay, self._accept):
-            thread = threading.Thread(target=target, daemon=True)
+        for target, args in ((self._relay, (self._udp, 0)), (self._relay, (self._udp_audio, 2)), (self._accept, ())):
+            thread = threading.Thread(target=target, args=args, daemon=True)
             thread.start()
             self._threads.append(thread)
         return self
@@ -87,14 +98,16 @@ class LiveRtspSource:
             thread.join(timeout=5)
         self._tcp.close()
         self._udp.close()
+        self._udp_audio.close()
         self._tmp.cleanup()
 
     # -- internals ------------------------------------------------------------------------
 
-    def _relay(self) -> None:
+    def _relay(self, source: socket.socket, channel: int) -> None:
+        lead = b"$" + bytes([channel])
         while not self._closing.is_set():
             try:
-                packet = self._udp.recv(65536)
+                packet = source.recv(65536)
             except socket.timeout:
                 continue
             except OSError:
@@ -102,14 +115,14 @@ class LiveRtspSource:
             with self._sink_lock:
                 for extra in list(self._extra):
                     try:
-                        extra.sendall(b"$\x00" + len(packet).to_bytes(2, "big") + packet)
+                        extra.sendall(lead + len(packet).to_bytes(2, "big") + packet)
                     except OSError:
                         self._extra.discard(extra)
                 sink = self._sink
                 if sink is None:
                     continue
                 try:
-                    sink.sendall(b"$\x00" + len(packet).to_bytes(2, "big") + packet)
+                    sink.sendall(lead + len(packet).to_bytes(2, "big") + packet)
                 except OSError:
                     self._sink = None
 
@@ -163,7 +176,8 @@ class LiveRtspSource:
             body = self.sdp.encode()
             extra = f"Content-Type: application/sdp\r\nContent-Base: {self.url}/\r\nContent-Length: {len(body)}\r\n"
         elif method == "SETUP":
-            extra = "Session: 1\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n"
+            pair = "2-3" if lines[0].split(" ")[1].endswith("streamid=1") else "0-1"
+            extra = f"Session: 1\r\nTransport: RTP/AVP/TCP;unicast;interleaved={pair}\r\n"
         elif method == "PLAY":
             extra = "Session: 1\r\nRange: npt=0.000-\r\n"
             self.sessions += 1

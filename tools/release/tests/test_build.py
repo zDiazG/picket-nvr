@@ -5,7 +5,6 @@ import importlib.util
 import io
 import json
 import os
-import re
 import subprocess
 import tarfile
 import tempfile
@@ -210,7 +209,7 @@ class ReleaseBundleTests(unittest.TestCase):
     def test_ref_selects_that_commit_not_the_working_tree(self):
         first = self.commit
         write(self.repo, "contracts/schema.json", '{"type": "v2"}\n')
-        second = commit_all(self.repo, "feat: contracts v2")
+        commit_all(self.repo, "feat: contracts v2")
         old_out = self.root / "old"
         bundle = build.build_bundle(self.repo, first, old_out)
         self.assertEqual(bundle["commit"], first)

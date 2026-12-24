@@ -28,7 +28,7 @@ from .archive import (Archive, Layout, MAX_PLAYLIST_SPAN, MediaFormatError, form
                       parse_utc, video_fragments, video_init)
 from .accounts_api import account_routes
 from .access_journal import JournalError
-from .auth import Accounts, AccountError, Session, Throttle, User, utc
+from .auth import Accounts, Session, Throttle, utc
 from .config import CameraConfig, Config
 from .camera_admin import camera_routes
 from .contract_routes import in_contract

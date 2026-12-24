@@ -410,8 +410,9 @@ the journal; a restore then removes that access, which fails closed.
   Commands carry a lease and increasing sequence; the hub and node reject commands from replaced leases
   and delayed lower sequences. `ptz.move` is audited once per movement start: a move that arrives before
   the previous one would have ended continues it and writes no row; `ptz.stop` and `ptz.preset` are audited each time,
-  and a save or removal of a preset as `ptz.preset_create` or `ptz.preset_delete`. Saves and removals share the
-  move rate limit. Each PTZ call writes one INFO line to the hub log; see the
+  and a save or removal of a preset as `ptz.preset_create` or `ptz.preset_delete`. The row of an accepted
+  move, stop or recall is written after the answer, so a slow disk does not delay the next command. Saves and
+  removals share the move rate limit. Each PTZ call writes one INFO line to the hub log; see the
   [operator guide](../../docs/operator-guide.md#ptz).
 - **Manual capture** (contract 0.9.0, not yet released). `POST`, `GET` and `DELETE /cameras/{id}/capture`
   start, read and stop the camera's manual recording for a user with the live grant. The hub sets the

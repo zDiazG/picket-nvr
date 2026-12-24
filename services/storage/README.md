@@ -389,26 +389,34 @@ minutes. `zoom` is true only when the camera advertises a continuous zoom veloci
 
 A move takes `pan`, `tilt` and `zoom`, each from -1 to 1, not all zero. It also takes
 `duration_ms`, from 1 to 5000. The duration is sent as the ONVIF timeout, so the camera
-ends the move itself. A node timer sends an explicit stop at the same time. A stop, a
+ends the move itself. A node timer sends an explicit stop at the same time (not with `timed-step-ptz`, see below). A stop, a
 newer command or shutdown also ends the move. A PTZ profile can shorten a move; the
 node timer, the audit row and the emergency page's answer then use the shortened time.
 
 A camera picks its PTZ behavior with the `ptz_profile` setting. The `vendor` label is never
 read for behavior. A camera without a `ptz_profile`, or with `standard`, follows the ONVIF
-specification. The profile `timed-step-ptz` is for cameras whose firmware needs these
-workarounds: a move is cut to one second, calls are spaced at least 0.4 seconds apart, a move
-carries WS-Addressing headers, a stop is sent as a move with zero speed, and a move or
-preset recall that comes less than 0.9 seconds after a stop waits for the rest of that time,
-because the camera drops it otherwise. After the stop the node sends itself when a timed move runs
-out, the wait is 0.8 seconds. Both times are fields of the profile (`stop_settle_seconds` and
-`expiry_settle_seconds`). The API takes `ptz_profile` on camera create and
+specification.
+
+The profile `timed-step-ptz` is for cameras that turn one fixed step per move, whatever speed and
+duration they are given. Its values are fields of `Quirks` in `onvif.py`:
+
+- The duration becomes steps: one per 0.4 seconds, two at most. The first is sent before the answer,
+  and a timer sends the second. A newer move or a stop drops the step that is left.
+- A step waits until 0.9 seconds after the camera answered the last one. The camera answers an
+  earlier command and does not perform it.
+- No stop is sent. The camera stops by itself, and it would drop the next move for the stop.
+- After a change of tilt direction, two extra steps take up the slack in the gears.
+- Moves carry WS-Addressing headers, and calls are at least 0.4 seconds apart.
+- A move with both pan and tilt turns the pan only. That is the camera's behavior, not the node's.
+
+The API takes `ptz_profile` on camera create and
 change, and returns it with the camera. The configuration refuses any other name.
 
 Cameras tested with this node:
 
 | Camera | `ptz_profile` | Notes |
 | --- | --- | --- |
-| Yoosee-branded low-cost PTZ camera | `timed-step-ptz` | Ignores PTZ commands after a move longer than one second. |
+| Yoosee-branded low-cost PTZ camera | `timed-step-ptz` | One step is about a tenth of the picture. Tilt gears have one and a half to two steps of slack. |
 
 Each command carries `command_id` (a UUID), `lease_id` (a UUID) and `sequence`.
 A lease starts with a `stop`. That stop reaches the camera only while the camera is

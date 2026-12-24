@@ -41,7 +41,6 @@ credential name of another camera on this node; the secret is not sent again.
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import re
 import secrets

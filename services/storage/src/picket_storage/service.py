@@ -43,7 +43,7 @@ from . import accounts as accounts_module, activity, camera_api, alerts, capture
 from .emergency import EmergencyApp, PtzTarget, mount as emergency_mount
 from .index import DEFAULT_SCRUB_RATE, Index
 from .recorder import CameraRecorder
-from .restreamer import MAX_SOCKET_PATH_BYTES, Restreamer, stream_name
+from .restreamer import MAX_SOCKET_PATH_BYTES, Restreamer, live_stream_name, stream_name
 from .server import ApiServer, Router
 from .state import StateDb
 from .timeutil import format_utc, parse_utc
@@ -257,14 +257,15 @@ class Service:
         restarts only that camera (ADR-0028)."""
         assert self.index is not None, "prepare() first"
         seconds = self.segment_seconds or self.config.segment_seconds
-        # A sub-profile recording takes its sound from the camera's main stream (AAC on the
-        # restreamer); a main-profile recording already has it in its own source.
-        audio = None if camera.is_main or self.source_for else f"rtsp://127.0.0.1:{self.restream_port}/{camera.id}_main"
+        # A sub-profile recording takes its sound from the restreamer's joined stream (sub picture,
+        # main sound as AAC); a main-profile recording already has sound in its own source.
+        joined = (None if camera.is_main or self.source_for
+                  else f"rtsp://127.0.0.1:{self.restream_port}/{live_stream_name(camera, 'sd')}")
         recorder = CameraRecorder(
             root=self.root, camera_id=camera.id, source_url=self.camera_source(camera),
             instance_id=self.config.instance_id, node_id="storage-node", segment_seconds=seconds,
             ffmpeg=self.ffmpeg, profile=camera.sidecar_profile, on_publish=self.index.add_sidecar,
-            audio_source_url=audio)
+            joined_source_url=joined)
         stop = threading.Event()
         if self.stop.is_set():
             stop.set()

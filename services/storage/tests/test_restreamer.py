@@ -87,7 +87,9 @@ class Generation(Base):
         self.assertIn("@192.0.2.21:554/onvif1", text)
         self.assertIn('cam01_live_sd: ["rtsp://127.0.0.1:8554/cam01_sub?video=h264,h265", '
                       '"rtsp://127.0.0.1:8554/cam01_main?audio=aac"]', text)
-        self.assertIn("#audio=aac#raw=-ar 48000 -ac 1", text)
+        self.assertIn('cam01_main: ["rtsp://127.0.0.1:8554/cam01_main_raw?video=h264,h265", '
+                      '"ffmpeg:rtsp://127.0.0.1:8554/cam01_main_raw?audio#audio=aac#raw=-ar 48000 -ac 1"]', text)
+        self.assertNotIn("video=copy", text, "an encoder that also carries the video holds the sound back")
         self.assertNotIn(PASSWORD, text)   # present only percent-encoded
         self.assertIn("s3cr3t%3Apw%2Fwith%40odd%20chars", text)
 
