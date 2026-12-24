@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import storage_stub  # noqa: E402
+from harness.fake_uploader import FakeUploader  # noqa: E402
 from picket_vision import uploader  # noqa: E402
 
 SEGMENT_ID = "01930000-0000-7000-8000-000000000001"
@@ -42,7 +43,7 @@ class Base(unittest.TestCase):
 
 class Fake(Base):
     def test_idempotent_by_id_and_checksum_and_conflict_by_other_checksum(self) -> None:
-        fake = uploader.FakeUploader()
+        fake = FakeUploader()
         first = fake.put_segment(self.file, self.meta())
         again = fake.put_segment(self.file, self.meta())
         self.assertFalse(first.already_present)
@@ -52,7 +53,7 @@ class Fake(Base):
             fake.put_segment(self.file, self.meta())
 
     def test_a_missing_spool_file_is_not_an_outage(self) -> None:
-        fake = uploader.FakeUploader()
+        fake = FakeUploader()
         metadata = self.meta()
         self.file.unlink()
         with self.assertRaises(uploader.SpoolFileMissing):
@@ -60,7 +61,7 @@ class Fake(Base):
         self.assertTrue(fake.ping(), "the link is fine; only the file is gone")
 
     def test_outage_and_lost_answers(self) -> None:
-        fake = uploader.FakeUploader()
+        fake = FakeUploader()
         fake.online = False
         with self.assertRaises(uploader.UploadError):
             fake.put_clip(self.file, self.meta())

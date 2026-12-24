@@ -19,7 +19,8 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from harness import fake_restreamer, storage_stub, synthetic  # noqa: E402
-from picket_vision import config, service, uploader  # noqa: E402
+from harness.fake_uploader import FakeUploader  # noqa: E402
+from picket_vision import config, service  # noqa: E402
 from picket_vision.health_server import _hub_peer  # noqa: E402
 
 
@@ -59,7 +60,7 @@ class Base(unittest.TestCase):
         self.creds.mkdir()
         (self.creds / "camera-cam01").write_text("admin:s3cr3t\n")
         self.source = synthetic.make_camera_like_source(self.base / "src.mkv", seconds=6, fps=10)
-        self.fake = uploader.FakeUploader()
+        self.fake = FakeUploader()
 
     def service(self, mode: str = "all", fallback_after: int = 10, **extra) -> service.Service:
         loaded = config.parse(configuration(self.base, mode, fallback_after))
@@ -271,7 +272,7 @@ class Command(unittest.TestCase):
             data = configuration(base)
             del data["cache"]["path"]
             data["spool"]["path"] = str(base / "state" / "cache" / "spool")
-            svc = service.Service(config.parse(data), base / "state", uploader=uploader.FakeUploader())
+            svc = service.Service(config.parse(data), base / "state", uploader=FakeUploader())
             with self.assertRaisesRegex(service.StartRefused, "must not contain"):
                 svc.prepare()
 
