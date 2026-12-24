@@ -27,8 +27,10 @@ from .storage_client import StorageStatus, StorageUnavailable
 log = logging.getLogger("picket_hub.live_feed")
 
 MAX_BOX_BYTES = 16 * 1024 * 1024    # no sane fragment is larger; more means the stream is corrupt
-QUEUE_FRAGMENTS = 256               # about 25 s of a 10 fps camera before a slow viewer is dropped
-MAX_GOP_FRAGMENTS = 256
+# The restreamer sends each picture and each sound packet as its own fragment: a 15 fps camera with
+# AAC at 48 kHz makes about 62 per second, and a keyframe group of 4 s is about 250 of them.
+MAX_GOP_FRAGMENTS = 2048
+QUEUE_FRAGMENTS = MAX_GOP_FRAGMENTS + 1536   # a whole group, then about 25 s before a slow viewer is dropped
 MAX_GOP_BYTES = 32 * 1024 * 1024
 RECONNECT_BACKOFF_SECONDS = 5.0
 MAX_RECONNECT_SECONDS = 60.0        # a source that stays down is asked again at most this far apart
@@ -73,10 +75,34 @@ def _children(data: bytes, start: int, end: int) -> Iterator[tuple[bytes, int, i
         position += size
 
 
-def starts_with_sync_sample(moof: bytes) -> bool:
-    """Whether the first sample of a `moof` box is a keyframe. False when it cannot be told."""
+def video_track(moov: bytes) -> int | None:
+    """The ID of the first video track in a `moov` box, or None when there is none."""
+    for kind, start, end in _children(moov, 8, len(moov)):
+        if kind != b"trak":
+            continue
+        track, video = None, False
+        for inner, s, e in _children(moov, start, end):
+            if inner == b"tkhd" and e - s >= 24:
+                at = s + (20 if moov[s] == 1 else 12)     # the times before the ID are longer in version 1
+                track = int.from_bytes(moov[at:at + 4], "big")
+            elif inner == b"mdia":
+                video = any(name == b"hdlr" and moov[hs + 8:hs + 12] == b"vide"
+                            for name, hs, _ in _children(moov, s, e))
+        if video and track is not None:
+            return track
+    return None
+
+
+def starts_with_sync_sample(moof: bytes, track: int | None = None) -> bool:
+    """Whether the first sample of `track` in a `moof` box is a keyframe. False when the box has no
+    sample of that track or it cannot be told. Every sound packet is a sync sample, so a stream with
+    sound needs its video track named; without a name the first track in the box counts."""
     for kind, start, end in _children(moof, 8, len(moof)):
         if kind != b"traf":
+            continue
+        if track is not None and not any(
+                inner == b"tfhd" and int.from_bytes(moof[s + 4:s + 8], "big") == track
+                for inner, s, _ in _children(moof, start, end)):
             continue
         default_flags = first_flags = None
         for inner, s, e in _children(moof, start, end):
@@ -370,18 +396,19 @@ class FeedSet:
                 feed.fallback_failure_reason = opened.failure_reason
             else:
                 response = opened
-            buffer, init, moof = bytearray(), bytearray(), b""
+            buffer, init, moof, track = bytearray(), bytearray(), b"", None
             async for chunk in response.aiter_raw():
                 buffer += chunk
                 for kind, box in split_boxes(buffer):
                     if kind in (b"ftyp", b"moov") and not feed.init:
                         init += box
                         if kind == b"moov":
+                            track = video_track(box)
                             feed.init = bytes(init)
                     elif kind == b"moof":
                         moof = box
                     elif kind == b"mdat" and moof:
-                        feed.publish(moof + box, starts_with_sync_sample(moof))
+                        feed.publish(moof + box, starts_with_sync_sample(moof, track))
                         moof = b""
         except (StorageUnavailable, StorageStatus, httpx.HTTPError, OSError, ValueError) as exc:
             feed.failure_reason = "live profile reader failed"

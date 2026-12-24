@@ -5,7 +5,8 @@ import subprocess
 
 import pytest
 
-from picket_hub.live_feed import FeedSet, FeedUnavailable, split_boxes, starts_with_sync_sample
+from picket_hub.live_feed import (QUEUE_FRAGMENTS, FeedSet, FeedUnavailable, split_boxes, starts_with_sync_sample,
+                                  video_track)
 from picket_hub.storage_client import StorageUnavailable
 
 SECONDS, FPS, GOP = 3, 10, 10
@@ -473,7 +474,7 @@ def test_subscribe_converts_an_oversized_cache_to_feed_unavailable():
     async def run():
         feed = Feed("cam01", "sd", init=b"init")
         # The production cap keeps this path unreachable; guard it against regressions anyway.
-        feed.gop = [b"fragment"] * 257
+        feed.gop = [b"fragment"] * (QUEUE_FRAGMENTS + 1)
         feed.ready.set()
         feeds = FeedSet(FakeStorage(), start_timeout=1)
         feeds.feeds[("cam01", "sd")] = feed
@@ -481,3 +482,45 @@ def test_subscribe_converts_an_oversized_cache_to_feed_unavailable():
             await feeds.subscribe("cam01", "sd")
 
     asyncio.run(run())
+
+
+@pytest.fixture(scope="module")
+def stream_with_sound(need_ffmpeg) -> bytes:
+    """The stream above with AAC, one track per fragment, the way the restreamer sends it."""
+    out = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+         "-f", "lavfi", "-i", f"testsrc=size=160x120:rate={FPS}", "-map", "0:a", "-map", "1:v",
+         "-t", str(SECONDS), "-c:a", "aac", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+         "-pix_fmt", "yuv420p", "-g", str(GOP), "-f", "mp4", "-movflags",
+         "frag_every_frame+empty_moov+default_base_moof+separate_moof", "pipe:1"],
+        capture_output=True, check=True)
+    return out.stdout
+
+
+def test_a_sound_packet_is_not_a_keyframe(stream_with_sound):
+    boxes = list(split_boxes(bytearray(stream_with_sound)))
+    track = video_track(next(box for kind, box in boxes if kind == b"moov"))
+    assert track == 2
+    moofs = [box for kind, box in boxes if kind == b"moof"]
+    assert sum(starts_with_sync_sample(moof) for moof in moofs) > SECONDS, "the sound is sync samples too"
+    assert sum(starts_with_sync_sample(moof, track) for moof in moofs) == SECONDS
+
+
+def test_a_viewer_of_a_stream_with_sound_starts_on_the_cached_keyframe(stream_with_sound):
+    async def scenario():
+        gate = asyncio.Event()
+        feeds = FeedSet(FakeStorage(FakeResponse(stream_with_sound, gate)), start_timeout=5)
+        try:
+            assert await feeds.warm("cam01", "sd")
+            await asyncio.sleep(0.2)     # the source is read to its end; the last group is a second long
+            feed, sub = await feeds.subscribe("cam01", "sd")
+            first = sub.queue.get_nowait()
+            track = video_track(feed.init[feed.init.index(b"moov") - 4:])
+            assert starts_with_sync_sample(first[:int.from_bytes(first[:4], "big")], track)
+            assert sub.queue.qsize() > GOP, "the pictures since that keyframe and their sound follow at once"
+        finally:
+            gate.set()
+            await feeds.close()
+
+    asyncio.run(scenario())
