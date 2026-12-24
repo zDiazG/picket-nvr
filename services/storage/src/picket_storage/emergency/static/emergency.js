@@ -53,27 +53,49 @@
   }
 
   function startPtz(pad) {
+    var TAP_SECONDS = 0.8;   // the move of a short press, which runs to its end
+    var TAP_MS = 700;        // a press held longer than this keeps moving until the release
+    var HOLD_MS = 1500;
     var holding = null;
+    var pressedAt = 0;
     var timer = null;
     function stop() {
-      if (timer) { window.clearInterval(timer); timer = null; }
+      if (timer) { window.clearTimeout(timer); timer = null; }
       if (holding) { holding = null; post("/api/ptz/" + encodeURIComponent(camera) + "/stop", {}, true).catch(function () {}); }
     }
-    function move(button) {
+    // A stop right after a tap would drop the steps that take up the slack of a camera's gears, and
+    // the picture would not move. The move of a tap is short and ends by itself.
+    function release() {
+      if (holding && Date.now() - pressedAt < TAP_MS) {
+        window.clearTimeout(timer);
+        timer = null;
+        holding = null;
+        return;
+      }
+      stop();
+    }
+    function move(button, seconds) {
       return post("/api/ptz/" + encodeURIComponent(camera) + "/move", {
         pan: Number(button.dataset.pan || 0), tilt: Number(button.dataset.tilt || 0),
-        zoom: Number(button.dataset.zoom || 0), seconds: 2
+        zoom: Number(button.dataset.zoom || 0), seconds: seconds
       }).then(function (r) { if (!r.ok) { setStatus("The camera refused the move.", true); stop(); } });
+    }
+    function hold() {
+      if (!holding) { return; }
+      move(holding, 2);
+      timer = window.setTimeout(hold, HOLD_MS);
     }
     pad.querySelectorAll("button[data-pan]").forEach(function (button) {
       button.addEventListener("pointerdown", function (event) {
         event.preventDefault();
         holding = button;
-        move(button);
-        timer = window.setInterval(function () { if (holding) { move(holding); } }, 1500);
+        pressedAt = Date.now();
+        window.clearTimeout(timer);
+        move(button, TAP_SECONDS);
+        timer = window.setTimeout(hold, TAP_MS);
       });
       ["pointerup", "pointercancel", "pointerleave", "blur"].forEach(function (name) {
-        button.addEventListener(name, stop);
+        button.addEventListener(name, release);
       });
     });
     window.addEventListener("blur", stop);

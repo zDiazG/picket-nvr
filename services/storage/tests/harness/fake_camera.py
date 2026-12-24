@@ -107,6 +107,11 @@ class Faults:
     onvif_dropped: frozenset[str] = field(default_factory=frozenset)
     # Operations answered with a SOAP fault that is neither "not authorized" nor "not supported".
     onvif_faulted: frozenset[str] = field(default_factory=frozenset)
+    # Turn like a low-cost camera with fixed steps: each ContinuousMove is one step at any speed and
+    # duration. One that arrives sooner than this after the last command, stops included, is answered
+    # and not performed. A move with pan and tilt only pans. See `FakeCamera.steps`.
+    step_busy: float | None = None
+    tilt_slack: int = 0   # tilt steps that turn nothing after a change of direction
 
     def __post_init__(self) -> None:
         allowed = {"ok", "auth_failure", "slow", "offline", "session_limit", "missing"}
@@ -372,6 +377,7 @@ class _OnvifBehavior:
             timeout = next((e.text for e in element if _local(e.tag) == "Timeout"), None)
             with self.lock:
                 self.ptz_log.append(("ContinuousMove", children.get("ProfileToken", ""), x, y, z, timeout))
+                self._turn(x, y)
             return _envelope(f'<tptz:ContinuousMoveResponse {decl}/>')
         if operation == "Stop":
             with self.lock:
@@ -387,6 +393,25 @@ class FakeCamera(_OnvifBehavior, socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    def _turn(self, x: float, y: float) -> None:
+        """What a ContinuousMove does to a camera with fixed steps. Called with the lock held."""
+        if self.faults.step_busy is None:
+            return
+        now = time.monotonic()
+        busy, self._command_at = now - self._command_at < self.faults.step_busy, now
+        if busy:
+            self.ignored += 1
+        elif x:
+            self.steps[0] += 1 if x > 0 else -1
+        elif y:
+            direction = 1 if y > 0 else -1
+            if direction != self._tilt[0]:
+                self._tilt = [direction, self.faults.tilt_slack]
+            if self._tilt[1]:
+                self._tilt[1] -= 1
+            else:
+                self.steps[1] += direction
+
     def __init__(self, faults: Faults | None = None, username: str = "admin",
                  password: str = "secret") -> None:
         self.faults = faults or Faults()
@@ -397,6 +422,10 @@ class FakeCamera(_OnvifBehavior, socketserver.ThreadingTCPServer):
         self.requests = 0
         self.onvif_calls: list[str] = []
         self.ptz_log: list[tuple] = []
+        self.steps = [0, 0]                # pan and tilt steps performed, with `step_busy`
+        self.ignored = 0                   # commands that came while the camera was busy
+        self._command_at = -1e9
+        self._tilt = [-1, 0]               # last tilt direction and the slack left in it
         self.presets: dict[str, str] = {"1": "Preset 1", "2": "Preset 2", "3": "Preset 3"}
         self._onvif: _OnvifServer | None = None
         self._sessions: dict[str, int] = {}

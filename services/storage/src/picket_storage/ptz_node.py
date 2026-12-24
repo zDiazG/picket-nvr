@@ -12,7 +12,7 @@ gets 403):
 
 The commands run on the emergency pages' ``PtzController``: a move carries its duration as
 the ONVIF timeout, a timer stops the camera when the time is up, and a stop, a newer command
-or shutdown stops it too. The stop that opens a lease reaches the camera only while it is moving.
+or shutdown stops it too. A camera that turns in fixed steps gets steps instead and no stop. The stop that opens a lease reaches the camera only while it is moving.
 One command runs per camera at a time. Nothing is guessed: a camera
 whose probe found no PTZ, zoom or presets is refused with a code that names what is missing,
 and the camera is sent nothing. A camera that did not answer its probe is 503
@@ -107,8 +107,9 @@ def probe_camera(camera: config_module.Camera, credential_dirs, client_class=onv
         factory: Callable[[], object] = lambda: shared  # noqa: E731
     else:
         factory = lambda c=camera, u=user, w=password: client_class(c.onvif, u, w, ptz_profile=c.ptz_profile)  # noqa: E731
-    limit = min(onvif.MAX_MOVE_SECONDS, onvif.quirks_for(camera.ptz_profile).max_move_seconds)
-    return READY, PtzTarget(camera.id, factory, chosen.token, found, max_seconds=limit)
+    quirks = onvif.quirks_for(camera.ptz_profile)
+    limit = min(onvif.MAX_MOVE_SECONDS, quirks.max_move_seconds)
+    return READY, PtzTarget(camera.id, factory, chosen.token, found, max_seconds=limit, quirks=quirks)
 
 
 class CommandLog:
@@ -389,8 +390,8 @@ def post_command(request: Request) -> Response:
     node, camera_id, found = _resolve(request, "presets" if action == "recall_preset" else None)
     if action == "move" and zoom != 0.0 and not found.get("zoom"):
         raise ApiError(409, "zoom_unsupported", "the camera reports no zoom")
-    # The stop that takes control only reaches a camera that is moving: on some firmware a stop
-    # makes the camera drop the move sent right after it, which would be the user's first press.
+    # The stop that takes control only reaches a camera that is moving: an idle one needs no stop, and
+    # the user's first press waits for this call.
     idle_takeover = action == "stop" and node.commands.takes_control(camera_id, lease_id) \
         and not node.controller.moving(camera_id)
     claimed = node.commands.claim(camera_id, command_id, lease_id, sequence, action)
