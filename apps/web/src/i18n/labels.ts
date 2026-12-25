@@ -95,6 +95,10 @@ export const EXPORT_STATE: Record<ExportJob['state'], MessageKey> = {
 /** Failure codes of an export job. A code not listed here is shown as it arrives. */
 export const EXPORT_FAILURE: LabelMap = {
   source_expired: 'exports.failure.sourceExpired',
+  storage_unavailable: 'exports.failure.storageUnavailable',
+  no_space: 'exports.failure.noSpace',
+  interrupted: 'exports.failure.interrupted',
+  export_failed: 'exports.failure.failed',
 };
 
 /**

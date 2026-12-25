@@ -1,4 +1,4 @@
-import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LivePools, LiveProfilePreference, LiveSession, LiveSettings, LiveUpgrade, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzPresetCreate, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserNotifySettingsWrite, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
+import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportJob, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LivePools, LiveProfilePreference, LiveSession, LiveSettings, LiveUpgrade, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzPresetCreate, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserNotifySettingsWrite, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
 
 export const API_BASE = '/api/v1';
 export const CSRF_HEADER = 'X-CSRF-Token';
@@ -301,6 +301,10 @@ export const listEvents = (filter: EventFilter, signal?: AbortSignal) =>
   onceNotBuilt('/events', () => request<EventPage>('/events', { query: { ...filter }, signal }));
 
 export const listExports = (signal?: AbortSignal) => onceNotBuilt('/exports', () => request<ExportList>('/exports', { signal }));
+
+export const createExport = (cameraId: string, fromUtc: string, toUtc: string) =>
+  request<ExportJob>('/exports', { method: 'POST', body: { export_id: newSessionId(), camera_id: cameraId, from_utc: fromUtc, to_utc: toUtc } });
+export const deleteExport = (id: string) => request<void>(`/exports/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export interface ClipQuery {
   category?: 'motion' | 'object' | 'manual' | 'segment';
