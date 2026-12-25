@@ -55,7 +55,7 @@ FORMAT = 1
 MANIFEST = "manifest.json"
 EXIT_OK, EXIT_REFUSED, EXIT_WARNINGS = 0, 2, 3
 EXTRA_STATE_FILES = ("setup-token", "FORMAT", JOURNAL_FILE)
-EXCLUDED = ["state/live/"]
+EXCLUDED = ["state/live/", "state/exports/"]
 _MAX_MANIFEST = 16 * 1024 * 1024
 _KINDS = {"state": "database", "config": "config"}
 
