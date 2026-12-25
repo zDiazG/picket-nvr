@@ -40,7 +40,7 @@ In the order they are expected:
    capture.
 3. Interface languages beyond English and Brazilian Portuguese. Both are built, and the choice
    is stored on the account.
-4. Logs and metrics, node settings, range exports (including 24/7 recording), groups, TOTP, the
+4. Logs and metrics, node settings, groups, TOTP, the
    setup checklist, and node enrolment through the hub API.
 
 The hub answers `501` for the routes of items not built yet.
