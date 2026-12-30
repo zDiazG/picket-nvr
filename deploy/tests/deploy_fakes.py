@@ -92,6 +92,11 @@ def make_descriptor(text: str = DESCRIPTOR_TEXT):
     return descriptor_module.parse(tomllib.loads(text))
 
 
+def add_credentials(host: Host, desc) -> None:
+    for name in desc.all_credentials:
+        host.credentials_present.add(f"{desc.credentials_dir}/{name}")
+
+
 class FakeHost(Host):
     """A Host whose files live under a temporary root and whose probes are scripted."""
 
@@ -111,6 +116,9 @@ class FakeHost(Host):
         self.owners: dict[str, tuple[str, str]] = {}
         self.uid = 1000
         self.installed_packages: set[str] = set()
+        self.credentials_present: set[str] = set()
+        self.missing_credentials: set[str] = set()
+        self.credentials_hidden = False     # True: a user who may not look into the credentials directory
         self.pci: set[str] = set()
         self.ids = iter(f"00000000-0000-4000-8000-{n:012d}" for n in range(1, 100))
 
@@ -125,6 +133,14 @@ class FakeHost(Host):
 
     def package_installed(self, name, fam):
         return name in self.installed_packages
+
+    def is_file(self, path):
+        if path.startswith("/etc/picket/credentials/"):
+            return path not in self.missing_credentials and (path in self.credentials_present or super().is_file(path))
+        return path in self.credentials_present or super().is_file(path)
+
+    def file_seen(self, path):
+        return None if self.credentials_hidden else self.is_file(path)
 
     def pci_ids(self):
         return set(self.pci)
@@ -204,6 +220,7 @@ class Sandbox:
         self.state = Path(self.tmp.name) / "state"
         self.host = FakeHost(self.root)
         self.desc = make_descriptor()
+        add_credentials(self.host, self.desc)
         self.helper_module = load_helper_module()
         self.calls: list[list[str]] = []
         self.patches = [mock.patch.object(restreamer_module, "load", lambda machine=None, **kw: fake_restreamer_entry()),

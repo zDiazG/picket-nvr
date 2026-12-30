@@ -73,6 +73,11 @@ def upgrade(desc: Descriptor, host: Host, runner: RootRunner, state_dir: Path, *
 
 def _checks(desc: Descriptor, host: Host, out, reader=None) -> tuple[int, int] | None:
     """The release layout and the layout of the data, or None after printing why the upgrade is refused."""
+    for name in desc.all_credentials:
+        path = f"{desc.credentials_dir}/{name}"
+        if host.file_seen(path) is False:      # None: only root can look, and the unit checks at start
+            out(f"upgrade: refused, required credential file is missing: {path}")
+            return None
     source = f"{desc.release_source}/src"
     package = component.package(desc.role)
     if not host.is_dir(f"{source}/{package}"):

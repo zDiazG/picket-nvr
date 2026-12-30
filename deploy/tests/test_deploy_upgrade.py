@@ -27,6 +27,7 @@ class Base(unittest.TestCase):
         self.sb = fakes.Sandbox()
         self.addCleanup(self.sb.close)
         self.host, self.desc = self.sb.host, self.sb.desc
+        fakes.add_credentials(self.host, self.desc)
         self.log: list[str] = []
 
     def component(self, **kwargs) -> fakes.FakeComponent:
@@ -370,6 +371,14 @@ class ExistingReleaseTests(Base):
 
 
 class UpgradeRefusalTests(Base):
+    def test_missing_credential_refuses_before_the_unit_stops(self) -> None:
+        component = self.component()
+        self.host.missing_credentials.add(f"{self.desc.credentials_dir}/storage-tls-key")
+        self.assertEqual(self.go(component), EXIT_REFUSED)
+        self.assertIn("/etc/picket/credentials/storage-tls-key", "\n".join(self.log))
+        self.assertNotIn("systemctl:stop", component.log)
+        self.assertEqual(self.active(), "active")
+
     def refused(self, c) -> None:
         self.assertEqual(self.go(c), EXIT_REFUSED)
         self.assertEqual([k for k in c.log], [])
@@ -442,6 +451,7 @@ class HubVenvUpgradeTests(unittest.TestCase):
         self.addCleanup(self.sb.close)
         self.host = self.sb.host
         self.desc = fakes.make_descriptor(fakes.HUB_TEXT + 'python = "venv"\n')
+        fakes.add_credentials(self.host, self.desc)
         root = self.host.root
         source = root / "work/picket-hub"
         (source / "src/picket_hub").mkdir(parents=True)

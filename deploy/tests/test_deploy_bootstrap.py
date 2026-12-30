@@ -404,6 +404,7 @@ class RoleMixin:
         self.host = self.sb.host
         self.desc = parse(tomllib.loads(ROLE_TEXT[self.role]))
         self.sb.desc = self.desc
+        fakes.add_credentials(self.host, self.desc)
         self.host.commands = {"python3", "ffmpeg", "ffprobe", "openssl"}
         self.host.sleep = lambda seconds: None  # health polls do not wait in tests
         source = self.sb.root / self.desc.release_source.lstrip("/") / "src" / f"picket_{self.role}"
@@ -612,6 +613,21 @@ class HelperRunnerStagingTests(unittest.TestCase):
     def step(self):
         from picket_deploy.runner import Stage, Step
         return Step("write unit", "write-unit", (Stage("unit", "[Service]\n"),))
+
+    def test_a_root_run_under_sudo_gives_its_own_files_to_the_calling_user(self) -> None:
+        """The helper under sudo trusts only files of SUDO_UID; the release source is one, and files
+        the tool stages or downloads as root must be too."""
+        from picket_deploy.runner import Stage, Step
+        download = self.staging.parent / "downloads/tool"
+        download.parent.mkdir(parents=True)
+        download.write_text("x")
+        step = Step("s", "verb", (Stage("unit", "u"), str(download), "/home/nvradmin/src"))
+        for euid, expected in ((0, {"001-unit", "tool"}), (1000, set())):
+            with mock.patch.dict(os.environ, {"SUDO_UID": "1000"}), \
+                    mock.patch("picket_deploy.runner.os.chown") as chown:
+                HelperRunner("picket-root-helper", self.staging, euid=euid,
+                             runner=lambda argv, **_kw: subprocess.CompletedProcess(argv, 0, stdout="", stderr="")).run(step)
+            self.assertEqual({Path(c.args[0]).name for c in chown.call_args_list}, expected)
 
     def test_a_leftover_from_an_earlier_run_does_not_collide(self) -> None:
         self.staging.mkdir(parents=True)

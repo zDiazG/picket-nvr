@@ -82,6 +82,19 @@ class HelperRunner(RootRunner):
             prefix = ["sudo", "-n"] if self.non_interactive else ["sudo"]
         return [*prefix, self.helper, step.verb, *args]
 
+    def _hand_over(self, step: Step, paths: dict[str, str]) -> None:
+        """Already root through sudo, for example `sudo picket-deploy apply`: the helper trusts files of
+        the user who called sudo, as the release source is. Files this tool made belong to root, so
+        give them to that user; the helper copies them into place as root either way."""
+        caller = os.environ.get("SUDO_UID", "")
+        if self.euid != 0 or not caller.isdigit():
+            return
+        own = [*paths.values(), *(a for a in step.args if isinstance(a, str) and a.startswith("/")
+                                  and Path(a).is_relative_to(self.staging.parent))]
+        for path in own:
+            if Path(path).is_file() and not Path(path).is_symlink():
+                os.chown(path, int(caller), -1, follow_symlinks=False)
+
     def stage(self, step: Step) -> dict[str, str]:
         paths: dict[str, str] = {}
         self.staging.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -114,6 +127,7 @@ class HelperRunner(RootRunner):
     def run(self, step: Step) -> str:
         paths = self.stage(step)
         try:
+            self._hand_over(step, paths)
             result = self._run(self.command(step, paths), capture_output=True, text=True)
         finally:
             # The helper reads each staged file once; keep none of them past the step.

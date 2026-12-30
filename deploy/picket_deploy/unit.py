@@ -250,8 +250,8 @@ def _hub_config(desc: Descriptor) -> str:
         "[storage]",
         f"base_url = {q(s['storage_url'])}",
         f"node_id = {q(s['storage_node_id'])}",
-        f"client_cert = {q(desc.etc_dir + '/tls/hub-client.crt')}",
-        f"client_key = {q(desc.etc_dir + '/tls/hub-client.key')}",
+        f"client_cert = {q(desc.etc_dir + '/tls/hub.crt')}",
+        f"client_key = {q('/run/credentials/picket-hub.service/hub-tls-key')}",
         f"ca = {q(desc.etc_dir + '/pki/ca.crt')}",
     ]
     if "vision_url" in s:

@@ -56,13 +56,14 @@ storage or vision nodes with camera assignment are not supported yet.
 
 For a local UI preview with sample data, run `npm ci` and `npm run dev:mock` in
 [`apps/web/`](apps/web/). To play the synthetic video, first run `npm run mock:media` with
-FFmpeg installed. For real cameras, follow the [storage setup](docs/operations.md#installing-a-storage-node),
-then the [hub setup](docs/operations.md#hub-role) and [first admin setup](docs/user-guide.md#first-admin-setup).
+FFmpeg installed. For a clean Debian host with one camera, use the [quick start](docs/quick-start.md).
+The [operations guide](docs/operations.md) covers role-specific installation and maintenance.
 
 ## Install from a release archive
 
-A release archive is `git archive` of a promoted commit. It holds the components, the deploy
-tool and the documentation. Development material stays in the repository; see
+A release archive will be `git archive` of a promoted commit. No release archive exists yet.
+When available, it will hold the components, deploy tool and documentation. Development material
+stays in the repository; see
 [CONTRIBUTING.md](CONTRIBUTING.md) for a clone.
 
 Requirements to run the components: Python 3.11+, Node.js 22+ with npm for the web interface,
@@ -77,7 +78,8 @@ FFmpeg with ffprobe for storage and vision, and openssl for the certificates.
 | How it fits together | [Architecture](docs/architecture.md), [Security](docs/security.md) |
 | Everything else | [docs/](docs/README.md) |
 
-Each component directory has a README with its configuration and commands.
+The Storage, Hub, Web, Vision and Contracts directories have READMEs with their configuration
+and commands. Deployment instructions are in [Operations](docs/operations.md).
 
 ## License
 

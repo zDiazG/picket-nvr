@@ -293,7 +293,7 @@ class InstallTests(PkiBase):
     def test_install_through_the_real_helper_in_a_temporary_root(self) -> None:
         sb = fakes.Sandbox()
         self.addCleanup(sb.close)
-        (sb.root / "etc/picket").mkdir()
+        self.assertFalse((sb.root / "etc/picket").exists())     # a new host: the install makes the root
         _, _, cert = self.request_and_sign()
         self.pki.install(sb.runner(), self.node, cert, self.ca / "ca.crt")
         self.assertEqual((sb.root / "etc/picket/tls/storage.crt").read_text(), cert.read_text())

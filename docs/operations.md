@@ -115,12 +115,30 @@ Every privileged step goes through `deploy/picket-root-helper`. See
 Before the first apply, the hub also needs these, as described in
 [apps/hub/README.md](../apps/hub/README.md):
 
-- a certificate with role `hub` from the same CA (`picket-deploy pki request --role hub`);
+- a certificate with role `hub` from the same CA (`picket-deploy pki request --role hub`).
+  `pki install` places its key at `/etc/picket/credentials/hub-tls-key`; the Hub unit loads it
+  as a systemd credential and the generated config uses that identity for mutual TLS to Storage;
 - the credential `hub-identity-hmac` under `/etc/picket/credentials/`, listed in the `[hub]`
   table, with the same key as the storage node's credential of that name;
 - a TLS-terminating proxy in front of its plain HTTP listener, and `public_origin` set to the
   exact origin the browser uses;
 - the web build (`npm run build` in `apps/web/`) at the path `web_dist` names.
+
+The generated Hub unit now requires every credential named by the descriptor, including
+`/etc/picket/credentials/hub-tls-key`. `plan`, `apply`, and `upgrade` stop before changing the
+unit if a required credential file is missing. The credentials directory is readable by root only,
+so without `sudo` they report such a file as not visible and cannot check it. On an existing installation that still keeps the
+Hub identity key at `/etc/picket/tls/hub-client.key`, verify that it matches the Hub certificate,
+then copy it to the systemd credential source before the next deployment:
+
+```sh
+sudo install -D -o root -g root -m 0600 /etc/picket/tls/hub-client.key \
+  /etc/picket/credentials/hub-tls-key
+```
+
+Confirm `/etc/picket/hub.toml` uses `/etc/picket/tls/hub.crt` for `client_cert` and
+`/run/credentials/picket-hub.service/hub-tls-key` for `client_key`. The deploy tool leaves an
+existing config untouched.
 
 The first admin is created in the browser with the one-time token the hub writes to
 `<data_dir>/setup-token`, or on the host with `python -m picket_hub.admin --config hub.toml create-user NAME --role admin`.

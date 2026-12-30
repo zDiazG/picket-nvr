@@ -17,7 +17,7 @@ behavior; the guides describe only what is built.
 | Storage | Implemented and tested. Runs on a real host with one physical camera. |
 | Hub | First usable build. Part of the contract answers `501`. Talks to one storage node. |
 | Web | Built and served by the hub. Some pages are checked only against a mock hub. |
-| Deploy tool | Storage, vision and hub roles, each with backup, restore, upgrade and rollback. Storage and hub have been installed on real hosts. The vision role still needs a real deployment check. |
+| Deploy tool | Storage, vision and hub roles, each with backup, restore, upgrade and rollback. Storage and hub have been installed on real hosts. The vision role runs on a real host for fallback recording; its upload to a storage node still needs a check there. |
 | Vision | Capture, upload, spool and local fallback are implemented and tested. Detection is not built. Not part of the hub and storage integration test. |
 
 ## Before the first release
@@ -40,7 +40,7 @@ In the order they are expected:
    capture.
 3. Interface languages beyond English and Brazilian Portuguese. Both are built, and the choice
    is stored on the account.
-4. Logs and metrics, node settings, groups, TOTP, the
-   setup checklist, and node enrolment through the hub API.
+4. Logs and metrics, node settings, groups, TOTP, the setup checklist, and node enrolment
+   through the hub API.
 
 The hub answers `501` for the routes of items not built yet.

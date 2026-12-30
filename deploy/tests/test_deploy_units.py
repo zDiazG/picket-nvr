@@ -112,14 +112,34 @@ class HubUnitTests(unittest.TestCase):
         self.assertIn("PYTHONPATH=/opt/picket/hub/current", self.text)
         self.assertNotIn("WorkingDirectory=", self.text)
 
-    def test_listed_credential_is_loaded_by_path(self) -> None:
+    def test_tls_and_listed_credentials_are_loaded_by_path(self) -> None:
         text = render(HUB.replace("[hub]\n", '[hub]\ncredentials = ["hub-identity-hmac"]\n'))
-        self.assertEqual(directive_lines(text, "LoadCredential"),
-                         ["LoadCredential=hub-identity-hmac:/etc/picket/credentials/hub-identity-hmac"])
+        self.assertEqual(directive_lines(text, "LoadCredential"), [
+            "LoadCredential=hub-tls-key:/etc/picket/credentials/hub-tls-key",
+            "LoadCredential=hub-identity-hmac:/etc/picket/credentials/hub-identity-hmac",
+        ])
+
+    def test_hub_config_uses_the_installed_certificate_and_systemd_key(self) -> None:
+        desc = parse(tomllib.loads(HUB))
+        config = unit.render_role_config(desc, "ignored")
+        self.assertIn('client_cert = "/etc/picket/tls/hub.crt"', config)
+        self.assertIn('client_key = "/run/credentials/picket-hub.service/hub-tls-key"', config)
+
+    def test_hub_identity_key_is_loaded_in_addition_to_shared_hmac(self) -> None:
+        desc = parse(tomllib.loads(HUB.replace(
+            "storage_node_id = \"storage-01\"",
+            'storage_node_id = "storage-01"\ncredentials = ["hub-identity-hmac"]')))
+        self.assertEqual(desc.all_credentials, ("hub-tls-key", "hub-identity-hmac"))
+        self.assertEqual(directive_lines(unit.render_unit(desc), "LoadCredential"), [
+            "LoadCredential=hub-tls-key:/etc/picket/credentials/hub-tls-key",
+            "LoadCredential=hub-identity-hmac:/etc/picket/credentials/hub-identity-hmac",
+        ])
 
     def test_no_restreamer_precheck_and_no_credentials_without_a_listed_name(self) -> None:
         self.assertNotIn("ExecCondition=", self.text)
-        self.assertEqual(directive_lines(self.text, "LoadCredential"), [])
+        self.assertEqual(directive_lines(self.text, "LoadCredential"), [
+            "LoadCredential=hub-tls-key:/etc/picket/credentials/hub-tls-key",
+        ])
 
     def test_hub_config_can_poll_a_local_vision_role(self) -> None:
         text = unit.render_role_config(parse(tomllib.loads(HUB.replace(
@@ -152,6 +172,10 @@ class VenvUnitTests(unittest.TestCase):
 
 
 class StorageUnitTests(unittest.TestCase):
+    def test_storage_unit_keeps_private_devices_sandboxing(self) -> None:
+        text = unit.render_unit(fakes.make_descriptor())
+        self.assertIn("PrivateDevices=yes", text.splitlines())
+
     def test_storage_unit_keeps_its_own_shape(self) -> None:
         text = unit.render_unit(fakes.make_descriptor())
         self.assertIn("Description=Picket storage node", text)
