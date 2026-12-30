@@ -89,6 +89,15 @@ class Host:
     def is_file(self, path: str) -> bool:
         return self.real(path).is_file()
 
+    def file_seen(self, path: str) -> bool | None:
+        """Whether the file is there, or None when this user may not look (a root-only directory)."""
+        try:
+            return stat.S_ISREG(os.stat(self.real(path)).st_mode)
+        except PermissionError:
+            return None
+        except OSError:
+            return False
+
     def is_dir(self, path: str) -> bool:
         return self.real(path).is_dir()
 

@@ -95,7 +95,10 @@ def build(desc: Descriptor, host: Host, instance_id: str | None, start: bool = F
 
     for name in desc.all_credentials:
         path = f"{desc.credentials_dir}/{name}"
-        if not host.is_file(path):
+        seen = host.file_seen(path)
+        if seen is None:
+            items.append(Item("keep", f"credential {path} (not visible to this user; the unit needs it to start)"))
+        elif not seen:
             items.append(Item("blocked", f"required credential file is missing: {path}"))
 
     gaps = preflight.missing_commands(host)

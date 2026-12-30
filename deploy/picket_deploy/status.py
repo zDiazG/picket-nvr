@@ -13,10 +13,10 @@ from .pki import Pki
 CERT_WARN_DAYS = 30
 
 
-def _state_layout(host, desc):
+def _layout(read, host, desc):
     """The layout, or a note when the service user's marker is not readable here (status never sudoes)."""
     try:
-        return component.state_layout(host, desc)
+        return read(host, desc)
     except HostAccessError:
         return "unreadable by this user"
 
@@ -33,8 +33,8 @@ def collect(desc: Descriptor, host: Host, state_dir: Path | None = None) -> list
     release = f"{target}" if target else None
     lines.append("layout: " + ", ".join(
         f"{name} {value if value is not None else 'unknown'}" for name, value in (
-            ("state", _state_layout(host, desc)),
-            ("media", component.media_layout(host, desc)),
+            ("state", _layout(component.state_layout, host, desc)),
+            ("media", _layout(component.media_layout, host, desc)),
             ("release", component.release_layout(host, release, desc.role) if release else None))))
     last = records.load(state_dir).get(desc.role, {}).get("last_backup") if state_dir else None
     if last:

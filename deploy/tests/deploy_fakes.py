@@ -118,6 +118,7 @@ class FakeHost(Host):
         self.installed_packages: set[str] = set()
         self.credentials_present: set[str] = set()
         self.missing_credentials: set[str] = set()
+        self.credentials_hidden = False     # True: a user who may not look into the credentials directory
         self.pci: set[str] = set()
         self.ids = iter(f"00000000-0000-4000-8000-{n:012d}" for n in range(1, 100))
 
@@ -137,6 +138,9 @@ class FakeHost(Host):
         if path.startswith("/etc/picket/credentials/"):
             return path not in self.missing_credentials and (path in self.credentials_present or super().is_file(path))
         return path in self.credentials_present or super().is_file(path)
+
+    def file_seen(self, path):
+        return None if self.credentials_hidden else self.is_file(path)
 
     def pci_ids(self):
         return set(self.pci)

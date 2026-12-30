@@ -7,10 +7,12 @@ import fcntl
 import io
 import json
 import unittest
+from unittest import mock
 
 import deploy_fakes as fakes
 from picket_deploy import apply as apply_module
-from picket_deploy import cli, plan, preflight, status
+from picket_deploy import cli, component, plan, preflight, status
+from picket_deploy.host import HostAccessError
 from picket_deploy.runner import PrintRunner
 
 MARKER = ".picket-media.toml"
@@ -74,6 +76,15 @@ class PlanTests(Base):
                         if item.state == "blocked"]
         self.assertIn("required credential file is missing: /etc/picket/credentials/storage-tls-key",
                       descriptions)
+
+    def test_a_credential_this_user_may_not_look_at_is_not_called_missing(self) -> None:
+        """Regression: the credentials directory is root-only, so a normal user got a traceback or a
+        false "missing" and could never apply."""
+        self.host.credentials_hidden = True
+        items = [i for i in plan.build(self.desc, self.host, None) if "/credentials/" in i.description]
+        self.assertTrue(items)
+        self.assertEqual({i.state for i in items}, {"keep"})
+        self.assertIn("not visible to this user", items[0].description)
 
 
 class VenvPlanTests(unittest.TestCase):
@@ -387,6 +398,11 @@ class StatusTests(Base):
         self.assertIn("active, enabled", text)
         self.assertIn("recorder: running", text)
         self.assertIn("cameras: list of 2", text)
+
+    def test_status_survives_a_media_marker_this_user_cannot_read(self) -> None:
+        with mock.patch.object(component, "media_layout", side_effect=HostAccessError("no")):
+            text = "\n".join(status.collect(self.desc, self.host))
+        self.assertIn("media unreadable by this user", text)
 
     def test_unreadable_status_json(self) -> None:
         text = "\n".join(status.collect(self.desc, self.host))

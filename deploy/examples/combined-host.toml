@@ -10,12 +10,12 @@ media_root = "/srv/picket-media"
 filesystem_uuid = "0a1b2c3d-0000-4000-8000-000000000001"
 
 [storage]
-release_source = "/home/operator/src/picket-nvr/services/storage"
+release_source = "/home/nvradmin/src/picket-nvr/services/storage"
 release_version = "0.1.0"
 credentials = ["storage-tls-key", "hub-identity-hmac"]
 
 [hub]
-release_source = "/home/operator/src/picket-nvr/apps/hub"
+release_source = "/home/nvradmin/src/picket-nvr/apps/hub"
 release_version = "0.1.0"
 python = "venv"
 listen_address = "127.0.0.1"

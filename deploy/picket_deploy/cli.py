@@ -16,7 +16,7 @@ from . import preflight, status
 from . import upgrade as upgrade_module
 from . import backups as backups_module
 from .descriptor import ROLES, DescriptorError, load
-from .host import Host
+from .host import Host, HostAccessError
 from .runner import INSTALLED_HELPER, HelperRunner, PrintRunner, RunnerError, sudoers_rule
 
 DEFAULT_DESCRIPTOR = Path("/etc/picket/host.toml")
@@ -91,6 +91,14 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None, host: Host | None = None) -> int:
+    try:
+        return _main(argv, host)
+    except HostAccessError as exc:
+        print(f"picket-deploy: {exc}; run this command with sudo", file=sys.stderr)
+        return apply_module.EXIT_REFUSED
+
+
+def _main(argv: list[str] | None = None, host: Host | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "pki":
         from . import pki_cli

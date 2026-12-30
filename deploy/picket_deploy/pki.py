@@ -329,7 +329,7 @@ class Pki:
         role, node_id, key = self.check_certificate(pki_dir, cert, ca_cert, revoked)
         tls, pki, creds = f"{etc_dir}/tls", f"{etc_dir}/pki", f"{etc_dir}/credentials"
         steps = [Step(f"create {d}", "make-dir", (d, "root", "root", mode))
-                 for d, mode in ((tls, "0755"), (pki, "0755"), (creds, "0700"))]
+                 for d, mode in ((etc_dir, "0755"), (tls, "0755"), (pki, "0755"), (creds, "0700"))]
         steps += [
             Step(f"install certificate {role}.crt", "install-file",
                  (f"{tls}/{role}.crt", Stage(f"{role}.crt", cert.read_text()), "root", "root", "0644")),
