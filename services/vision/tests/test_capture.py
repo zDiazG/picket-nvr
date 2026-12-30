@@ -255,8 +255,11 @@ class RealFfmpeg(unittest.TestCase):
         del command[at:at + 2]
         subprocess.run(command, check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         lengths = [media.probe(path).duration_s for path in sorted(segment_dir.glob("*.mp4"))]
-        self.assertAlmostEqual(sum(lengths), 24.0, delta=3.0, msg=str(lengths))
-        self.assertLessEqual(max(lengths), 4.5, lengths)
+        # Where the gap is cut depends on the FFmpeg version: 26.1 s in total with 9.1 and 27.1 s with
+        # 6.1. Without the correction the same source gives 41 s or more, and one segment of 5.8 s.
+        self.assertGreater(sum(lengths), 23.0, lengths)
+        self.assertLess(sum(lengths), 32.0, lengths)
+        self.assertLessEqual(max(lengths), 5.5, lengths)
 
     def test_a_frame_left_from_an_old_session_does_not_stretch_the_first_segment(self) -> None:
         """Regression: the first frame of an idle camera profile carried the time of the previous
