@@ -176,7 +176,7 @@ class RoleTests(unittest.TestCase):
         hub = parse_text(role_text("hub"))
         self.assertEqual((hub.role, hub.service_user, hub.state_dir), ("hub", "picket-hub", "/var/lib/picket/hub"))
         self.assertEqual(hub.settings["public_origin"], "https://hub.example.net")
-        self.assertEqual(hub.all_credentials, ())
+        self.assertEqual(hub.all_credentials, ("hub-tls-key",))
 
     def test_storage_fields_unchanged(self) -> None:
         desc = parse_text(fakes.DESCRIPTOR_TEXT)
@@ -242,7 +242,7 @@ class RoleTests(unittest.TestCase):
 
     def test_hub_lists_its_identity_credential(self) -> None:
         desc = parse_text(role_text("hub", credentials='["hub-identity-hmac"]'))
-        self.assertEqual(desc.all_credentials, ("hub-identity-hmac",))
+        self.assertEqual(desc.all_credentials, ("hub-tls-key", "hub-identity-hmac"))
 
     def test_unit_kind_defaults_to_system(self) -> None:
         self.assertEqual(parse_text(role_text("hub")).unit_kind, "system")

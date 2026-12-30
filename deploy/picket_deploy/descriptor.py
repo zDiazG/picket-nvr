@@ -34,8 +34,9 @@ DEFAULT_PATHS = {"etc_dir": "/etc/picket", "opt_dir": "/opt/picket", "state_dir"
                  "backup_dir": "/var/lib/picket/deploy/backups"}
 PATH_ROOTS = {"etc_dir": "/etc/picket", "opt_dir": "/opt/picket", "state_dir": "/var/lib/picket",
               "backup_dir": "/var/lib/picket"}
-# Credential the vision configuration names for its TLS key. The unit loads it; the operator provides the file.
-TLS_CREDENTIAL = {"vision": "vision-tls-key"}
+# Credentials named by role configuration. The unit loads each key for the service; the operator
+# provides the source file under /etc/picket/credentials.
+TLS_CREDENTIAL = {"vision": "vision-tls-key", "hub": "hub-tls-key"}
 PYTHON_MODES = ("system", "venv")  # hub and vision only; see deploy/README and docs/operations.md
 DEFAULT_SPOOL_BYTES = 10 * 2**30
 DEFAULT_SPOOL_AGE = 86400

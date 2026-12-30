@@ -27,6 +27,8 @@ def render_unit(desc: Descriptor) -> str:
 
 
 def _storage_unit(desc: Descriptor) -> str:
+    # Storage resolves media.root's filesystem UUID at startup; hiding block devices prevents
+    # findmnt from identifying the mounted filesystem.
     restreamer = restreamer_module.install_path(desc.opt_dir)
     state_rel = desc.state_dir.removeprefix("/var/lib/")
     credentials = "".join(f"LoadCredential={name}:{desc.credentials_dir}/{name}\n" for name in desc.all_credentials)
@@ -52,7 +54,6 @@ ReadWritePaths={desc.media_root}
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
@@ -248,8 +249,8 @@ def _hub_config(desc: Descriptor) -> str:
         "[storage]",
         f"base_url = {q(s['storage_url'])}",
         f"node_id = {q(s['storage_node_id'])}",
-        f"client_cert = {q(desc.etc_dir + '/tls/hub-client.crt')}",
-        f"client_key = {q(desc.etc_dir + '/tls/hub-client.key')}",
+        f"client_cert = {q(desc.etc_dir + '/tls/hub.crt')}",
+        f"client_key = {q('/run/credentials/picket-hub.service/hub-tls-key')}",
         f"ca = {q(desc.etc_dir + '/pki/ca.crt')}",
     ]
     if "vision_url" in s:

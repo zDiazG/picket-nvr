@@ -99,7 +99,9 @@ Every privileged step goes through `deploy/picket-root-helper`. See
 Before the first apply, the hub also needs these, as described in
 [apps/hub/README.md](../apps/hub/README.md):
 
-- a certificate with role `hub` from the same CA (`picket-deploy pki request --role hub`);
+- a certificate with role `hub` from the same CA (`picket-deploy pki request --role hub`).
+  `pki install` places its key at `/etc/picket/credentials/hub-tls-key`; the Hub unit loads it
+  as a systemd credential and the generated config uses that identity for mutual TLS to Storage;
 - the credential `hub-identity-hmac` under `/etc/picket/credentials/`, listed in the `[hub]`
   table, with the same key as the storage node's credential of that name;
 - a TLS-terminating proxy in front of its plain HTTP listener, and `public_origin` set to the
