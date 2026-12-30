@@ -1,12 +1,14 @@
-# Picket NVR
-
-Self-hosted network video recorder for IP cameras.
+<p align="center"><img src="apps/web/public/brand/helm-globe/helm-globe-boat.svg" alt="Picket NVR logo" width="140"></p>
+<h1 align="center">Picket NVR</h1>
+<p align="center">Self-hosted network video recorder for IP cameras.</p>
+<p align="center"><a href="docs/quick-start.md">Quick start</a> · <a href="docs/user-guide.md">User guide</a> · <a href="docs/operator-guide.md">Operator guide</a> · <a href="docs/architecture.md">Architecture</a> · <a href="docs/roadmap.md">Roadmap</a></p>
 
 A storage node records each camera around the clock to a local disk. A hub serves live and
 recorded video, accounts and camera administration to a browser. Storage keeps recording when the
 hub is down, and has an emergency viewer of its own.
 
-> **Status: pre-release.** Storage and hub have run together with a physical camera. Archive
+> [!WARNING]
+> **Pre-release.** Storage and hub have run together with a physical camera. Archive
 > playback and recording continuity are not yet verified in regular use. The hub expects a TLS
 > proxy on a private network. There is no signed release yet.
 
