@@ -9,9 +9,11 @@ without transcoding the picture, and keeps the file until it expires.
   share one transaction, so two requests cannot both take the last bytes.
 - Sound. The parts of a joined file must have the same tracks. When some segments have complete sound
   and others do not (see archive.audio_state), the others get a silent track. Without any complete
-  sound the file has no audio track.
+  sound the file has no audio track. Sound of another rate or channel count, as two recorders can
+  leave, is converted to the most common format.
 - Range. A part of the first segment that comes before the range is skipped, and the last one ends at
-  the end of the range. Recording gaps are not filled: the file is shorter than the range.
+  the end of the range. Recording gaps are not filled: the file is shorter than the range. Where two
+  recorders overlap, the earlier segment stops where the later one starts.
 - Restart. A job found running at start is marked failed. Waiting jobs stay in the queue.
 
 The routes are those of the hub contract (`/exports`). Only the creator and admins see a job. Creating
@@ -26,6 +28,7 @@ import logging
 import re
 import shutil
 import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
@@ -52,6 +55,7 @@ SWEEP_SECONDS = 60.0
 KEEP_ROWS_SECONDS = 7 * 24 * 3600     # a finished job without a file is listed this long, then forgotten
 FREE_MARGIN_BYTES = 2 * 1024 ** 3     # left free on the disk after the copies and the joined file
 FFMPEG_TIMEOUT_SECONDS = 1800
+OVERLAP_SECONDS = 0.5                 # neighbours may touch by some milliseconds; more is two recorders
 LAYOUT_ALLOWANCE = 1.02               # the joined file has its own index; measured well under this
 
 
@@ -167,14 +171,17 @@ class Exports:
 
     def create(self, export_id: str, user: User, camera_id: str, start: str, end: str, estimate: int):
         """Queue a job, or return the caller's job with this ID. Returns (row, created)."""
-        if shutil.disk_usage(self.directory).free < 2 * estimate + FREE_MARGIN_BYTES:
-            raise NoSpace()
         with self.db.connect() as db:
             row = db.execute("SELECT * FROM exports WHERE id=?", (export_id,)).fetchone()
             if row is not None:
                 if row["user_id"] != user.id:
                     raise ExportTaken()
                 return row, False
+            # Every unfinished job leaves a file, and the one that runs also holds its copies.
+            waiting = [r["reserved_bytes"] for r in db.execute(
+                "SELECT reserved_bytes FROM exports WHERE state IN ('queued', 'running')")] + [estimate]
+            if shutil.disk_usage(self.directory).free < sum(waiting) + max(waiting) + FREE_MARGIN_BYTES:
+                raise NoSpace()
             if self._used(db) + estimate > self.config.quota_bytes:
                 raise QuotaExceeded()
             db.execute("INSERT INTO exports(id, user_id, camera_id, from_utc, to_utc, state, reserved_bytes, "
@@ -267,17 +274,26 @@ class Exports:
             parts.append(part)
         with_sound = [index for index, entry in enumerate(entries)
                       if not is_video_only(entry) and entry.layout.audio_tracks]
-        if with_sound and len(with_sound) < len(entries):
-            rate, channels = await self._sound_of(parts[with_sound[0]])
-            for index in set(range(len(entries))) - set(with_sound):
-                parts[index] = await self._silent(parts[index], rate, channels)
+        if with_sound:
+            sounds = {index: await self._sound_of(parts[index]) for index in with_sound}
+            common = Counter(sounds.values()).most_common(1)[0][0]
+            for index in range(len(entries)):
+                if index not in sounds:
+                    parts[index] = await self._silent(parts[index], *common)
+                elif sounds[index] != common:
+                    parts[index] = await self._resampled(parts[index], *common)
         lines = ["ffconcat version 1.0"]
         for index, (entry, part) in enumerate(zip(entries, parts)):
             lines.append(f"file {part.name}")
             if index == 0 and start > entry.start:
                 lines.append(f"inpoint {(start - entry.start).total_seconds():.3f}")
-            if index == len(entries) - 1 and end < entry.end:
-                lines.append(f"outpoint {(end - entry.start).total_seconds():.3f}")
+            stop = end
+            if index + 1 < len(entries):
+                following = entries[index + 1].start
+                overlap = (entry.end - following).total_seconds()
+                stop = following if overlap > OVERLAP_SECONDS else entry.end
+            if stop < entry.end:
+                lines.append(f"outpoint {(stop - entry.start).total_seconds():.3f}")
         (work / "parts.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         joined = work / "joined.mp4"
         maps = ["-map", "0:v:0", *(["-map", "0:a:0"] if with_sound else [])]
@@ -314,6 +330,14 @@ class Exports:
         await self._command(self.ffmpeg, "-nostdin", "-v", "error", "-i", str(part), "-f", "lavfi", "-i",
                             f"anullsrc=r={rate}:cl={'mono' if channels == 1 else 'stereo'}", "-map", "0:v:0",
                             "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-shortest", str(target))
+        await run_in_threadpool(part.unlink)
+        return target
+
+    async def _resampled(self, part: Path, rate: int, channels: int) -> Path:
+        """The same picture with the sound in the given format."""
+        target = part.with_name(f"sound-{part.name}")
+        await self._command(self.ffmpeg, "-nostdin", "-v", "error", "-i", str(part), "-map", "0:v:0", "-map", "0:a:0",
+                            "-c:v", "copy", "-c:a", "aac", "-ar", str(rate), "-ac", str(channels), str(target))
         await run_in_threadpool(part.unlink)
         return target
 

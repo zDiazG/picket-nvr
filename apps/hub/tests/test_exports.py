@@ -166,6 +166,22 @@ def test_a_full_disk_is_refused_before_the_job_starts(hub, monkeypatch):
     assert refused.status_code == 409 and refused.json()["code"] == "export_no_space"
 
 
+def test_the_disk_check_counts_the_jobs_that_wait(hub, monkeypatch):
+    jobs = hub.app.state.hub.exports
+    user = type("U", (), {"id": hub.get(f"{API}/me").json()["id"]})
+    monkeypatch.setattr(jobs, "_take", lambda: None)   # nothing runs, so every job keeps its reservation
+    size = 1000
+    monkeypatch.setattr(exports_module.shutil, "disk_usage",
+                        lambda _path: type("D", (), {"free": exports_module.FREE_MARGIN_BYTES + 3 * size}))
+    window = ("cam01", "2026-11-14T10:00:00Z", "2026-11-14T10:00:09Z", size)
+    first = str(uuid.uuid4())
+    jobs.create(first, user, *window)
+    jobs.create(str(uuid.uuid4()), user, *window)
+    with pytest.raises(exports_module.NoSpace):
+        jobs.create(str(uuid.uuid4()), user, *window)
+    assert jobs.create(first, user, *window)[1] is False, "a repeated request is answered on a full disk too"
+
+
 def test_deleting_a_running_job_stops_it(hub, monkeypatch):
     started, stopped = threading.Event(), threading.Event()
 
@@ -285,3 +301,38 @@ def test_without_any_complete_sound_the_file_has_picture_only(mixed, tmp_path):
     path = tmp_path / "out.mp4"
     path.write_bytes(mixed.get(f"{API}/exports/{job['id']}/download").content)
     assert streams(path) == ["video"] and abs(probe(path)["duration"] - 4.0) < 0.3
+
+
+@pytest.fixture
+def two_recorders(tmp_path, pki, need_ffmpeg):
+    """Segments of two recorders: another size and sound rate, the second starting 2 s before the first ends."""
+    files, segments = {}, []
+    for index, (offset, size, rate) in enumerate(((0, "320x240", 48000), (4, "640x480", 16000), (10, "320x240", 48000))):
+        media_id = new_media_id()
+        plain, target = make_fragmented_mp4(tmp_path / f"{index}.mp4", seconds=6.0, size=size), tmp_path / f"{index}-s.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(plain), "-f", "lavfi", "-t", "6", "-i",
+                        f"sine=frequency=440:sample_rate={rate}", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a",
+                        "aac", "-movflags", "empty_moov+default_base_moof+frag_keyframe", str(target)],
+                       check=True, timeout=60)
+        files[media_id] = target
+        segments.append({"media_id": media_id, "start_utc": fmt(BASE + timedelta(seconds=offset)),
+                         "duration_ms": 6000, "audio_complete": True})
+    intervals = [{"start": BASE, "end": BASE + timedelta(seconds=16), "state": "recorded",
+                  "media_ids": list(files), "segments": segments}]
+    with StubStorage(pki.server_cert, pki.server_key, pki.ca, files, intervals) as stub:
+        config = make_config(tmp_path, pki, stub.url)
+        with running(config) as (_app, browser):
+            browser.setup(config)
+            yield browser
+
+
+def test_two_recorders_join_without_repeated_footage_or_broken_sound(two_recorders, tmp_path):
+    job = settled(two_recorders, order(two_recorders, end="2026-11-14T10:00:16Z").json()["id"])
+    assert job["state"] == "ready", job
+    path = tmp_path / "out.mp4"
+    path.write_bytes(two_recorders.get(f"{API}/exports/{job['id']}/download").content)
+    facts = probe(path)
+    assert facts["frames"] == 160 and abs(facts["duration"] - 16.0) < 0.3
+    decoded = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "null", "-"],
+                             capture_output=True, text=True, check=True, timeout=60)
+    assert decoded.stderr == ""
