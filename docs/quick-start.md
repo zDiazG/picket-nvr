@@ -143,9 +143,9 @@ method when the administrator uses another machine:
 ```sh
 ./deploy/picket-deploy pki init --ca-dir "$HOME/.local/share/picket-ca"
 ./deploy/picket-deploy pki sign --ca-dir "$HOME/.local/share/picket-ca" \
-  --csr storage-storage-01.csr --out storage-storage-01.crt
+  --csr storage-storage-01.csr --out "$HOME/storage-storage-01.crt"
 ./deploy/picket-deploy pki sign --ca-dir "$HOME/.local/share/picket-ca" \
-  --csr hub-hub-01.csr --out hub-hub-01.crt
+  --csr hub-hub-01.csr --out "$HOME/hub-hub-01.crt"
 ```
 
 For the same-host case, run these commands before any `/etc/picket` directory or Picket unit
@@ -166,9 +166,9 @@ On the NVR host, after returning the two certificates and `ca.crt`, install each
 
 ```sh
 ./deploy/picket-deploy pki install --pki-dir "$HOME/.local/share/picket-state/pki" \
-  --cert storage-storage-01.crt --ca-cert ca.crt --helper /usr/lib/picket/root-helper
+  --cert "$HOME/storage-storage-01.crt" --ca-cert "$HOME/ca.crt" --helper /usr/lib/picket/root-helper
 ./deploy/picket-deploy pki install --pki-dir "$HOME/.local/share/picket-state/pki" \
-  --cert hub-hub-01.crt --ca-cert ca.crt --helper /usr/lib/picket/root-helper
+  --cert "$HOME/hub-hub-01.crt" --ca-cert "$HOME/ca.crt" --helper /usr/lib/picket/root-helper
 ```
 
 The TLS proxy uses the Hub certificate and key installed by the second command. Install the CA
