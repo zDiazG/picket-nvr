@@ -27,11 +27,11 @@ reauthentication, user and grant administration, the audit log, the registration
 cameras and camera management (add, edit, delete, 24/7 profile, login, probe, port discovery, stream test), live
 view (low-latency MP4 and HLS), PTZ and presets, manual capture and clip listing, coverage,
 archive playlist, media relay, still image, the node list and node health, the system overview,
-the instance appearance, per-user preferences, browser notification settings, `/health`, `/about`.
+range exports, the instance appearance, per-user preferences, browser notification settings, `/health`, `/about`.
 Every other operation of the contract answers `501` with the standard error body.
 
 Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`POST`, `PATCH` and
-`DELETE /nodes`), events and review items, exports, groups, notification delivery (ntfy, Web Push, mail), node settings,
+`DELETE /nodes`), events and review items, groups, notification delivery (ntfy, Web Push, mail), node settings,
 logs, metrics, camera motion, vision node, audio on the HLS fallback, WebSocket live transport,
 sending mail. The hub talks to one storage node.
 
@@ -115,7 +115,7 @@ the file is owned by the service user.
 | --- | --- |
 | `create-user NAME --role admin\|viewer [--email ADDRESS]` | new active account; the password comes from the terminal, stdin or `PICKET_PASSWORD_FILE`. The break-glass path when no admin can sign in |
 | `set-password NAME` | new password; the user's sessions end. Run it as the service user (see the access journal) |
-| `grant NAME CAMERA` | `view_live` and `view_archive` on one camera (admins see every camera); `ptz` is granted through the API |
+| `grant NAME CAMERA` | `view_live` and `view_archive` on one camera (admins see every camera); `ptz` and `export` are granted through the API |
 
 ### Configuration
 
@@ -431,6 +431,21 @@ the journal; a restore then removes that access, which fails closed.
   the caller cannot see, or, with only the live grant, for one that ended more than 24 hours ago). Each
   start and stop is audited.
 
+- **Exports.** `POST /exports` joins the recordings of a camera between two times into one MP4 file. It needs
+  the `export` grant on the camera, and an admin holds it on every camera. One job runs at a time, oldest
+  first. The hub copies the segments from the storage node to its own disk and joins them with FFmpeg. The
+  picture is not transcoded. Recording gaps are skipped, so the file can be shorter than the range. When only
+  some segments have complete sound, the others are silent; when none has, the file has no audio track.
+  - `[exports]` sets `directory` (`exports` inside `data_dir`), `quota_bytes` (10 GiB), `max_range_seconds`
+    (3600) and `retention_seconds` (86400, one day). Under the systemd unit, a directory outside the
+    state directory needs its own `ReadWritePaths`.
+  - The quota counts finished files and the expected size of waiting jobs. While a job runs, its copies of the
+    segments take about as much space again, so a job is refused (`409` `export_no_space`) unless twice its
+    size plus 2 GiB is free.
+  - `failure_code` is `source_expired` (footage removed), `storage_unavailable`, `no_space`, `interrupted`
+    (the hub stopped during the job) or `export_failed`. Waiting jobs survive a restart.
+  - Exported files are not part of a hub backup.
+
 - **Web.** `web_dist` is served at `/` with a fallback to `index.html` for page routes. Every response
   carries a strict content security policy (`script-src 'self'`; inline style attributes only).
 
@@ -441,7 +456,7 @@ Differences from contract 0.9.0:
   `/live.mp4`, and HLS at `playlist_path`. `/live` responses carry both paths.
 - The JSON playlist is not paged and carries `gaps`. `allow_cached` on coverage is accepted and ignored.
 - The roles are `admin` and `viewer`, one per user; `operator` answers `422` `unsupported_role`.
-  Grants hold `view_live`, `view_archive` and `ptz` (`export` and `review` answer `422` `unsupported_action`) and name
+  Grants hold `view_live`, `view_archive`, `ptz` and `export` (`review` answers `422` `unsupported_action`) and name
   a known camera (`422` `unknown_camera`).
 - The accent is checked at 3:1 against the page and card colors of the three built-in themes, not
   4.5:1. No color can reach 4.5:1 on all six at once (it needs a luminance of at least 0.22 against the

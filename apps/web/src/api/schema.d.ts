@@ -1545,7 +1545,7 @@ export interface paths {
         put?: never;
         /**
          * Concatenate a bounded range into a temporary file.
-         * @description Needs the export grant on the camera. The range is limited (default one hour). The browser chooses export_id; repeating the request with it returns the existing job with 200. A request that would exceed the quota is refused with 409 and code export_quota_exceeded; a range over the limit with 400 and code window_too_large. Audited.
+         * @description Needs the export grant on the camera. The range is limited (default one hour). The browser chooses export_id; repeating the request with it returns the existing job with 200. A request that would exceed the quota is refused with 409 and code export_quota_exceeded, one the hub disk has no room for with 409 and code export_no_space; a range over the limit with 400 and code window_too_large, and a range without footage with 404 and code no_footage. Recording gaps are not filled, so the file can be shorter than the range. Audited.
          */
         post: operations["createExport"];
         delete?: never;
@@ -1589,7 +1589,7 @@ export interface paths {
         };
         /**
          * Download the finished export.
-         * @description The grant is checked again at download. An expired file is 410. The file name in Content-Disposition is built from the camera ID and the UTC range.
+         * @description The grant is checked again at download. An expired file is 410. The file name in Content-Disposition is built from the camera ID and the UTC range. A Range header is answered with 206, so an interrupted download can continue.
          */
         get: operations["downloadExport"];
         put?: never;
@@ -6290,6 +6290,15 @@ export interface operations {
         responses: {
             /** @description The file. */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": string;
+                };
+            };
+            /** @description Requested byte range. */
+            206: {
                 headers: {
                     [name: string]: unknown;
                 };

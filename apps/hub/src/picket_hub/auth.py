@@ -29,7 +29,8 @@ MIN_PASSWORD = 12
 MAX_PASSWORD = 256
 ROLES = ("admin", "viewer")
 STATUSES = ("active", "pending", "disabled")
-ACTIONS = ("view_live", "view_archive", "ptz")   # grantable actions; an admin holds all of them
+ACTIONS = ("view_live", "view_archive", "ptz", "export")   # grantable actions; an admin holds all of them
+EMERGENCY_ACTIONS = ("view_live", "view_archive", "ptz")   # those the storage node's emergency page knows; it refuses others
 DEFAULT_GRANT = ("view_live", "view_archive")      # what the command line and tests grant without a list
 REGISTRATION = ("approval", "disabled")
 MEDIA_INDEX_SECONDS = 7 * 24 * 3600
@@ -414,7 +415,7 @@ class Accounts:
     def _check_grants(grants: list[tuple[str, list[str]]]) -> None:
         for _camera, actions in grants:
             if not set(actions) <= set(ACTIONS):
-                raise AccountError("this hub supports only view_live, view_archive and ptz", "unsupported_action")
+                raise AccountError("this hub supports only view_live, view_archive, ptz and export", "unsupported_action")
 
     def _replace_grants(self, db, user_id: str, grants: list[tuple[str, list[str]]]) -> None:
         self._check_grants(grants)
@@ -488,13 +489,13 @@ class Accounts:
             result = []
             for row in users:
                 if row["role"] == "admin":
-                    grants = [{"camera_id": camera, "actions": ["view_live", "view_archive", "ptz"]}
+                    grants = [{"camera_id": camera, "actions": list(EMERGENCY_ACTIONS)}
                               for camera in sorted(camera_ids)]
                 else:
                     grants = []
                     for grant in db.execute("SELECT camera_id,action FROM grants WHERE user_id=? "
                                             "ORDER BY camera_id,action", (row["id"],)):
-                        if grant["camera_id"] in camera_ids:
+                        if grant["camera_id"] in camera_ids and grant["action"] in EMERGENCY_ACTIONS:
                             existing = next((item for item in grants if item["camera_id"] == grant["camera_id"]), None)
                             if existing is None:
                                 existing = {"camera_id": grant["camera_id"], "actions": []}

@@ -19,6 +19,7 @@
   - [Find clips](#find-clips)
   - [Play a clip](#play-a-clip)
   - [Export a clip](#export-a-clip)
+  - [Export a time range](#export-a-time-range)
 - [Events](#events)
 - [PTZ controls and presets](#ptz-controls-and-presets)
 - [Cameras](#cameras)
@@ -282,8 +283,8 @@ Below the clips of each day, a folded **24/7 recording** row holds the continuou
 card per hour. These cards carry a **24/7 · SD** mark on the picture and a coloured edge, a title
 such as `cam01 · 26/11/2026 08:00–09:00 · SD · 24/7`, and the recorded minutes with any gaps. An
 hour plays as one piece across the recording's internal joins. **Open in timeline** opens the
-camera page and plays the recording from the start of that hour. 24/7 hours cannot be downloaded
-yet. Only viewers with archive access see 24/7 recording.
+camera page and plays the recording from the start of that hour. To download part of
+the 24/7 recording, use the [**Exports** page](#export-a-time-range). Only viewers with archive access see 24/7 recording.
 
 ### Play a clip
 
@@ -295,7 +296,18 @@ with its sound and the browser's own controls. On a camera page, the **Recent cl
 
 To keep a copy of a clip, select **Download** on the card. The browser saves the clip file.
 
-Export jobs for several recordings are **not available yet**. The **Exports** page is present, and the hub currently reports that export jobs are unavailable.
+### Export a time range
+
+The **Exports** page makes one video file from the 24/7 recordings of a camera. You need the **Export** permission on
+that camera; administrators have it on every camera.
+
+1. Choose the camera, the start and the end. A range can be up to one hour unless your administrator changed the limit.
+2. Select **Export**. The job waits, runs, and then shows **Ready** with its size.
+3. Select **Download**. The file stays for one day by default, then expires. **Delete** removes it sooner, and
+   **Cancel** stops a job that has not finished.
+
+Stretches without a recording are skipped, so the file can be shorter than the range. The most recent minutes may be
+missing, because a recording can be exported only after its segment is closed.
 
 ## Events
 
@@ -352,8 +364,8 @@ camera to that position. To save the current position, type a name in the **Pres
 **Save current position**. To remove a preset, select its delete control (its title is
 **Delete preset**). Changing the position of an existing preset is **not available yet**.
 
-Viewers cannot receive the PTZ permission in the web interface yet. The **Users** page offers only
-the **View live** and **View recordings** grants. Grant management for PTZ is **not available yet**.
+An administrator gives a viewer the **PTZ** permission for each camera on the **Users** page, beside
+**View live**, **View recordings** and **Export**.
 
 ## Cameras
 
@@ -487,7 +499,7 @@ A viewer sees no camera until you give access under **Manage**. An admin sees ev
 
 1. Select **Review** next to the pending user.
 2. Choose the **Role**.
-3. For a viewer, tick **View live**, **View recordings**, or both, for each camera the viewer may use.
+3. For a viewer, tick the permissions for each camera the viewer may use.
 4. Select **Approve**, or select **Reject**.
 
 Rejecting deletes the request. The user may ask again with the same name.
@@ -497,7 +509,7 @@ Rejecting deletes the request. The user may ask again with the same name.
 On the **Manage** panel:
 
 - **Role**: choose a role and select **Change role**.
-- **Camera access**: tick **View live** or **View recordings** for each camera, then select **Save camera access**.
+- **Camera access**: tick the permissions for each camera, then select **Save camera access**.
   Admins see every camera without grants, so grants matter only for viewers.
 - **Reset password**: type a **New temporary password**, then select **Reset password**. The user must
   choose a new password at the next sign-in.
