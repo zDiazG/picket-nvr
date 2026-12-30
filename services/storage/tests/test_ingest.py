@@ -45,14 +45,14 @@ class IngestCase(unittest.TestCase):
                               headers={"Content-SHA256": digest, "Content-Type": "video/mp4"})
 
     def put_segment(self, data: bytes | None = None, segment: str | None = None, init: int | None = None,
-                    client: str = "vision", start: str = START, end: str = END):
+                    client: str = "vision", start: str = START, end: str = END, profile: str = "main"):
         data = self.video if data is None else data
         segment = segment or uuid7()
         if init is None:
             path = self.node.base / "probe.mp4"
             path.write_bytes(data)
             init = media.init_length(path)
-        query = f"camera=cam01&start_utc={start}&end_utc={end}&profile=main&init_byte_length={init}"
+        query = f"camera=cam01&start_utc={start}&end_utc={end}&profile={profile}&init_byte_length={init}"
         result = self.node.call("PUT", f"/v1/segments/{segment}?{query}", client, body=data,
                                 headers={"Content-SHA256": hashlib.sha256(data).hexdigest()})
         return segment, result
@@ -198,6 +198,15 @@ def media_init(case: IngestCase) -> int:
 
 
 class Segments(IngestCase):
+    def test_sub_and_legacy_secondary_profiles_publish_as_sub(self) -> None:
+        for profile in ("sub", "secondary"):
+            segment, (status, _response, body) = self.put_segment(profile=profile)
+            self.assertEqual(status, 201)
+            media_path = self.media / "continuous/cam01/2026/11/13" / f"{segment}.mp4"
+            sidecar = json.loads(media_path.with_suffix(".json").read_text())
+            self.assertEqual(sidecar["source"]["profile"], "sub")
+            self.assertEqual(body["origin"], "fallback")
+
     def test_a_fallback_segment_is_published_as_continuous_with_its_source(self) -> None:
         segment, (status, _r, body) = self.put_segment()
         self.assertEqual(status, 201)

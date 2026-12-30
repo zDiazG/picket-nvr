@@ -498,6 +498,12 @@ components:
                     type: integer
                     minimum: 0
                     maximum: 1
+                  profile:
+                    description: Camera profile used by fallback capture.
+                    enum: [main, sub]
+                  audio_state:
+                    description: Audio state for fallback capture. Video continues when main-stream audio is unavailable.
+                    enum: [waiting, with_audio, video_only, retrying]
                   state:
                     description: Current fallback recorder state for this camera.
                     enum: [disabled, waiting, recording, draining, refused]

@@ -59,7 +59,8 @@ class VisionUnitTests(unittest.TestCase):
 
     def test_exec_start_runs_the_vision_service_with_its_paths(self) -> None:
         self.assertIn("ExecStart=/usr/bin/python3 -m picket_vision.service --config /etc/picket/vision.toml "
-                      "--state-dir /var/lib/picket/vision --restreamer-binary /opt/picket/bin/restreamer",
+                      "--state-dir /var/lib/picket/vision --restreamer-binary /opt/picket/bin/restreamer "
+                      "--segment-seconds 60",
                       self.text.splitlines())
 
     def test_runs_as_its_own_account_and_reaches_the_release_by_pythonpath(self) -> None:
@@ -141,7 +142,7 @@ class VenvUnitTests(unittest.TestCase):
         text = render(VISION.replace("[vision]\n", '[vision]\npython = "venv"\n'))
         self.assertIn("ExecStart=/opt/picket/vision/current/venv/bin/python -m picket_vision.service "
                       "--config /etc/picket/vision.toml --state-dir /var/lib/picket/vision "
-                      "--restreamer-binary /opt/picket/bin/restreamer", text.splitlines())
+                      "--restreamer-binary /opt/picket/bin/restreamer --segment-seconds 60", text.splitlines())
         self.assertTrue(any(line.startswith("ExecCondition=/opt/picket/vision/current/venv/bin/python -c ")
                             for line in text.splitlines()))
         self.assertNotIn("/usr/bin/python3", text)

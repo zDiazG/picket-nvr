@@ -3069,6 +3069,16 @@ export interface components {
                     enabled: boolean;
                     sessions: number;
                     /**
+                     * @description Camera profile used by fallback capture.
+                     * @enum {unknown}
+                     */
+                    profile?: "main" | "sub";
+                    /**
+                     * @description Audio state for fallback capture. Video continues when main-stream audio is unavailable.
+                     * @enum {unknown}
+                     */
+                    audio_state?: "waiting" | "with_audio" | "video_only" | "retrying";
+                    /**
                      * @description Current fallback recorder state for this camera.
                      * @enum {unknown}
                      */

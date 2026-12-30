@@ -37,10 +37,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import media
 from .ids import valid_camera_id
 
 SEGMENT_MOVFLAGS = "empty_moov+default_base_moof+frag_keyframe"
 AUDIO_BITRATE = "48k"
+AUDIO_SAMPLE_RATE = "48000"
 # Camera audio (G.711, 8 kHz) arrives with timestamps that need not share the video's origin: the
 # RTP clocks of the two streams are tied together only once an RTCP report is seen, and over UDP
 # packets are lost or reordered. Re-encoding such audio keeps its own timeline, so one segment ended
@@ -49,6 +51,15 @@ AUDIO_BITRATE = "48k"
 # trade-off is slow drift against the video clock (the two camera clocks differ by tens of ppm,
 # well under a second per hour) and a shortened track when packets are lost before the restreamer.
 AUDIO_FILTER = "asetpts=N/SR/TB,aresample=async=1:first_pts=0"
+# A camera profile that sat idle can open with one frame left over from its previous session, and
+# the next frame is then ahead by the whole idle time. Copied as is, the first segment claims that
+# time and every later keyframe closes a segment until the segment count catches up. A jump of more
+# than one second within the first frames is replaced by one short frame step. Only the decoding
+# time is used to find it, because the first packet may carry no presentation time. Jumps later in
+# a run are left alone: there they are real gaps.
+_JUMP = r"gt(N\,0)*lt(N\,30)*gt(abs(DTS-PREV_INDTS)*TB\,1)"
+_STEP = rf"if(eq(N\,0)\,DTS\,PREV_OUTDTS+if({_JUMP}\,0.05/TB\,DTS-PREV_INDTS))"
+VIDEO_START_FILTER = rf"setts=dts={_STEP}:pts={_STEP}+if(eq(PTS\,NOPTS)\,0\,PTS-DTS)"
 MAX_ERROR_CHARS = 200
 HWACCELS = ("vaapi",)
 
@@ -130,7 +141,8 @@ def build_command(source_url: str, settings: CaptureSettings, segment_dir: Path,
         *inputs,
         # Output 1: the main stream copied into segments. Audio is optional; G.711 becomes AAC.
         "-map", "0:v:0", "-map", "0:a:0" if settings.require_audio else "0:a:0?",
-        "-c:v", "copy", "-af", AUDIO_FILTER, "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+        "-c:v", "copy", "-bsf:v", VIDEO_START_FILTER, "-af", AUDIO_FILTER, "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+        "-ar", AUDIO_SAMPLE_RATE, "-ac", "1",
         "-f", "segment", "-segment_time", str(settings.segment_seconds), "-segment_format", "mp4",
         "-segment_format_options", f"movflags={SEGMENT_MOVFLAGS}", "-reset_timestamps", "1",
         "-segment_list", str(listing), "-segment_list_type", "csv", "-segment_list_flags", "live",
@@ -159,6 +171,7 @@ class SegmentFile:
     camera_id: str
     path: Path
     closed_utc: datetime
+    has_sound: bool | None = None
 
 
 @dataclass
@@ -446,8 +459,12 @@ class CameraCapture:
             return
         try:
             closed = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+            try:
+                has_sound = media.probe(path).has_sound
+            except media.MediaError:
+                has_sound = None
             if self.on_segment is not None:
-                self.on_segment(SegmentFile(self.camera_id, path, closed))
+                self.on_segment(SegmentFile(self.camera_id, path, closed, has_sound))
             with self._lock:
                 self.counters.segments += 1
         except Exception as exc:  # a recording fault must not stop capture

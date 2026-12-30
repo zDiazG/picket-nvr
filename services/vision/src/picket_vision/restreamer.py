@@ -1,6 +1,6 @@
 """The vision-local restreamer: protected go2rtc configuration and child supervision.
 
-The restreamer is the only consumer of each camera's main profile on the vision host
+The restreamer is the only consumer of each camera's selected profile on the vision host
 (ADR-0008). Capture, live view and detection read its loopback output, so adding a reader
 never adds a camera session. Copied and adapted from the storage node's restreamer.
 
@@ -29,10 +29,11 @@ import signal
 import subprocess
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from .config import Camera
 
@@ -54,13 +55,20 @@ def stream_name(camera: Camera) -> str:
     return camera.restreamer_source
 
 
-def camera_stream_path(camera: Camera) -> str:
-    """RTSP path of the camera's main profile on the camera.
+def raw_stream_name(camera: Camera, profile: str) -> str:
+    """Derived loopback name for one unmodified camera profile."""
+    if profile not in ("main", "sub"):
+        raise RestreamerError("camera profile must be main or sub")
+    return f"{camera.id}_{profile}_raw"
 
-    TODO(M2.8): replace with the stream URI probed through ONVIF. Until then this is the
-    path the supported vendor uses for its main profile.
+
+def camera_stream_path(camera: Camera) -> str:
+    """RTSP path of the camera's configured profile on the camera.
+
+    TODO(M2.8): replace with the stream URI probed through ONVIF. Until then these are the
+    paths the supported vendor uses for its main and sub profiles.
     """
-    return "/onvif1"
+    return {"main": "/onvif1", "sub": "/onvif2"}[camera.profile]
 
 
 def read_credential(credentials_dir: Path, camera: Camera) -> tuple[str, str]:
@@ -92,17 +100,45 @@ def camera_url(camera: Camera, user: str, password: str) -> str:
             f"{camera_stream_path(camera)}")
 
 
-def render_config(port: int, streams: dict[str, str]) -> str:
-    """go2rtc YAML. Values are JSON strings, which are valid YAML scalars. A stream name
-    must be a plain source name and a value must be an rtsp URL; go2rtc would treat other
-    prefixes (exec:, ffmpeg:, http:) as a request to run or fetch something."""
+def render_config(port: int, streams: dict[str, str | list[str]]) -> str:
+    """go2rtc YAML. Values are JSON strings, which are valid YAML scalars.
+
+    Direct inputs must be camera RTSP URLs. Joined inputs may use only the fixed loopback
+    video and audio forms built below; arbitrary go2rtc source prefixes are refused.
+    """
     if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
         raise RestreamerError("restream port must be between 1 and 65535")
     for name, url in streams.items():
         if not SOURCE.match(name):
             raise RestreamerError("a stream name is not a plain source name")
-        if not url.startswith("rtsp://") or any(c in url for c in "\r\n\x00"):
-            raise RestreamerError(f"stream {name} is not an rtsp source")
+        if isinstance(url, str):
+            try:
+                parsed = urlsplit(url)
+                host = f"[{parsed.hostname}]" if parsed.hostname and ":" in parsed.hostname else parsed.hostname
+                safe_camera_source = (parsed.scheme == "rtsp" and parsed.hostname is not None
+                                      and host is not None and HOST.fullmatch(host) is not None
+                                      and parsed.port == CAMERA_RTSP_PORT and parsed.username and parsed.password
+                                      and parsed.path in ("/onvif1", "/onvif2")
+                                      and not parsed.query and not parsed.fragment)
+            except ValueError:
+                safe_camera_source = False
+            if not safe_camera_source or any(c in url for c in "\r\n\x00"):
+                raise RestreamerError(f"stream {name} is not a camera RTSP source")
+            continue
+        if not isinstance(url, list) or len(url) != 2:
+            raise RestreamerError(f"stream {name} is not a configured camera source")
+        video, audio = url
+        if not isinstance(video, str) or not isinstance(audio, str):
+            raise RestreamerError(f"stream {name} is not a configured joined source")
+        video_match = re.fullmatch(
+            rf"rtsp://127\.0\.0\.1:{port}/([a-z0-9][a-z0-9_-]{{0,62}}_sub_raw)\?video=h264,h265", video)
+        audio_match = re.fullmatch(
+            rf"ffmpeg:rtsp://127\.0\.0\.1:{port}/([a-z0-9][a-z0-9_-]{{0,62}}_main_raw)"
+            r"\?audio#audio=aac#raw=-ar 48000 -ac 1", audio)
+        if (video_match is None or audio_match is None or not isinstance(streams.get(video_match.group(1)), str)
+                or not isinstance(streams.get(audio_match.group(1)), str) or name == video_match.group(1)
+                or name == audio_match.group(1)):
+            raise RestreamerError(f"stream {name} is not a configured joined source")
     lines = [
         "# generated by picket-vision; holds camera credentials, mode 0600",
         "api:", '  listen: ""',
@@ -167,9 +203,14 @@ class Restreamer:
     def build_config(self) -> str:
         """Read the credentials and render the configuration. A camera whose credential
         cannot be read is left out and reported; the others still get a stream."""
-        streams: dict[str, str] = {}
+        streams: dict[str, str | list[str]] = {}
         secrets: list[str] = []
         problems: list[str] = []
+        configured_names = {stream_name(camera) for camera in self.cameras}
+        raw_names = {raw_stream_name(camera, profile) for camera in self.cameras if camera.profile == "sub"
+                     for profile in ("main", "sub")}
+        if configured_names & raw_names:
+            raise RestreamerError("a configured restream source collides with a derived profile source")
         for camera in self.cameras:
             try:
                 if self.credentials_dir is None:
@@ -179,9 +220,26 @@ class Restreamer:
                 problems.append(str(exc))
                 continue
             try:
-                streams[stream_name(camera)] = camera_url(camera, user, password)
+                configured = stream_name(camera)
+                if camera.profile == "main":
+                    streams[configured] = camera_url(camera, user, password)
+                else:
+                    raw_sub = raw_stream_name(camera, "sub")
+                    raw_main = raw_stream_name(camera, "main")
+                    if raw_sub in streams or raw_main in streams or raw_sub == configured or raw_main == configured:
+                        raise RestreamerError(f"camera {camera.id} has colliding restream source names")
+                    streams[raw_sub] = camera_url(camera, user, password)
+                    main = replace(camera, profile="main")
+                    streams[raw_main] = camera_url(main, user, password)
+                    streams[configured] = [
+                        f"rtsp://127.0.0.1:{self.port}/{raw_sub}?video=h264,h265",
+                        f"ffmpeg:rtsp://127.0.0.1:{self.port}/{raw_main}?audio#audio=aac#raw=-ar 48000 -ac 1",
+                    ]
             except RestreamerError as exc:
                 problems.append(str(exc))
+                for name in (stream_name(camera), raw_stream_name(camera, "sub"),
+                             raw_stream_name(camera, "main")):
+                    streams.pop(name, None)
                 continue
             secrets += [password, quote(password, safe=""), user, quote(user, safe="")]
         with self._lock:

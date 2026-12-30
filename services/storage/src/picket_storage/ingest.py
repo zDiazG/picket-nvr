@@ -104,12 +104,13 @@ def _declared(request: Request, kind: str) -> dict:
             raise ApiError(400, "invalid_profile", "profile must be main or sub")
         declared["profile"] = profile
     else:
-        if request.query.get("profile") not in ("secondary", "main"):
-            raise ApiError(400, "invalid_profile", "profile must be secondary or main")
+        profile = request.query.get("profile")
+        if profile not in ("secondary", "main", "sub"):
+            raise ApiError(400, "invalid_profile", "profile must be main, sub or secondary")
         init = request.query.get("init_byte_length", "")
         if not init.isdigit() or len(init) > 12:
             raise ApiError(400, "bad_request", "init_byte_length must be a non-negative integer")
-        declared["profile"] = request.query["profile"]
+        declared["profile"] = "sub" if profile == "secondary" else profile
         declared["init_bytes"] = int(init)
     return declared
 

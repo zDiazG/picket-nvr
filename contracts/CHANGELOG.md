@@ -41,6 +41,7 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Vision camera `profile` is optional. It defaults to `sub` for fallback-only cameras and `main` otherwise; explicit values win. Sub capture combines sub-profile video with main-profile mono 48 kHz AAC when available and continues video-only while sound is absent, retrying audio after five minutes and then less often. Storage accepts `main`, `sub` and legacy `secondary` on segment ingest; Vision health reports the selected fallback profile and audio state.
 - Hub OpenAPI: `GET /exports/{export_id}/download` answers a `Range` header with 206. `POST /exports` names
   the refusals `export_no_space` (409) and `no_footage` (404), and says that recording gaps are not filled.
 - Dual-profile live sessions: `POST /cameras/{camera_id}/live` accepts `profile_preference` (`auto`, `sd` or `hd`) and returns SD and HD MSE paths on one session. SD also has an HLS compatibility path. `POST /live-sessions/{session_id}/upgrade` wakes the shared HD pool; session reads renew the session and report its state. `GET /live-pools` reports per-camera state to administrators, and `GET`/`PUT /settings/live` stores the HD idle timeout (3 hours by default, 0 means never). Both profiles use AAC audio at 48 kHz mono. A new viewer starts from the cached latest GOP when one is available.

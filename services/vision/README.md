@@ -8,8 +8,8 @@
 - [Test](#test)
 - [License](#license)
 
-The Picket NVR vision node, in Python. Today it records: it reads each camera's main
-stream once and hands the footage to the storage node. Motion detection, object detection,
+The Picket NVR vision node, in Python. It reads each camera's configured profile once and
+hands footage to the storage node. Motion detection, object detection,
 snapshots and PTZ are not built yet.
 
 Part of Picket NVR; see the repository root for the other components and `docs/` for the
@@ -20,7 +20,7 @@ architecture.
 Built and tested:
 
 - **Capture.** A loopback restreamer (go2rtc by default) holds the camera credentials and
-  serves each camera's main stream. Capture reads only that loopback stream and cuts it
+  serves each camera's configured profile. Capture reads only that loopback stream and cuts it
   into keyframe-aligned fragmented MP4 segments.
 - **Upload.** Closed segments wait in a bounded on-disk spool until storage returns a
   receipt that matches the checksum and size. Segments go to `PUT /v1/segments/{id}` and
@@ -30,11 +30,26 @@ Built and tested:
   the spool and go to `POST /v1/activity`. Nothing in the running service creates windows
   yet, so the running node sends none.
 - **Storage outage recording.** A camera marked `fallback_only = true` remains idle while storage
-  answers. After `spool.fallback_after_seconds` of failed health checks, the vision node captures
-  its main stream with AAC audio and writes bounded segments to the existing spool. When storage
+  answers. Its `profile` defaults to `sub`; other cameras default to `main`. After
+  `spool.fallback_after_seconds` of failed health checks, the vision node captures the selected
+  profile and writes bounded segments to the existing spool. For `sub`, the restreamer joins
+  sub-profile video with mono 48 kHz AAC from main when available. It also exposes the raw main
+  profile as `<camera-id>_main_raw` for Hub HD fallback live playback. If sound is absent or stops,
+  capture keeps the picture, and health reports `audio_state` as `waiting`, `with_audio`,
+  `video_only` or `retrying`; it retries after five minutes, then less often, up to once an hour.
+  The measured sub stream is about 1 GB/day; `profile = "main"` selects the higher-quality stream
+  at about 12 GB/day.
+  Deployed units use 60-second segments to keep a 30-day outage spool near 43,200 items; direct
+  CLI runs default to 10 seconds and can override `--segment-seconds`.
+  When storage
   returns, it keeps capture open for one segment, then stops it; spool uploads can finish later.
-  The per-camera `fallback_sessions` setting accepts 0 or 1 and defaults to 1; zero disables
-  fallback.
+  The per-camera `fallback_sessions` setting accepts 0 or 1 and defaults to 1; it enables or
+  disables the one additional fallback capture. A sub fallback opens the sub picture and main
+  sound profiles; the main source is shared with HD fallback live playback.
+  Vision keeps `sub` in spool metadata but sends the legacy `secondary` spelling on sub-profile
+  segment uploads, so an older Storage node does not permanently reject and quarantine the item. New
+  Storage releases write `sub` in the sidecar. Main and sub items in the same spool drain in time
+  order.
 - **Health endpoint.** `GET /v1/health` serves the latest `status.json` snapshot over mutual TLS.
   It accepts a client identity with the `hub` role and exposes fallback state, retry delay,
   spool usage, and open alert count.
@@ -106,6 +121,20 @@ client certificate for storage. `listen.client_ca` is the trust anchor.
 Options: `--restreamer-binary` (default `go2rtc`; `none` runs without one),
 `--segment-seconds` (default 10), `--hwaccel vaapi --vaapi-device /dev/dri/renderD128`
 (off by default; not measured), `--desktop-alerts`. `--help` lists the rest.
+
+Fallback-only example, using the sub profile by default:
+
+```toml
+[[camera]]
+id = "cam01"
+name = "Front door"
+onvif = "192.0.2.21:5000"
+restreamer_source = "cam01-fallback"
+credential = "camera-cam01"
+fallback_only = true
+```
+
+Set `profile = "main"` in this table when the larger, higher-quality stream is needed.
 
 ## Test
 

@@ -97,7 +97,8 @@ def test_optional_vision_node_exposes_fallback_conditions_through_the_node_route
                 ("storage-test", "storage"), ("vision-hub", "vision")}
             health = browser.get(f"{API}/nodes/vision-hub/health").json()
             assert health["snapshot"]["cameras"][0]["fallback"] == {
-                "enabled": True, "sessions": 1, "state": "recording"}
+                "enabled": True, "sessions": 1, "profile": "sub", "audio_state": "with_audio",
+                "state": "recording"}
             overview = browser.get(f"{API}/health/overview").json()
             assert {node["node_id"] for node in overview["nodes"]} == {"storage-test", "vision-hub"}
 

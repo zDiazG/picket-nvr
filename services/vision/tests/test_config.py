@@ -95,9 +95,23 @@ class ContractFixtures(unittest.TestCase):
         data["camera"][0].pop("fallback_sessions")
         loaded = config.parse(data)
         self.assertFalse(loaded.cameras[0].fallback_only)
+        self.assertEqual(loaded.cameras[0].profile, "main")
         self.assertEqual(loaded.cameras[0].fallback_sessions, 1)
+        data["camera"][0].pop("profile")
+        data["camera"][0]["fallback_only"] = True
+        self.assertEqual(config.parse(data).cameras[0].profile, "sub")
         data["camera"][0]["fallback_sessions"] = 0
         self.assertEqual(config.parse(data).cameras[0].fallback_sessions, 0)
+
+    def test_explicit_camera_profiles_override_the_fallback_default(self) -> None:
+        data = tomllib.loads((FIXTURES / "configuration" / "valid" / "full-example.toml").read_text())
+        data["camera"][0].pop("profile")
+        self.assertEqual(config.parse(data).cameras[0].profile, "sub")
+        data["camera"][0]["profile"] = "main"
+        self.assertEqual(config.parse(data).cameras[0].profile, "main")
+        data["camera"][0]["fallback_only"] = False
+        data["camera"][0]["profile"] = "sub"
+        self.assertEqual(config.parse(data).cameras[0].profile, "sub")
 
     def test_the_storage_node_id_is_optional_in_the_loader_and_checked_when_present(self) -> None:
         data = tomllib.loads((FIXTURES / "configuration" / "valid" / "minimal-no-cameras-yet.toml").read_text())

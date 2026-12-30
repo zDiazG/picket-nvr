@@ -215,7 +215,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "name", "onvif", "profile", "restreamer_source", "credential"],
+        "required": ["id", "name", "onvif", "restreamer_source", "credential"],
         "additionalProperties": false,
         "properties": {
           "id": { "$ref": "#/$defs/identifier" },
@@ -225,8 +225,8 @@
             "pattern": "^[A-Za-z0-9.\\-\\[\\]:]+:[0-9]{1,5}$"
           },
           "profile": {
-            "const": "main",
-            "description": "A vision node takes only the camera's main profile."
+            "enum": ["main", "sub"],
+            "description": "Camera profile used by capture. When omitted, fallback-only cameras use sub and other cameras use main. Explicit values always apply."
           },
           "restreamer_source": {
             "type": "string",

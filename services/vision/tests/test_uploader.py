@@ -107,6 +107,12 @@ class PlainHttp(Base):
         self.client.put_clip(self.file, self.meta(source={"profile": "sub"}))
         self.assertEqual(self.state.requests[0]["query"]["profile"], "sub")
 
+    def test_sub_segment_keeps_its_profile_in_metadata_but_uses_the_legacy_wire_name(self) -> None:
+        metadata = self.meta(profile="sub")
+        self.client.put_segment(self.file, metadata)
+        self.assertEqual(metadata["profile"], "sub")
+        self.assertEqual(self.state.requests[0]["query"]["profile"], "secondary")
+
     def test_status_mapping(self) -> None:
         for status, expected in ((409, uploader.UploadRejected), (400, uploader.UploadRejected),
                                  (413, uploader.UploadRejected), (401, uploader.UploadError),

@@ -218,7 +218,9 @@ class StubStorage:
             return {"role": "vision", "instance_id": self.instance_id, "version": "0.1.0", "ready": self.ready,
                     "cameras": [{"camera_id": self.camera, "capture": "capturing", "recording": "spooling",
                                  "detection": "off", "last_frame_utc": fmt(BASE),
-                                 "fallback": {"enabled": True, "sessions": 1, "state": "recording"}}],
+                                 "fallback": {"enabled": True, "sessions": 1, "profile": "sub",
+                                              "audio_state": "with_audio",
+                                              "state": "recording"}}],
                     "spool": {"used_bytes": 1024, "max_bytes": 100000, "storage_reachable": False,
                               "fallback_active": True}, "open_alerts": self.open_alerts}
         return {"role": "storage", "instance_id": self.instance_id, "version": "0.1.0", "ready": self.ready,

@@ -354,6 +354,18 @@ class Headroom(Base):
 class Fallback(Base):
     mode = "motion"
 
+    def test_mixed_main_and_sub_segments_drain_in_recording_order(self) -> None:
+        self.build(profiles={"cam01": "main"})
+        self.enter_local_mode()
+        main = self.segment(0)
+        self.manager.profiles["cam01"] = "sub"
+        sub = self.segment(10)
+        self.fake.online = True
+        self.assertEqual([item.metadata["profile"] for item in self.spooled()], ["main", "sub"])
+        self.assertEqual(self.manager.drain(), 2)
+        self.assertEqual(self.fake.calls[-2:], [main.id, sub.id])
+        self.assertEqual(self.spooled(), [])
+
     def test_storage_down_past_the_threshold_alerts_while_the_spool_keeps_every_segment(self) -> None:
         self.build(decision_grace=1000)
         first = self.segment(0)

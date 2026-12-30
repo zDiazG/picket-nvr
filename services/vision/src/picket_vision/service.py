@@ -35,18 +35,27 @@ from . import alerts, config as config_module
 from .capture import CameraCapture, CaptureSettings, SegmentFile, choose_preset
 from .health_server import HealthServer
 from .recording import RecordingManager, Spool
-from .restreamer import Restreamer, stream_name
+from .restreamer import Restreamer, raw_stream_name, stream_name
 from .uploader import HttpsUploader, Uploader
 
 TICK_SECONDS = 5.0
 DRAIN_SECONDS = 2.0
 RESTREAMER_DOWN_LIMIT_S = 120.0
 DEFAULT_WORKING_SIZE = (1280, 720)
+# Each retry reopens the capture, which costs a few seconds of picture, so a camera without sound is
+# asked less and less often.
+FALLBACK_AUDIO_RETRY_SECONDS = 300
+FALLBACK_AUDIO_RETRY_MAX_SECONDS = 3600
 
 
 def restream_url(port: int, camera: config_module.Camera) -> str:
-    """Loopback restreamer address for a camera's main profile."""
+    """Loopback restreamer address for a camera's configured profile."""
     return f"rtsp://127.0.0.1:{port}/{stream_name(camera)}"
+
+
+def raw_profile_url(port: int, camera: config_module.Camera, profile: str) -> str:
+    """Loopback address for an unmodified profile built by the Vision restreamer."""
+    return f"rtsp://127.0.0.1:{port}/{raw_stream_name(camera, profile)}"
 
 
 class StartRefused(RuntimeError):
@@ -68,6 +77,7 @@ class Service:
     uploader: Uploader | None = None         # None: HTTPS client built from the configuration
     channels: list[alerts.Channel] = field(default_factory=list)
     source_for: Callable[[config_module.Camera], str] | None = None
+    fallback_picture_source_for: Callable[[config_module.Camera], str] | None = None
     capture_overrides: dict = field(default_factory=dict)
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 
@@ -79,6 +89,11 @@ class Service:
         self.health_server: HealthServer | None = None
         self.captures: dict[str, CameraCapture] = {}
         self.fallback_recovered_at: dict[str, datetime] = {}
+        self.fallback_audio_state: dict[str, str] = {}
+        self.fallback_audio_mode: dict[str, str] = {}
+        self.fallback_audio_retry_at: dict[str, datetime | None] = {}
+        self.fallback_audio_misses: dict[str, int] = {}
+        self._fallback_audio_lock = threading.Lock()
         self.threads: list[threading.Thread] = []
         self.manager: RecordingManager | None = None
         self.alert_state = alerts.AlertState(self.state_dir / "alerts.json")
@@ -112,6 +127,7 @@ class Service:
         self.manager = RecordingManager(
             node_id=config.node_id, producer_id=config.instance_id,
             policies={camera.id: camera.recording for camera in config.cameras},
+            profiles={camera.id: camera.profile for camera in config.cameras},
             cache_dir=cache_dir, spool=spool, uploader=uploader, cache_max_bytes=config.cache.max_bytes,
             cache_max_age_seconds=config.cache.max_age_seconds, headroom_seconds=config.cache.headroom_seconds,
             fallback_after_seconds=config.spool.fallback_after_seconds, clock=self.clock,
@@ -146,23 +162,64 @@ class Service:
         self.threads.append(drain)
         drain.start()
 
-    def _start_capture(self, camera: config_module.Camera) -> None:
+    def _start_capture(self, camera: config_module.Camera, audio_mode: str = "configured") -> None:
         if camera.id in self.captures:
             return
         source = self.source_for(camera) if self.source_for else restream_url(self.restream_port, camera)
+        if camera.fallback_only and camera.profile == "sub" and audio_mode == "picture_only":
+            source = (self.fallback_picture_source_for(camera) if self.fallback_picture_source_for
+                      else raw_profile_url(self.restream_port, camera, "sub"))
 
         def hand_over(segment: SegmentFile) -> None:
             assert self.manager is not None
-            self.manager.ingest(segment.camera_id, segment.path, segment.closed_utc)
+            accepted = self.manager.ingest(segment.camera_id, segment.path, segment.closed_utc)
+            if accepted is not None and camera.fallback_only:
+                self._note_fallback_audio(camera, segment.has_sound)
 
         settings = self._settings(camera)
         if camera.fallback_only:
-            settings = replace(settings, require_audio=True, backoff_start=30.0, backoff_max=300.0,
+            settings = replace(settings, require_audio=False, backoff_start=1.0, backoff_max=30.0,
                                failed_retry=300.0)
         capture = CameraCapture(camera.id, source, settings, self.manager.segment_dir(camera.id),
                                 on_segment=hand_over)
         self.captures[camera.id] = capture
+        if camera.fallback_only:
+            with self._fallback_audio_lock:
+                self.fallback_audio_mode[camera.id] = audio_mode
+                self.fallback_audio_state[camera.id] = "video_only" if audio_mode == "picture_only" else "waiting"
+                self.fallback_audio_retry_at[camera.id] = None
         capture.start()
+
+    def _note_fallback_audio(self, camera: config_module.Camera, complete: bool | None) -> None:
+        if complete is None:
+            return
+        now = self.clock()
+        with self._fallback_audio_lock:
+            self.fallback_audio_state[camera.id] = "with_audio" if complete else "video_only"
+            if complete:
+                self.fallback_audio_misses.pop(camera.id, None)
+                self.fallback_audio_retry_at[camera.id] = None
+            elif camera.profile == "main" and self.fallback_audio_retry_at.get(camera.id) is None:
+                self.fallback_audio_retry_at[camera.id] = now + self._next_audio_retry(camera.id)
+
+    def _next_audio_retry(self, camera_id: str) -> timedelta:
+        """Wait before the next attempt at sound: doubles while attempts fail. Call with the lock held."""
+        misses = self.fallback_audio_misses.get(camera_id, 0)
+        self.fallback_audio_misses[camera_id] = misses + 1
+        return timedelta(seconds=min(FALLBACK_AUDIO_RETRY_MAX_SECONDS, FALLBACK_AUDIO_RETRY_SECONDS * 2 ** min(misses, 10)))
+
+    def _switch_fallback_audio(self, camera: config_module.Camera, mode: str, now: datetime) -> None:
+        active = self.captures.get(camera.id)
+        if active is not None:
+            active.stop()
+            self.captures.pop(camera.id, None)
+        self._start_capture(camera, mode)
+        if mode == "picture_only":
+            with self._fallback_audio_lock:
+                self.fallback_audio_retry_at[camera.id] = now + self._next_audio_retry(camera.id)
+        else:
+            with self._fallback_audio_lock:
+                self.fallback_audio_state[camera.id] = "retrying"
 
     def _sync_fallback_captures(self, now: datetime) -> None:
         assert self.manager is not None, "prepare() first"
@@ -176,6 +233,18 @@ class Service:
                 self.fallback_recovered_at.pop(camera.id, None)
                 if active is None:
                     self._start_capture(camera)
+                    continue
+                with self._fallback_audio_lock:
+                    mode = self.fallback_audio_mode.get(camera.id, "configured")
+                    audio_state = self.fallback_audio_state.get(camera.id, "waiting")
+                    retry_at = self.fallback_audio_retry_at.get(camera.id)
+                failed = active.health()["state"] in ("backoff", "stalled", "failed")
+                if camera.profile == "sub" and mode == "configured" and (failed or audio_state == "video_only"):
+                    self._switch_fallback_audio(camera, "picture_only", now)
+                elif mode == "picture_only" and retry_at is not None and now >= retry_at:
+                    self._switch_fallback_audio(camera, "configured", now)
+                elif camera.profile == "main" and retry_at is not None and now >= retry_at:
+                    self._switch_fallback_audio(camera, "configured", now)
                 continue
             if active is None:
                 self.fallback_recovered_at.pop(camera.id, None)
@@ -191,10 +260,12 @@ class Service:
 
     def _fallback_status(self, camera: config_module.Camera, now: datetime) -> dict:
         enabled = camera.fallback_only and camera.fallback_sessions > 0
-        result = {"enabled": enabled, "sessions": camera.fallback_sessions}
+        result = {"enabled": enabled, "sessions": camera.fallback_sessions, "profile": camera.profile}
         if not enabled:
             result["state"] = "disabled"
             return result
+        with self._fallback_audio_lock:
+            result["audio_state"] = self.fallback_audio_state.get(camera.id, "waiting")
         capture = self.captures.get(camera.id)
         if capture is None:
             pending = self.manager.spool.items() if self.manager else []
@@ -237,7 +308,7 @@ class Service:
             fallback = camera_status.get("fallback")
             if not isinstance(fallback, dict):
                 enabled = camera.fallback_only and camera.fallback_sessions > 0
-                fallback = {"enabled": enabled, "sessions": camera.fallback_sessions,
+                fallback = {"enabled": enabled, "sessions": camera.fallback_sessions, "profile": camera.profile,
                             "state": "waiting" if enabled else "disabled"}
             if capture_state == "running":
                 capture_public = "capturing"

@@ -27,8 +27,9 @@ PASSWORD = "s3cr3t:pw/with@odd chars"
 USER = "admin"
 
 
-def camera(cid: str, onvif: str = "192.0.2.21:5000", source: str | None = None) -> Camera:
-    return Camera(id=cid, name=cid, onvif=onvif, profile="main", restreamer_source=source or f"{cid}-main",
+def camera(cid: str, onvif: str = "192.0.2.21:5000", source: str | None = None,
+           profile: str = "main") -> Camera:
+    return Camera(id=cid, name=cid, onvif=onvif, profile=profile, restreamer_source=source or f"{cid}-{profile}",
                   credential=f"camera-{cid}",
                   recording=RecordingPolicy("all", 5, 5), raw={})
 
@@ -97,6 +98,11 @@ class Generation(Base):
                     "rtsp://x\nexec:y"):
             with self.subTest(bad), self.assertRaises(restreamer.RestreamerError):
                 restreamer.render_config(8554, {"cam01-main": bad})
+        with self.assertRaises(restreamer.RestreamerError):
+            restreamer.render_config(8554, {"cam01": ["rtsp://127.0.0.1:8554/anything?video=h264",
+                                                       "ffmpeg:exec:cat /etc/passwd"]})
+        with self.assertRaises(restreamer.RestreamerError):
+            restreamer.render_config(8554, {"cam01": [None, 42]})
         for bad_name in ("../x", "a b", "A", "x:y", ""):
             with self.subTest(bad_name), self.assertRaises(restreamer.RestreamerError):
                 restreamer.render_config(8554, {bad_name: "rtsp://192.0.2.5/a"})
@@ -113,6 +119,21 @@ class Generation(Base):
 
     def test_stream_names_match_what_capture_reads(self) -> None:
         self.assertEqual(restreamer.stream_name(camera("cam01", source="front-door")), "front-door")
+
+    def test_configured_profile_selects_the_matching_camera_stream(self) -> None:
+        for profile, path in (("main", "/onvif1"), ("sub", "/onvif2")):
+            self.assertEqual(restreamer.camera_stream_path(camera("cam01", profile=profile)), path)
+
+    def test_sub_source_joins_picture_to_main_audio_and_exposes_raw_main(self) -> None:
+        self.credential("cam01")
+        r = self.restreamer(Path("unused"), [camera("cam01", source="fallback", profile="sub")])
+        text = r.build_config()
+        self.assertIn('  cam01_sub_raw: "rtsp://', text)
+        self.assertIn('  cam01_main_raw: "rtsp://', text)
+        self.assertIn('  fallback: ["rtsp://127.0.0.1:8554/cam01_sub_raw?video=h264,h265", '
+                      '"ffmpeg:rtsp://127.0.0.1:8554/cam01_main_raw?audio#audio=aac#raw=-ar 48000 -ac 1"]',
+                      text)
+        self.assertNotIn(PASSWORD, text)
 
     def test_a_missing_or_malformed_credential_leaves_that_camera_out_without_leaking(self) -> None:
         self.credential("cam01")

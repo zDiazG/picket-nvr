@@ -228,8 +228,12 @@ class HttpsUploader:
         raise UploadError(f"storage answered {status}")
 
     def put_segment(self, path: Path, metadata: dict) -> Receipt:
+        profile = metadata.get("profile", "main")
         query = {"camera": metadata["camera_id"], "start_utc": metadata["start_utc"], "end_utc": metadata["end_utc"],
-                 "profile": metadata.get("profile", "main"), "init_byte_length": str(metadata["init_byte_length"])}
+                 # Storage nodes through 0.9 accept the legacy wire spelling. Keep the
+                 # actual camera profile in the spool metadata and sidecar on new Storage.
+                 "profile": "secondary" if profile == "sub" else profile,
+                 "init_byte_length": str(metadata["init_byte_length"])}
         return self._put("segments", metadata["segment_id"], query, path, metadata)
 
     def put_clip(self, path: Path, metadata: dict) -> Receipt:
