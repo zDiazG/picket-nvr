@@ -5,6 +5,17 @@ camera. It is for a first installation, not a production hardening checklist. Pi
 release archive yet. Build a source archive from a commit you can access with `git archive`, then
 copy it to the target host. Do not use a working tree with uncommitted changes.
 
+## Contents
+
+- [Build and copy the source archive](#1-build-and-copy-the-source-archive)
+- [Install host packages and unpack](#2-install-host-packages-and-unpack)
+- [Set the host values](#3-set-the-host-values)
+- [Install the root helper and create node certificate requests](#4-install-the-root-helper-and-create-node-certificate-requests)
+- [Install host packages and apply both roles](#5-install-host-packages-and-apply-both-roles)
+- [Put Nginx in front of the Hub](#6-put-nginx-in-front-of-the-hub)
+- [Create the first admin and check recording](#7-create-the-first-admin-and-check-recording)
+- [Uninstall](#uninstall)
+
 The steps below assume a hostname `nvr.example.test` that resolves to the host from the browser
 and camera network, a camera at `192.0.2.50`, and a mounted media filesystem at `/srv/picket-media`.
 Replace those example values with addresses and paths in your network. Keep the media filesystem
@@ -76,7 +87,7 @@ npm run build
 cd ../..
 ```
 
-## 3. Set the host values and create credentials
+## 3. Set the host values
 
 Find the UUID of the filesystem mounted at the media root:
 
@@ -87,27 +98,12 @@ findmnt -no UUID --target /srv/picket-media
 Copy the combined descriptor and edit the bind address, media root, filesystem UUID, camera
 address and vendor name. If the camera uses a different ONVIF port, set `onvif_port` in its
 `[cameras.front-door]` table too. The descriptor is host configuration and must stay outside
-the source tree:
+the source tree. Keep this working copy in the operator's home until certificate signing is done:
 
 ```sh
-sudo install -d -m 0755 /etc/picket
-sudo install -m 0644 deploy/examples/combined-host.toml /etc/picket/host.toml
-sudoedit /etc/picket/host.toml
+install -m 0644 deploy/examples/combined-host.toml "$HOME/host.toml"
+${EDITOR:-vi} "$HOME/host.toml"
 ```
-
-Create the camera credential file with one line, `user:password`. Use a camera account with only
-the permissions Picket needs. Generate one random HMAC value for both roles:
-
-```sh
-sudo install -d -m 0750 /etc/picket/credentials
-sudo install -m 0600 /dev/null /etc/picket/credentials/camera-front-door
-sudoedit /etc/picket/credentials/camera-front-door
-sudo sh -c 'umask 077; openssl rand -hex 32 > /etc/picket/credentials/hub-identity-hmac'
-```
-
-Enter the camera login in the editor. Do not put credentials in the descriptor or shell history.
-The storage service reads camera credentials from systemd credentials; both roles reference the
-generated `hub-identity-hmac` file in the descriptor.
 
 ## 4. Install the root helper and create node certificate requests
 
@@ -117,10 +113,17 @@ Install the helper as a root-owned file before installing certificates:
 sudo install -D -o root -g root -m 0755 deploy/picket-root-helper /usr/lib/picket/root-helper
 ```
 
-Keep the CA private key on an administrator machine, separate from the NVR host. The `pki init`
-and `pki sign` commands run there. `pki request` runs on the NVR host and creates one key and
-signing request for each role. Transfer only each CSR to the administrator and return its signed
+`pki request` runs on the NVR host and creates one key and signing request for each role. If the
+administrator uses another machine, transfer only each CSR there and return its signed
 certificate and the CA certificate. Never copy a node private key or `ca.key` between machines.
+
+For a one-person, one-host setup, the CA can stay on the NVR host, but signing must happen before
+the descriptor is installed under `/etc/picket`. Run `pki init` and `pki sign` as root, using
+`/root/.local/share/picket-ca`; root has a separate deploy state directory, so the operator's
+node request marker does not trigger the signing guard. A compromise of the NVR host then also
+exposes the CA private key and allows issuing replacement node identities. Keep the CA directory
+root-only and maintain a separate protected backup. A separate administrator machine keeps the
+signing key outside the recorder's trust boundary.
 
 On the NVR host, make requests using the node IDs in the example descriptor:
 
@@ -132,8 +135,10 @@ install -d -m 0700 "$HOME/.local/share/picket-state/pki"
   --dns nvr.example.test --pki-dir "$HOME/.local/share/picket-state/pki"
 ```
 
-On the administrator machine, initialize the CA once and sign both requests. Use a private
-transfer method for the CSR and certificates:
+On the administrator machine, initialize the CA once and sign both requests. For the one-host
+case above, use the `sudo` signing commands below with `--ca-dir /root/.local/share/picket-ca`;
+the CSR and output certificate paths stay under the operator's `$HOME`. Use a private transfer
+method when the administrator uses another machine:
 
 ```sh
 ./deploy/picket-deploy pki init --ca-dir "$HOME/.local/share/picket-ca"
@@ -141,6 +146,20 @@ transfer method for the CSR and certificates:
   --csr storage-storage-01.csr --out storage-storage-01.crt
 ./deploy/picket-deploy pki sign --ca-dir "$HOME/.local/share/picket-ca" \
   --csr hub-hub-01.csr --out hub-hub-01.crt
+```
+
+For the same-host case, run these commands before any `/etc/picket` directory or Picket unit
+exists:
+
+```sh
+sudo ./deploy/picket-deploy pki init --ca-dir /root/.local/share/picket-ca
+sudo ./deploy/picket-deploy pki sign --ca-dir /root/.local/share/picket-ca \
+  --csr "$HOME/.local/share/picket-state/pki/storage-storage-01.csr" \
+  --out "$HOME/storage-storage-01.crt"
+sudo ./deploy/picket-deploy pki sign --ca-dir /root/.local/share/picket-ca \
+  --csr "$HOME/.local/share/picket-state/pki/hub-hub-01.csr" \
+  --out "$HOME/hub-hub-01.crt"
+sudo install -m 0644 /root/.local/share/picket-ca/ca.crt "$HOME/ca.crt"
 ```
 
 On the NVR host, after returning the two certificates and `ca.crt`, install each identity:
@@ -156,6 +175,20 @@ The TLS proxy uses the Hub certificate and key installed by the second command. 
 certificate in the browser's trust store so it accepts `https://nvr.example.test`.
 
 ## 5. Install host packages and apply both roles
+
+Install the descriptor and create the service credentials now that certificate signing is done.
+Use a camera account with only the permissions Picket needs, and generate one random HMAC value
+for both roles:
+
+```sh
+sudo install -m 0644 "$HOME/host.toml" /etc/picket/host.toml
+sudo install -m 0600 /dev/null /etc/picket/credentials/camera-front-door
+sudoedit /etc/picket/credentials/camera-front-door
+sudo sh -c 'umask 077; openssl rand -hex 32 > /etc/picket/credentials/hub-identity-hmac'
+```
+
+Do not put credentials in the descriptor or shell history. Both roles reference the same generated
+`hub-identity-hmac` file; Storage reads the camera login through systemd credentials.
 
 Bootstrap the host packages. The deploy tool uses `sudo` to call only the installed helper for
 privileged operations:
@@ -198,13 +231,19 @@ sudo tee /etc/nginx/sites-available/picket >/dev/null <<'EOF'
 server {
     listen 443 ssl;
     server_name nvr.example.test;
+    client_max_body_size 1m;
     ssl_certificate /etc/picket/tls/hub.crt;
     ssl_certificate_key /etc/picket/credentials/hub-tls-key;
     location / {
         proxy_pass http://127.0.0.1:18810;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_request_buffering off;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Range $http_range;
+        proxy_set_header If-Range $http_if_range;
     }
 }
 EOF

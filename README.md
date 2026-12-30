@@ -15,7 +15,6 @@ hub is down, and has an emergency viewer of its own.
 - [Features](#features)
 - [Components](#components)
 - [Get started](#get-started)
-- [Quick start](docs/quick-start.md)
 - [Install from a release archive](#install-from-a-release-archive)
 - [Documentation](#documentation)
 - [License](#license)
