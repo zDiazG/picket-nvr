@@ -1,0 +1,31 @@
+# Example for one Debian host running Storage and Hub. Documentation addresses only.
+# Copy outside the repository and replace every address, UUID, and source path.
+schema = 1
+roles = ["storage", "hub"]
+manage_packages = true
+
+[host]
+bind = ["192.0.2.20"]
+media_root = "/srv/picket-media"
+filesystem_uuid = "0a1b2c3d-0000-4000-8000-000000000001"
+
+[storage]
+release_source = "/home/operator/src/picket-nvr/services/storage"
+release_version = "0.1.0"
+credentials = ["storage-tls-key", "hub-identity-hmac"]
+
+[hub]
+release_source = "/home/operator/src/picket-nvr/apps/hub"
+release_version = "0.1.0"
+python = "venv"
+listen_address = "127.0.0.1"
+port = 18810
+public_origin = "https://nvr.example.test"
+storage_url = "https://nvr.example.test:8790"
+storage_node_id = "storage-01"
+credentials = ["hub-identity-hmac"]
+
+[cameras.front-door]
+address = "192.0.2.50"
+vendor = "camera-vendor"
+credential = "camera-front-door"

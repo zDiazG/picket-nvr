@@ -11,6 +11,7 @@
 | --- | --- |
 | [User guide](user-guide.md) | The web interface: sign-in, live view, recordings, the Media page, PTZ, cameras, users, settings. |
 | [Operator guide](operator-guide.md) | Roles, requirements, file locations, the first admin, backups, upgrade and rollback. |
+| [Quick start](quick-start.md) | A first Storage and Hub install on one Debian 13 host. |
 | [Operations](operations.md) | Installing each role with the deploy tool, the media root, drills, release bundles. |
 | [Architecture](architecture.md) | Components, boundaries, storage ownership, node identity. |
 | [Security](security.md) | Trust boundaries and what each one protects. |
