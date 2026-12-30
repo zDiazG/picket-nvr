@@ -171,9 +171,9 @@ class VenvUnitTests(unittest.TestCase):
 
 
 class StorageUnitTests(unittest.TestCase):
-    def test_storage_can_resolve_the_configured_media_filesystem_uuid(self) -> None:
+    def test_storage_unit_keeps_private_devices_sandboxing(self) -> None:
         text = unit.render_unit(fakes.make_descriptor())
-        self.assertNotIn("PrivateDevices=yes", text.splitlines())
+        self.assertIn("PrivateDevices=yes", text.splitlines())
 
     def test_storage_unit_keeps_its_own_shape(self) -> None:
         text = unit.render_unit(fakes.make_descriptor())

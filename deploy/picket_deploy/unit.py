@@ -27,8 +27,6 @@ def render_unit(desc: Descriptor) -> str:
 
 
 def _storage_unit(desc: Descriptor) -> str:
-    # Storage resolves media.root's filesystem UUID at startup; hiding block devices prevents
-    # findmnt from identifying the mounted filesystem.
     restreamer = restreamer_module.install_path(desc.opt_dir)
     state_rel = desc.state_dir.removeprefix("/var/lib/")
     credentials = "".join(f"LoadCredential={name}:{desc.credentials_dir}/{name}\n" for name in desc.all_credentials)
@@ -54,6 +52,7 @@ ReadWritePaths={desc.media_root}
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
