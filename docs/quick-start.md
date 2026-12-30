@@ -11,7 +11,7 @@ copy it to the target host. Do not use a working tree with uncommitted changes.
 - [Install host packages and unpack](#2-install-host-packages-and-unpack)
 - [Set the host values](#3-set-the-host-values)
 - [Install the root helper and create node certificate requests](#4-install-the-root-helper-and-create-node-certificate-requests)
-- [Install host packages and apply both roles](#5-install-host-packages-and-apply-both-roles)
+- [Configure credentials and apply both roles](#5-configure-credentials-and-apply-both-roles)
 - [Put Nginx in front of the Hub](#6-put-nginx-in-front-of-the-hub)
 - [Create the first admin and check recording](#7-create-the-first-admin-and-check-recording)
 - [Uninstall](#uninstall)
@@ -174,7 +174,7 @@ On the NVR host, after returning the two certificates and `ca.crt`, install each
 The TLS proxy uses the Hub certificate and key installed by the second command. Install the CA
 certificate in the browser's trust store so it accepts `https://nvr.example.test`.
 
-## 5. Install host packages and apply both roles
+## 5. Configure credentials and apply both roles
 
 Install the descriptor and create the service credentials now that certificate signing is done.
 Use a camera account with only the permissions Picket needs, and generate one random HMAC value
