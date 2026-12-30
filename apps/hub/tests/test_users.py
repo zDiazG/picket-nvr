@@ -202,9 +202,10 @@ def test_grants_replace_the_whole_set(admin):
         {"user_id": user_id, "camera_id": "cam02", "actions": ["view_archive"]}]
     ptz = admin.request("PUT", url, json={"grants": [{"camera_id": "cam01", "actions": ["ptz", "view_live"]}]})
     assert ptz.status_code == 200 and ptz.json()["grants"] == [{"camera_id": "cam01", "actions": ["ptz", "view_live"]}]
-    for action in ("export", "review"):   # not built yet
-        refused = admin.request("PUT", url, json={"grants": [{"camera_id": "cam01", "actions": [action]}]})
-        assert refused.status_code == 422 and refused.json()["code"] == "unsupported_action"
+    export = admin.request("PUT", url, json={"grants": [{"camera_id": "cam01", "actions": ["export"]}]})
+    assert export.status_code == 200 and export.json()["grants"] == [{"camera_id": "cam01", "actions": ["export"]}]
+    refused = admin.request("PUT", url, json={"grants": [{"camera_id": "cam01", "actions": ["review"]}]})   # not built yet
+    assert refused.status_code == 422 and refused.json()["code"] == "unsupported_action"
 
 
 def test_user_administration_needs_a_recent_sign_in(admin):
@@ -278,7 +279,7 @@ def test_version_1_database_is_upgraded_in_place(tmp_path, pki):
         assert browser.get(f"{API}/setup/state").json()["setup_required"] is False
         assert not (config.data_dir / "setup-token").exists()
     with closing(sqlite3.connect(path)) as raw:
-        assert raw.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION == 10
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION == 11
         assert raw.execute("SELECT emergency_verifier FROM users WHERE user_name='old'").fetchone() == (None,)
         assert raw.execute("SELECT node_id, state FROM nodes").fetchall() == [("storage-test", "unreachable")]
         assert raw.execute("SELECT status, updated_utc FROM users").fetchone() == ("active", "2026-11-01T00:00:00Z")

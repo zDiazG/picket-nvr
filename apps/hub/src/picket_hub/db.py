@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 SCHEMA = """
 CREATE TABLE users (
@@ -144,6 +144,31 @@ CREATE TABLE user_avatars (
     bytes BLOB NOT NULL,
     updated_utc TEXT NOT NULL
 );
+""",
+    11: """
+CREATE TABLE grants_new (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    camera_id TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('view_live', 'view_archive', 'ptz', 'export')),
+    PRIMARY KEY (user_id, camera_id, action)
+);
+INSERT INTO grants_new(user_id, camera_id, action) SELECT user_id, camera_id, action FROM grants;
+DROP TABLE grants;
+ALTER TABLE grants_new RENAME TO grants;
+CREATE TABLE exports (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    camera_id TEXT NOT NULL,
+    from_utc TEXT NOT NULL,
+    to_utc TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'ready', 'failed', 'expired', 'cancelled')),
+    reserved_bytes INTEGER NOT NULL,
+    byte_length INTEGER,
+    created_utc TEXT NOT NULL,
+    expires_utc TEXT,
+    failure_code TEXT
+);
+CREATE INDEX exports_state ON exports(state);
 """,
 }
 

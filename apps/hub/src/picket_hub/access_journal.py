@@ -49,7 +49,7 @@ FILE_NAME = "access-journal.jsonl"
 KINDS = ("grant", "user", "sessions", "password")
 ACCOUNT_STATES = ("active", "pending", "disabled")
 ROLES = ("admin", "viewer")
-ACTIONS = ("view_live", "view_archive", "ptz")
+ACTIONS = ("view_live", "view_archive", "ptz", "export")
 
 
 UNWRITABLE = "the access journal cannot be written"

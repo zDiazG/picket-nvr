@@ -28,6 +28,8 @@ const ROLES: readonly Role[] = ['viewer', 'admin'];
 const ACTIONS: readonly { id: GrantAction; labelKey: MessageKey }[] = [
   { id: 'view_live', labelKey: 'nav.live' },
   { id: 'view_archive', labelKey: 'grant.view_archive' },
+  { id: 'ptz', labelKey: 'grant.ptz' },
+  { id: 'export', labelKey: 'grant.export' },
 ];
 const STATUSES: readonly UserStatus[] = ['active', 'pending', 'disabled'];
 
