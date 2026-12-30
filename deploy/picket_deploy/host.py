@@ -86,6 +86,9 @@ class Host:
     def exists(self, path: str) -> bool:
         return os.path.lexists(self.real(path))
 
+    def is_file(self, path: str) -> bool:
+        return self.real(path).is_file()
+
     def is_dir(self, path: str) -> bool:
         return self.real(path).is_dir()
 

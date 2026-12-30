@@ -21,6 +21,7 @@ class Base(unittest.TestCase):
         self.sb = fakes.Sandbox()
         self.addCleanup(self.sb.close)
         self.host, self.desc = self.sb.host, self.sb.desc
+        fakes.add_credentials(self.host, self.desc)
         self.log: list[str] = []
 
     def apply(self, **kwargs) -> int:
@@ -67,6 +68,13 @@ class PlanTests(Base):
         items = plan.build(self.desc, self.host, None)
         self.assertEqual([i.state for i in items if "marker" in i.description], ["blocked"])
 
+    def test_plan_names_a_missing_credential_file(self) -> None:
+        self.host.missing_credentials.add(f"{self.desc.credentials_dir}/storage-tls-key")
+        descriptions = [item.description for item in plan.build(self.desc, self.host, None)
+                        if item.state == "blocked"]
+        self.assertIn("required credential file is missing: /etc/picket/credentials/storage-tls-key",
+                      descriptions)
+
 
 class VenvPlanTests(unittest.TestCase):
     """python = "venv" for the hub: the order of the venv steps and what the plan refuses or keeps."""
@@ -82,6 +90,7 @@ class VenvPlanTests(unittest.TestCase):
         (source / "src/picket_hub/__init__.py").write_text("")
         (source / "requirements.lock").write_text(self.LOCK)
         self.desc = fakes.make_descriptor(fakes.HUB_TEXT + 'python = "venv"\n')
+        fakes.add_credentials(self.host, self.desc)
 
     def descriptions(self, items=None) -> list[str]:
         return [i.description for i in (items if items is not None else plan.build(self.desc, self.host, None))]
@@ -136,6 +145,12 @@ class VenvPlanTests(unittest.TestCase):
 
 
 class ApplyTests(Base):
+    def test_missing_credential_refuses_before_running_any_step(self) -> None:
+        self.host.missing_credentials.add(f"{self.desc.credentials_dir}/storage-tls-key")
+        self.assertEqual(self.apply(start=True), apply_module.EXIT_REFUSED)
+        self.assertIn("/etc/picket/credentials/storage-tls-key", "\n".join(self.log))
+        self.assertEqual(self.sb.steps_run, [])
+
     def test_fresh_apply_converges(self) -> None:
         self.assertEqual(self.apply(), 0, "\n".join(self.log))
         self.assertTrue(self.host.user_exists("picket-storage"))

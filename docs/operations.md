@@ -108,6 +108,21 @@ Before the first apply, the hub also needs these, as described in
   exact origin the browser uses;
 - the web build (`npm run build` in `apps/web/`) at the path `web_dist` names.
 
+The generated Hub unit now requires every credential named by the descriptor, including
+`/etc/picket/credentials/hub-tls-key`. `plan`, `apply`, and `upgrade` stop before changing the
+unit if a required credential file is missing. On an existing installation that still keeps the
+Hub identity key at `/etc/picket/tls/hub-client.key`, verify that it matches the Hub certificate,
+then copy it to the systemd credential source before the next deployment:
+
+```sh
+sudo install -D -o root -g root -m 0600 /etc/picket/tls/hub-client.key \
+  /etc/picket/credentials/hub-tls-key
+```
+
+Confirm `/etc/picket/hub.toml` uses `/etc/picket/tls/hub.crt` for `client_cert` and
+`/run/credentials/picket-hub.service/hub-tls-key` for `client_key`. The deploy tool leaves an
+existing config untouched.
+
 The first admin is created in the browser with the one-time token the hub writes to
 `<data_dir>/setup-token`, or on the host with `python -m picket_hub.admin --config hub.toml create-user NAME --role admin`.
 

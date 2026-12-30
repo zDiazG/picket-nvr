@@ -404,6 +404,7 @@ class RoleMixin:
         self.host = self.sb.host
         self.desc = parse(tomllib.loads(ROLE_TEXT[self.role]))
         self.sb.desc = self.desc
+        fakes.add_credentials(self.host, self.desc)
         self.host.commands = {"python3", "ffmpeg", "ffprobe", "openssl"}
         self.host.sleep = lambda seconds: None  # health polls do not wait in tests
         source = self.sb.root / self.desc.release_source.lstrip("/") / "src" / f"picket_{self.role}"
