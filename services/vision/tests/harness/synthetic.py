@@ -71,6 +71,14 @@ def make_camera_like_source(path: Path, seconds: float = 12.0, audio: bool = Tru
     return path
 
 
+def packet_times(path: Path, kind: str) -> list[float]:
+    """Presentation time of each packet of the first track of that kind."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", f"{kind[0]}:0", "-show_entries",
+                          "packet=pts_time", "-of", "json", str(path)],
+                         check=True, capture_output=True, text=True, timeout=60).stdout
+    return [float(packet["pts_time"]) for packet in json.loads(out)["packets"]]
+
+
 def track_spans(path: Path) -> dict[str, float]:
     """Seconds covered by the packets of each track (first timestamp to the end of the last packet)."""
     out = subprocess.run(
