@@ -404,6 +404,11 @@ class FeedSet:
                         init += box
                         if kind == b"moov":
                             track = video_track(box)
+                            if track is None:
+                                # A camera that is still starting can send its sound first. Ending
+                                # here lets the next viewer open it again; a kept feed would answer
+                                # every viewer without a picture.
+                                raise FeedUnavailable("the camera stream has no picture")
                             feed.init = bytes(init)
                     elif kind == b"moof":
                         moof = box

@@ -209,6 +209,30 @@ def test_a_node_that_cannot_stream_is_unavailable():
     asyncio.run(scenario())
 
 
+def test_a_stream_with_sound_only_is_not_kept_for_the_next_viewer(stream):
+    """Regression: a camera that was still starting gave its sound first. The feed stayed open without
+    a picture and every later viewer was refused until the hub restarted."""
+    sound = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", "sine=frequency=440",
+         "-t", "2", "-c:a", "aac", "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+         "-frag_duration", "100000", "pipe:1"], capture_output=True, check=True).stdout
+
+    async def scenario():
+        gate = asyncio.Event()
+        storage = FakeStorage(FakeResponse(sound, gate))
+        feeds = FeedSet(storage, 5)
+        with pytest.raises(FeedUnavailable, match="no picture"):
+            await feeds.subscribe("cam01", "sd")
+        storage.response = FakeResponse(stream, gate)
+        feed, sub = await feeds.subscribe("cam01", "sd")
+        assert video_track(feed.init[feed.init.index(b"moov") - 4:]) is not None
+        await feeds.unsubscribe(feed, sub)
+        gate.set()
+        await feeds.close()
+
+    asyncio.run(scenario())
+
+
 def test_a_viewer_who_joins_late_is_given_the_current_group_of_pictures_at_once(stream):
     async def scenario():
         gate = asyncio.Event()
