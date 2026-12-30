@@ -110,7 +110,8 @@ Before the first apply, the hub also needs these, as described in
 
 The generated Hub unit now requires every credential named by the descriptor, including
 `/etc/picket/credentials/hub-tls-key`. `plan`, `apply`, and `upgrade` stop before changing the
-unit if a required credential file is missing. On an existing installation that still keeps the
+unit if a required credential file is missing. The credentials directory is readable by root only,
+so without `sudo` they report such a file as not visible and cannot check it. On an existing installation that still keeps the
 Hub identity key at `/etc/picket/tls/hub-client.key`, verify that it matches the Hub certificate,
 then copy it to the systemd credential source before the next deployment:
 
