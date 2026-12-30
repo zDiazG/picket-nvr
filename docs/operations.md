@@ -77,7 +77,8 @@ Every privileged step goes through `deploy/picket-root-helper`. See
   otherwise. Set `profile = "main"` to use the higher-quality stream, about 12 times larger on the
   measured camera (12 GB/day versus 1 GB/day). If main sound is absent or stops, capture keeps the
   sub picture, reports `audio_state` as `waiting`, `with_audio`, `video_only` or `retrying`, and
-  retries sound at most every five minutes.
+  retries sound after five minutes, then less often, up to once an hour. Each retry can cost a few
+  seconds of picture.
   `fallback_sessions` accepts `0` or `1` and enables or disables the one additional fallback
   capture. A sub fallback reads two camera profiles (sub picture and main sound). When storage
   returns, capture records one more segment for overlap, then stops; spool uploads can finish later.

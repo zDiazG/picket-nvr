@@ -42,7 +42,10 @@ TICK_SECONDS = 5.0
 DRAIN_SECONDS = 2.0
 RESTREAMER_DOWN_LIMIT_S = 120.0
 DEFAULT_WORKING_SIZE = (1280, 720)
+# Each retry reopens the capture, which costs a few seconds of picture, so a camera without sound is
+# asked less and less often.
 FALLBACK_AUDIO_RETRY_SECONDS = 300
+FALLBACK_AUDIO_RETRY_MAX_SECONDS = 3600
 
 
 def restream_url(port: int, camera: config_module.Camera) -> str:
@@ -89,6 +92,7 @@ class Service:
         self.fallback_audio_state: dict[str, str] = {}
         self.fallback_audio_mode: dict[str, str] = {}
         self.fallback_audio_retry_at: dict[str, datetime | None] = {}
+        self.fallback_audio_misses: dict[str, int] = {}
         self._fallback_audio_lock = threading.Lock()
         self.threads: list[threading.Thread] = []
         self.manager: RecordingManager | None = None
@@ -170,7 +174,7 @@ class Service:
             assert self.manager is not None
             accepted = self.manager.ingest(segment.camera_id, segment.path, segment.closed_utc)
             if accepted is not None and camera.fallback_only:
-                self._note_fallback_audio(camera, segment.audio_complete)
+                self._note_fallback_audio(camera, segment.has_sound)
 
         settings = self._settings(camera)
         if camera.fallback_only:
@@ -183,8 +187,7 @@ class Service:
             with self._fallback_audio_lock:
                 self.fallback_audio_mode[camera.id] = audio_mode
                 self.fallback_audio_state[camera.id] = "video_only" if audio_mode == "picture_only" else "waiting"
-                self.fallback_audio_retry_at[camera.id] = self.clock() + timedelta(
-                    seconds=FALLBACK_AUDIO_RETRY_SECONDS) if audio_mode == "picture_only" else None
+                self.fallback_audio_retry_at[camera.id] = None
         capture.start()
 
     def _note_fallback_audio(self, camera: config_module.Camera, complete: bool | None) -> None:
@@ -192,15 +195,18 @@ class Service:
             return
         now = self.clock()
         with self._fallback_audio_lock:
-            mode = self.fallback_audio_mode.get(camera.id, "configured")
             self.fallback_audio_state[camera.id] = "with_audio" if complete else "video_only"
             if complete:
+                self.fallback_audio_misses.pop(camera.id, None)
                 self.fallback_audio_retry_at[camera.id] = None
-                return
-            if mode == "picture_only":
-                return
-            self.fallback_audio_retry_at[camera.id] = (now if camera.profile == "sub"
-                                                        else now + timedelta(seconds=FALLBACK_AUDIO_RETRY_SECONDS))
+            elif camera.profile == "main" and self.fallback_audio_retry_at.get(camera.id) is None:
+                self.fallback_audio_retry_at[camera.id] = now + self._next_audio_retry(camera.id)
+
+    def _next_audio_retry(self, camera_id: str) -> timedelta:
+        """Wait before the next attempt at sound: doubles while attempts fail. Call with the lock held."""
+        misses = self.fallback_audio_misses.get(camera_id, 0)
+        self.fallback_audio_misses[camera_id] = misses + 1
+        return timedelta(seconds=min(FALLBACK_AUDIO_RETRY_MAX_SECONDS, FALLBACK_AUDIO_RETRY_SECONDS * 2 ** min(misses, 10)))
 
     def _switch_fallback_audio(self, camera: config_module.Camera, mode: str, now: datetime) -> None:
         active = self.captures.get(camera.id)
@@ -210,7 +216,7 @@ class Service:
         self._start_capture(camera, mode)
         if mode == "picture_only":
             with self._fallback_audio_lock:
-                self.fallback_audio_retry_at[camera.id] = now + timedelta(seconds=FALLBACK_AUDIO_RETRY_SECONDS)
+                self.fallback_audio_retry_at[camera.id] = now + self._next_audio_retry(camera.id)
         else:
             with self._fallback_audio_lock:
                 self.fallback_audio_state[camera.id] = "retrying"

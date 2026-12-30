@@ -25,12 +25,15 @@ class Probe:
     audio_duration_s: float | None = None
 
     @property
-    def audio_complete(self) -> bool | None:
+    def has_sound(self) -> bool | None:
+        """Whether sound covers at least half of the segment. The sound of a run starts up to a few
+        seconds after its picture while the encoder opens, so a short track is not a lost one; a
+        source that stopped sending sound leaves the next whole segment without any."""
         if self.audio_codec is None:
             return False
         if self.audio_duration_s is None:
             return None
-        return self.audio_duration_s >= self.duration_s - 0.5
+        return self.audio_duration_s >= self.duration_s / 2
 
 
 def probe(path: Path, timeout: float = 60.0) -> Probe:

@@ -36,9 +36,9 @@ Built and tested:
   sub-profile video with mono 48 kHz AAC from main when available. It also exposes the raw main
   profile as `<camera-id>_main_raw` for Hub HD fallback live playback. If sound is absent or stops,
   capture keeps the picture, and health reports `audio_state` as `waiting`, `with_audio`,
-  `video_only` or `retrying`; it retries at most every five minutes. The measured sub stream is about
-  1 GB/day; `profile = "main"` selects the higher-quality
-  stream at about 12 GB/day.
+  `video_only` or `retrying`; it retries after five minutes, then less often, up to once an hour.
+  The measured sub stream is about 1 GB/day; `profile = "main"` selects the higher-quality stream
+  at about 12 GB/day.
   Deployed units use 60-second segments to keep a 30-day outage spool near 43,200 items; direct
   CLI runs default to 10 seconds and can override `--segment-seconds`.
   When storage

@@ -194,6 +194,17 @@ class Running(Base):
         gaps = [(right.start - left.end).total_seconds() for left, right in zip(items, items[1:])]
         self.assertLessEqual(max(gaps, default=0.0), 1.5, gaps)
 
+    def test_sound_retries_back_off_and_start_over_once_sound_returns(self) -> None:
+        data = configuration(self.base, fallback_after=10)
+        data["camera"][0].update(fallback_only=True)
+        loaded = config.parse(data)
+        svc = service.Service(loaded, self.base / "backoff-state", credentials_dir=self.creds,
+                              uploader=self.fake, source_for=lambda _camera: f"file:{self.source}")
+        waits = [svc._next_audio_retry("cam01").total_seconds() for _ in range(6)]
+        self.assertEqual(waits, [300, 600, 1200, 2400, 3600, 3600])
+        svc._note_fallback_audio(loaded.cameras[0], True)
+        self.assertEqual(svc._next_audio_retry("cam01").total_seconds(), 300)
+
     def test_zero_fallback_sessions_disables_fallback_for_the_camera(self) -> None:
         data = configuration(self.base, fallback_after=10)
         data["camera"][0].update(fallback_only=True, fallback_sessions=0)

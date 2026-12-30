@@ -216,7 +216,7 @@ class RealFfmpeg(unittest.TestCase):
                  "stream=sample_rate,channels", "-of", "json", str(item.path)],
                 check=True, capture_output=True, text=True, timeout=30).stdout)["streams"][0]
             self.assertEqual((audio["sample_rate"], audio["channels"]), ("48000", 1))
-            self.assertTrue(item.audio_complete)
+            self.assertTrue(item.has_sound)
         self.assertEqual(list((self.base / "seg").glob("*.csv")), [])
 
     def test_audio_far_ahead_of_the_video_does_not_stretch_a_segment(self) -> None:
@@ -238,6 +238,32 @@ class RealFfmpeg(unittest.TestCase):
             spans = synthetic.track_spans(path)
             self.assertIn("audio", spans, f"{path.name}: the audio is kept, not dropped")
             self.assertLess(abs(spans["audio"] - spans["video"]), 0.6, (path.name, spans))
+
+    def test_a_frame_left_from_an_old_session_does_not_stretch_the_first_segment(self) -> None:
+        """Regression: the first frame of an idle camera profile carried the time of the previous
+        session, 2588 s behind the next one. The first segment claimed that time and every keyframe
+        after it closed a segment."""
+        clean = synthetic.make_camera_like_source(self.base / "clean.mkv", seconds=6, fps=10)
+        source = self.base / "stale.mkv"
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(clean), "-map", "0:v", "-c", "copy",
+                        "-bsf:v", r"setts=ts=if(eq(N\,0)\,TS\,TS+2588/TB)", str(source)], check=True, timeout=60)
+        segment_dir = self.base / "stale-seg"
+        segment_dir.mkdir()
+        command = capture.build_command(f"file:{source}", capture.CaptureSettings(segment_seconds=2, decode=False),
+                                        segment_dir, "run", self.base / "stale.csv")
+        at = command.index("-re")
+        del command[at:at + 3]          # -re -stream_loop -1
+        subprocess.run(command, check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        spans = [synthetic.track_spans(path)["video"] for path in sorted(segment_dir.glob("*.mp4"))]
+        self.assertAlmostEqual(sum(spans), 6.0, delta=0.3, msg=str(spans))
+        self.assertLessEqual(max(spans), 3.2, spans)      # a cut can wait for the next keyframe, 1 s away
+        self.assertLessEqual(len(spans), 3, spans)
+
+    def test_sound_that_starts_a_little_late_still_counts(self) -> None:
+        self.assertTrue(media.Probe(16.0, "h264", "aac", 14.0).has_sound)
+        self.assertFalse(media.Probe(60.0, "h264", "aac", 5.0).has_sound)
+        self.assertFalse(media.Probe(60.0, "h264", None).has_sound)
+        self.assertIsNone(media.Probe(60.0, "h264", "aac", None).has_sound)
 
     def test_the_audio_filter_is_part_of_the_command(self) -> None:
         command = capture.build_command("file:/x.mkv", capture.CaptureSettings(), Path("/s"), "run", Path("/s/l.csv"))
@@ -265,12 +291,12 @@ class RealFfmpeg(unittest.TestCase):
             info = synthetic.probe(segment.path)
             self.assertIn(("video", "h264"), info["streams"])
             self.assertNotIn("audio", [kind for kind, _codec in info["streams"]])
-            self.assertFalse(segment.audio_complete)
+            self.assertFalse(segment.has_sound)
 
     def test_audio_that_stops_early_marks_the_segment_incomplete_but_keeps_video(self) -> None:
-        source = synthetic.make_camera_like_source(self.base / "short-audio.mkv", seconds=6, audio_seconds=1.2)
+        source = synthetic.make_camera_like_source(self.base / "short-audio.mkv", seconds=6, audio_seconds=0.4)
         probe = media.probe(source)
-        self.assertFalse(probe.audio_complete)
+        self.assertFalse(probe.has_sound)
         cap = capture.CameraCapture("cam01", f"file:{source}",
                                     capture.CaptureSettings(width=160, height=120, segment_seconds=2,
                                                             decode=False, stop_grace=5.0),
@@ -283,7 +309,7 @@ class RealFfmpeg(unittest.TestCase):
         self.assertGreaterEqual(len(segments), 2)
         self.assertTrue(all("video" in [kind for kind, _codec in synthetic.probe(item.path)["streams"]]
                             for item in segments))
-        self.assertTrue(any(item.audio_complete is False for item in segments))
+        self.assertTrue(any(item.has_sound is False for item in segments))
 
     def test_a_slow_consumer_makes_the_queue_drop_and_stay_bounded(self) -> None:
         slow = capture.CameraCapture("cam01", f"file:{self.source}",
