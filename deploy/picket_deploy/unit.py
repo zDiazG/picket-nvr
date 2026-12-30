@@ -76,6 +76,7 @@ WantedBy=multi-user.target
 
 
 DESCRIPTIONS = {"vision": "Picket vision node", "hub": "Picket hub"}
+VISION_SEGMENT_SECONDS = 60
 
 
 def interpreter(desc: Descriptor) -> str:
@@ -101,7 +102,8 @@ def _service_unit(desc: Descriptor) -> str:
         restreamer = restreamer_module.install_path(desc.opt_dir)
         condition = f'ExecCondition={python} -c "{dependency_check(restreamer)}"\n'
         command = (f"{python} -m picket_vision.service --config {desc.config_path} "
-                   f"--state-dir {desc.state_dir} --restreamer-binary {restreamer}")
+                   f"--state-dir {desc.state_dir} --restreamer-binary {restreamer} "
+                   f"--segment-seconds {VISION_SEGMENT_SECONDS}")
     else:
         condition = ""
         command = f"{python} -m picket_hub --config {desc.config_path}"

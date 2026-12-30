@@ -68,13 +68,24 @@ Every privileged step goes through `deploy/picket-root-helper`. See
   is accepted, but the vision source has no `requirements.lock` yet, so `plan` reports the venv
   as blocked until the release ships one (see [Release virtual environments](#release-virtual-environments)).
 - **Fallback recording.** Set `fallback_only = true` on selected camera entries in
-  `/etc/picket/vision.toml`. They stay idle while storage answers and begin recording the main
-  stream with AAC audio after `spool.fallback_after_seconds` of failed health checks, 120 seconds
-  by default. `fallback_sessions` accepts `0` or `1` as the per-camera additional camera-session
-  budget; `0` disables fallback. The configured Vision source is shared with Hub live
+  `/etc/picket/vision.toml`. They stay idle while storage answers and begin recording the sub
+  stream with mono 48 kHz AAC after `spool.fallback_after_seconds` of failed health checks, 120 seconds
+  by default. `profile` defaults to `sub` for fallback-only cameras and `main` otherwise. Set
+  `profile = "main"` to use the higher-quality stream, about 12 times larger on the measured
+  camera (12 GB/day versus 1 GB/day). `fallback_sessions` accepts `0` or `1` as the per-camera
+  additional camera-session budget; `0` disables fallback. The configured Vision source is shared with Hub live
   playback through the loopback restreamer when the Hub's `live.fallback_urls` maps that camera to
   the Vision RTSP source. When storage returns, capture records one more segment for overlap, then
   stops; spool uploads can finish later.
+- Deployed Vision units cut 60-second segments. At the measured sub-stream rate this makes about
+  43,200 spool items over 30 days, instead of about 260,000 at the CLI's 10-second default. The
+  trade-off is up to one minute before a segment is available for upload and a one-minute recovery
+  overlap before fallback capture stops. Manual runs can set another value with `--segment-seconds`.
+- **Storage compatibility.** Vision keeps the actual `main` or `sub` profile in its spool
+  metadata. For sub-profile segment uploads it sends `secondary`, which older Storage releases
+  accept. New Storage releases normalize that legacy wire name to `sub` in the
+  published sidecar. This lets Vision upgrade while Storage is offline; no storage-first upgrade
+  is required. A spool can contain both profiles and drains them oldest first.
 - **Hub health display.** When Vision runs on the same machine as Hub, put its loopback HTTPS URL
   and node ID in the Hub role descriptor as `vision_url` and `vision_node_id`. The Hub health poll
   exposes the Vision snapshot and fallback states under the node routes and node health overview.

@@ -274,7 +274,7 @@ CAMERA_FIELDS: dict[str, Check] = {
     "id": IDENT,
     "name": text(1, 100),
     "onvif": text(3, 300, ONVIF, "host:port"),
-    "profile": choice("main"),
+    "profile": choice("main", "sub"),
     "restreamer_source": text(1, 63, SOURCE_NAME, "a source name, never an address"),
     "credential": text(1, 63, CREDENTIAL, "a credential name"),
     "fallback_only": boolean,
@@ -313,7 +313,7 @@ CAMERA_FIELDS: dict[str, Check] = {
         "max_bytes": integer(1),
     }),
 }
-CAMERA_REQUIRED = ("id", "name", "onvif", "profile", "restreamer_source", "credential")
+CAMERA_REQUIRED = ("id", "name", "onvif", "restreamer_source", "credential")
 
 TOP_FIELDS: dict[str, Check] = {
     "schema": lambda v, n: v if v == 1 and not isinstance(v, bool) else _fail(f"{n} must be 1"),
@@ -453,9 +453,11 @@ def parse(data: dict[str, Any]) -> Config:
         policy = RecordingPolicy(own.get("mode", default.mode),
                                  own.get("pre_capture_seconds", default.pre_capture_seconds),
                                  own.get("post_capture_seconds", default.post_capture_seconds))
-        cameras.append(Camera(id=entry["id"], name=entry["name"], onvif=entry["onvif"], profile=entry["profile"],
+        fallback_only = entry.get("fallback_only", False)
+        cameras.append(Camera(id=entry["id"], name=entry["name"], onvif=entry["onvif"],
+                              profile=entry.get("profile", "sub" if fallback_only else "main"),
                               restreamer_source=entry["restreamer_source"], credential=entry["credential"],
-                              recording=policy, fallback_only=entry.get("fallback_only", False),
+                              recording=policy, fallback_only=fallback_only,
                               fallback_sessions=entry.get("fallback_sessions", 1), raw=entry))
     spool = checked["spool"]
     cache = checked.get("cache", {})

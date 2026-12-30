@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -210,6 +211,11 @@ class RealFfmpeg(unittest.TestCase):
             self.assertGreater(info["duration"], 0.5)
             self.assertIn(("video", "h264"), info["streams"])
             self.assertIn(("audio", "aac"), info["streams"])
+            audio = json.loads(subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                 "stream=sample_rate,channels", "-of", "json", str(item.path)],
+                check=True, capture_output=True, text=True, timeout=30).stdout)["streams"][0]
+            self.assertEqual((audio["sample_rate"], audio["channels"]), ("48000", 1))
         self.assertEqual(list((self.base / "seg").glob("*.csv")), [])
 
     def test_audio_far_ahead_of_the_video_does_not_stretch_a_segment(self) -> None:

@@ -41,6 +41,7 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Vision camera `profile` is optional. It defaults to `sub` for fallback-only cameras and `main` otherwise; explicit values win. Vision encodes mono 48 kHz AAC to match Storage's timeline audio. Storage accepts `main`, `sub` and legacy `secondary` on segment ingest, and Vision health reports the selected fallback profile.
 - Dual-profile live sessions: `POST /cameras/{camera_id}/live` accepts `profile_preference` (`auto`, `sd` or `hd`) and returns SD and HD MSE paths on one session. SD also has an HLS compatibility path. `POST /live-sessions/{session_id}/upgrade` wakes the shared HD pool; session reads renew the session and report its state. `GET /live-pools` reports per-camera state to administrators, and `GET`/`PUT /settings/live` stores the HD idle timeout (3 hours by default, 0 means never). Both profiles use AAC audio at 48 kHz mono. A new viewer starts from the cached latest GOP when one is available.
 - Storage live relay accepts `profile=sd|hd`; absent keeps the HD profile for older hub clients. The SD live profile takes video from the sub stream and AAC audio from the main stream.
 - The default `restream.live_relays` capacity is 12, enough for four cameras with SD MSE, HD MSE and SD HLS readers active at once. Increase it for a larger simultaneous live grid; the maximum remains 32.

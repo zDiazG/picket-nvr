@@ -45,7 +45,7 @@ DEFAULT_WORKING_SIZE = (1280, 720)
 
 
 def restream_url(port: int, camera: config_module.Camera) -> str:
-    """Loopback restreamer address for a camera's main profile."""
+    """Loopback restreamer address for a camera's configured profile."""
     return f"rtsp://127.0.0.1:{port}/{stream_name(camera)}"
 
 
@@ -112,6 +112,7 @@ class Service:
         self.manager = RecordingManager(
             node_id=config.node_id, producer_id=config.instance_id,
             policies={camera.id: camera.recording for camera in config.cameras},
+            profiles={camera.id: camera.profile for camera in config.cameras},
             cache_dir=cache_dir, spool=spool, uploader=uploader, cache_max_bytes=config.cache.max_bytes,
             cache_max_age_seconds=config.cache.max_age_seconds, headroom_seconds=config.cache.headroom_seconds,
             fallback_after_seconds=config.spool.fallback_after_seconds, clock=self.clock,
@@ -191,7 +192,7 @@ class Service:
 
     def _fallback_status(self, camera: config_module.Camera, now: datetime) -> dict:
         enabled = camera.fallback_only and camera.fallback_sessions > 0
-        result = {"enabled": enabled, "sessions": camera.fallback_sessions}
+        result = {"enabled": enabled, "sessions": camera.fallback_sessions, "profile": camera.profile}
         if not enabled:
             result["state"] = "disabled"
             return result
@@ -237,7 +238,7 @@ class Service:
             fallback = camera_status.get("fallback")
             if not isinstance(fallback, dict):
                 enabled = camera.fallback_only and camera.fallback_sessions > 0
-                fallback = {"enabled": enabled, "sessions": camera.fallback_sessions,
+                fallback = {"enabled": enabled, "sessions": camera.fallback_sessions, "profile": camera.profile,
                             "state": "waiting" if enabled else "disabled"}
             if capture_state == "running":
                 capture_public = "capturing"

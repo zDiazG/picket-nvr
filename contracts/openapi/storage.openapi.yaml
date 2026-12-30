@@ -699,7 +699,8 @@ paths:
           in: query
           required: true
           schema:
-            enum: [secondary, main]
+            enum: [main, sub, secondary]
+            description: secondary is the legacy wire name for sub.
         - name: init_byte_length
           in: query
           required: true

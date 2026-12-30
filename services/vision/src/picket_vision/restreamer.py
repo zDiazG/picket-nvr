@@ -1,6 +1,6 @@
 """The vision-local restreamer: protected go2rtc configuration and child supervision.
 
-The restreamer is the only consumer of each camera's main profile on the vision host
+The restreamer is the only consumer of each camera's selected profile on the vision host
 (ADR-0008). Capture, live view and detection read its loopback output, so adding a reader
 never adds a camera session. Copied and adapted from the storage node's restreamer.
 
@@ -55,12 +55,12 @@ def stream_name(camera: Camera) -> str:
 
 
 def camera_stream_path(camera: Camera) -> str:
-    """RTSP path of the camera's main profile on the camera.
+    """RTSP path of the camera's configured profile on the camera.
 
-    TODO(M2.8): replace with the stream URI probed through ONVIF. Until then this is the
-    path the supported vendor uses for its main profile.
+    TODO(M2.8): replace with the stream URI probed through ONVIF. Until then these are the
+    paths the supported vendor uses for its main and sub profiles.
     """
-    return "/onvif1"
+    return {"main": "/onvif1", "sub": "/onvif2"}[camera.profile]
 
 
 def read_credential(credentials_dir: Path, camera: Camera) -> tuple[str, str]:

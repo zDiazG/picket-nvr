@@ -498,6 +498,9 @@ components:
                     type: integer
                     minimum: 0
                     maximum: 1
+                  profile:
+                    description: Camera profile used by fallback capture.
+                    enum: [main, sub]
                   state:
                     description: Current fallback recorder state for this camera.
                     enum: [disabled, waiting, recording, draining, refused]

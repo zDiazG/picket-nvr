@@ -41,6 +41,7 @@ from .ids import valid_camera_id
 
 SEGMENT_MOVFLAGS = "empty_moov+default_base_moof+frag_keyframe"
 AUDIO_BITRATE = "48k"
+AUDIO_SAMPLE_RATE = "48000"
 # Camera audio (G.711, 8 kHz) arrives with timestamps that need not share the video's origin: the
 # RTP clocks of the two streams are tied together only once an RTCP report is seen, and over UDP
 # packets are lost or reordered. Re-encoding such audio keeps its own timeline, so one segment ended
@@ -131,6 +132,7 @@ def build_command(source_url: str, settings: CaptureSettings, segment_dir: Path,
         # Output 1: the main stream copied into segments. Audio is optional; G.711 becomes AAC.
         "-map", "0:v:0", "-map", "0:a:0" if settings.require_audio else "0:a:0?",
         "-c:v", "copy", "-af", AUDIO_FILTER, "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+        "-ar", AUDIO_SAMPLE_RATE, "-ac", "1",
         "-f", "segment", "-segment_time", str(settings.segment_seconds), "-segment_format", "mp4",
         "-segment_format_options", f"movflags={SEGMENT_MOVFLAGS}", "-reset_timestamps", "1",
         "-segment_list", str(listing), "-segment_list_type", "csv", "-segment_list_flags", "live",

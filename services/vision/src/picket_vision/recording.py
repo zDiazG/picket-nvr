@@ -430,6 +430,7 @@ class RecordingManager:
         node_id: str,
         producer_id: str,
         policies: dict[str, RecordingPolicy],
+        profiles: dict[str, str] | None = None,
         cache_dir: Path,
         spool: Spool,
         uploader: Uploader,
@@ -449,6 +450,7 @@ class RecordingManager:
         self.node_id = node_id
         self.producer_id = producer_id
         self.policies = policies
+        self.profiles = profiles or {}
         self.cache_dir = cache_dir
         self.spool = spool
         self.uploader = uploader
@@ -646,7 +648,8 @@ class RecordingManager:
             "camera_id": segment.camera_id, "start_utc": format_utc(segment.start), "end_utc": format_utc(segment.end),
             "precision": "millisecond", "duration_ms": end_ms - start_ms, "byte_length": size,
             "init_byte_length": init, "sha256": sha256, "container": "mp4", "video_codec": info.video_codec,
-            "created_utc": format_utc(self.clock()), "source": {"profile": "main"}, "trigger": trigger,
+            "created_utc": format_utc(self.clock()),
+            "source": {"profile": self.profiles.get(segment.camera_id, "main")}, "trigger": trigger,
             "alignment": {"requested_start_utc": format_utc(from_ms(req_start)),
                           "requested_end_utc": format_utc(from_ms(req_end)),
                           "start_shift_ms": req_start - start_ms, "end_shift_ms": end_ms - req_end,
@@ -678,7 +681,8 @@ class RecordingManager:
             digest, size, init = self._file_facts(segment)
             metadata = {"segment_id": segment.id, "camera_id": segment.camera_id, "node_id": self.node_id,
                         "start_utc": format_utc(segment.start), "end_utc": format_utc(segment.end),
-                        "profile": "main", "init_byte_length": init, "sha256": digest, "byte_length": size}
+                        "profile": self.profiles.get(segment.camera_id, "main"), "init_byte_length": init,
+                        "sha256": digest, "byte_length": size}
             self.spool.add("segment", segment.camera_id, segment.start, segment.end, segment.path, segment.id,
                            metadata)
             segment.path.with_suffix(".json").unlink(missing_ok=True)
@@ -810,11 +814,12 @@ class RecordingManager:
         """Upload the spool oldest first. Stops at the first transient failure so order holds."""
         self.drain_activity()
         sent = 0
-        while max_items is None or sent < max_items:
-            queue = self.spool.items()
-            if not queue:
+        # Take one ordered snapshot. Re-sorting the entire spool after every receipt makes a
+        # long outage drain quadratic in the number of segments.
+        queue = self.spool.items()
+        for item in queue:
+            if max_items is not None and sent >= max_items:
                 break
-            item = queue[0]
             try:
                 upload = self.uploader.put_segment if item.kind == "segment" else self.uploader.put_clip
                 receipt = upload(item.path, item.metadata)

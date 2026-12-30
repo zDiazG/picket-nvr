@@ -3069,6 +3069,11 @@ export interface components {
                     enabled: boolean;
                     sessions: number;
                     /**
+                     * @description Camera profile used by fallback capture.
+                     * @enum {unknown}
+                     */
+                    profile?: "main" | "sub";
+                    /**
                      * @description Current fallback recorder state for this camera.
                      * @enum {unknown}
                      */

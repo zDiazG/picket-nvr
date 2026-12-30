@@ -85,6 +85,7 @@ class Running(Base):
     def test_health_snapshot_reads_persisted_status_and_exposes_fallback_state(self) -> None:
         data = configuration(self.base, fallback_after=10)
         data["camera"][0]["fallback_only"] = True
+        data["camera"][0].pop("profile")
         svc = service.Service(config.parse(data), self.base / "health-state", credentials_dir=self.creds,
                               uploader=self.fake, source_for=lambda _camera: f"file:{self.source}")
         svc.prepare()
@@ -93,7 +94,7 @@ class Running(Base):
         self.assertTrue(health["ready"])
         self.assertEqual(health["role"], "vision")
         self.assertEqual(health["cameras"][0]["fallback"],
-                         {"enabled": True, "sessions": 1, "state": "waiting"})
+                         {"enabled": True, "sessions": 1, "profile": "sub", "state": "waiting"})
         self.assertEqual(health["spool"]["max_bytes"], 10**9)
         svc.shutdown()
 
@@ -119,6 +120,7 @@ class Running(Base):
     def test_fallback_only_capture_waits_for_storage_outage_and_stops_after_overlap(self) -> None:
         data = configuration(self.base, fallback_after=10)
         data["camera"][0]["fallback_only"] = True
+        data["camera"][0]["profile"] = "sub"
         loaded = config.parse(data)
         self.fake.online = False
         svc = service.Service(loaded, self.base / "fallback-state", credentials_dir=self.creds,
@@ -144,7 +146,7 @@ class Running(Base):
         self.assertNotIn("cam01", svc.captures)
         svc.manager.report_link(False, recovered + timedelta(seconds=3))
         self.assertTrue(wait_for(lambda: bool(svc.manager.spool.items())))
-        self.assertEqual(svc.manager.spool.items()[0].metadata["profile"], "main")
+        self.assertEqual(svc.manager.spool.items()[0].metadata["profile"], "sub")
         svc.shutdown()
 
     def test_zero_fallback_sessions_disables_fallback_for_the_camera(self) -> None:
@@ -159,7 +161,7 @@ class Running(Base):
         svc._sync_fallback_captures(now)
         self.assertEqual(svc.captures, {})
         self.assertEqual(svc._fallback_status(loaded.cameras[0], now),
-                         {"enabled": False, "sessions": 0, "state": "disabled"})
+                         {"enabled": False, "sessions": 0, "profile": "main", "state": "disabled"})
         svc.shutdown()
         final = json.loads((self.base / "disabled-state" / "status.json").read_text())
         self.assertEqual(final["recording"]["spooled_segments"], 0)
@@ -181,7 +183,8 @@ class Running(Base):
 
         svc.captures["cam01"] = FailedCapture()
         self.assertEqual(svc._fallback_status(loaded.cameras[0], svc.clock()),
-                         {"enabled": True, "sessions": 1, "state": "refused", "retry_after_seconds": 60})
+                         {"enabled": True, "sessions": 1, "profile": "main", "state": "refused",
+                          "retry_after_seconds": 60})
         svc.captures.clear()
         svc.shutdown()
 

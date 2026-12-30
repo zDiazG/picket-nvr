@@ -102,6 +102,11 @@ def clean_vision_health(data: object) -> dict | None:
                 return None
             result["fallback"] = {"enabled": fallback["enabled"], "sessions": fallback["sessions"],
                                   "state": fallback["state"]}
+            profile = fallback.get("profile")
+            if profile is not None:
+                if profile not in ("main", "sub"):
+                    return None
+                result["fallback"]["profile"] = profile
             retry = fallback.get("retry_after_seconds")
             if retry is not None:
                 if not _count(retry):

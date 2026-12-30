@@ -27,8 +27,9 @@ PASSWORD = "s3cr3t:pw/with@odd chars"
 USER = "admin"
 
 
-def camera(cid: str, onvif: str = "192.0.2.21:5000", source: str | None = None) -> Camera:
-    return Camera(id=cid, name=cid, onvif=onvif, profile="main", restreamer_source=source or f"{cid}-main",
+def camera(cid: str, onvif: str = "192.0.2.21:5000", source: str | None = None,
+           profile: str = "main") -> Camera:
+    return Camera(id=cid, name=cid, onvif=onvif, profile=profile, restreamer_source=source or f"{cid}-{profile}",
                   credential=f"camera-{cid}",
                   recording=RecordingPolicy("all", 5, 5), raw={})
 
@@ -113,6 +114,10 @@ class Generation(Base):
 
     def test_stream_names_match_what_capture_reads(self) -> None:
         self.assertEqual(restreamer.stream_name(camera("cam01", source="front-door")), "front-door")
+
+    def test_configured_profile_selects_the_matching_camera_stream(self) -> None:
+        for profile, path in (("main", "/onvif1"), ("sub", "/onvif2")):
+            self.assertEqual(restreamer.camera_stream_path(camera("cam01", profile=profile)), path)
 
     def test_a_missing_or_malformed_credential_leaves_that_camera_out_without_leaking(self) -> None:
         self.credential("cam01")
