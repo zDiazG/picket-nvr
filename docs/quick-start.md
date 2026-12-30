@@ -18,8 +18,10 @@ copy it to the target host. Do not use a working tree with uncommitted changes.
 
 The steps below assume a hostname `nvr.example.test` that resolves to the host from the browser
 and camera network, a camera at `192.0.2.50`, and a mounted media filesystem at `/srv/picket-media`.
-Replace those example values with addresses and paths in your network. Keep the media filesystem
-mounted before deployment; the descriptor requires its filesystem UUID.
+The deployment user is called `nvradmin`; Debian already has a group named `operator`, so that name
+does not work for a new account. Replace those example values with addresses and paths in your
+network. Keep the media filesystem mounted before deployment; the descriptor requires its
+filesystem UUID.
 
 ## 1. Build and copy the source archive
 
@@ -28,7 +30,7 @@ archive. `HEAD` must be the commit you intend to run:
 
 ```sh
 git archive --format=tar.gz --output=picket-nvr.tar.gz HEAD
-scp picket-nvr.tar.gz operator@nvr.example.test:~
+scp picket-nvr.tar.gz nvradmin@nvr.example.test:~
 ```
 
 No signed release or release checksum is published yet. Verify the archive through your own
@@ -96,7 +98,8 @@ findmnt -no UUID --target /srv/picket-media
 ```
 
 Copy the combined descriptor and edit the bind address, media root, filesystem UUID, camera
-address and vendor name. If the camera uses a different ONVIF port, set `onvif_port` in its
+address and vendor name. Both `release_source` paths must point to the directory you extracted in
+step 2. If the camera uses a different ONVIF port, set `onvif_port` in its
 `[cameras.front-door]` table too. The descriptor is host configuration and must stay outside
 the source tree. Keep this working copy in the operator's home until certificate signing is done:
 
@@ -215,6 +218,9 @@ The first apply registers `/srv/picket-media` as the media root. Do not point it
 containing unrelated files. If `picket-deploy` refuses the descriptor or filesystem, fix the
 reported input; do not bypass preflight.
 
+After the first apply the media root and state belong to the service accounts. To run `plan` or
+`apply` again later, put `sudo` in front of the command.
+
 The example uses the Hub's release virtual environment. Debian 13's system Python does not ship
 the Hub's Python packages, so this apply needs network access to the package index. The deploy
 tool verifies the pinned package hashes while building the environment.
@@ -260,20 +266,31 @@ sudo systemctl reload nginx
 
 ## 7. Create the first admin and check recording
 
-After Hub apply, copy the built browser files into the Hub data directory and add `web_dist` to
-the generated Hub configuration. Its mTLS paths must point to the installed Hub identity:
+After Hub apply, copy the built browser files into the Hub data directory and add `web_dist` and
+the camera to the generated Hub configuration. Its mTLS paths must point to the installed Hub
+identity:
 
 ```sh
 sudo install -d -o root -g root -m 0755 /var/lib/picket/hub/web
-sudo cp -a apps/web/dist/. /var/lib/picket/hub/web/
+sudo cp -r apps/web/dist/. /var/lib/picket/hub/web/
 sudoedit /etc/picket/hub.toml
 ```
 
 The deploy tool has already written the storage identity paths and configures the Hub key as a
-systemd credential. Add only `web_dist` at the top level of `/etc/picket/hub.toml`:
+systemd credential. Add `web_dist` at the top level of `/etc/picket/hub.toml`, above the first
+`[table]`:
 
 ```toml
 web_dist = "/var/lib/picket/hub/web"
+```
+
+At the end of the file, list each camera from the descriptor. The `id` is the name of its
+`[cameras.<id>]` table; the Hub does not list a camera that is only in the Storage configuration:
+
+```toml
+[[cameras]]
+id = "front-door"
+name = "Front door"
 ```
 
 Restart Hub after saving:
@@ -291,9 +308,10 @@ sudo cat /var/lib/picket/hub/setup-token
 
 Then sign in and confirm the camera appears and has a live picture.
 
-For a recording check, wait for at least one complete segment, open the Media page, select the
-camera and current date, and play the segment. A green unit state alone does not prove that the
-camera produced a playable recording. Check service status and recent logs if no segment appears:
+A segment lasts five minutes by default and appears once it is complete. For a recording check,
+wait for the first one, open the Media page, select the camera and current date, and play the
+segment. A green unit state alone does not prove that the camera produced a playable recording.
+Check service status and recent logs if no segment appears:
 
 ```sh
 ./deploy/picket-deploy status --descriptor /etc/picket/host.toml --role storage
@@ -308,6 +326,11 @@ installed release trees and configuration only after preserving any data you nee
 ```sh
 sudo systemctl disable --now picket-hub.service picket-storage.service
 sudo rm -rf /opt/picket/hub /opt/picket/storage
+sudo rm -f /etc/systemd/system/picket-hub.service /etc/systemd/system/picket-storage.service
+sudo rm -f /etc/tmpfiles.d/picket-hub.conf /etc/tmpfiles.d/picket-storage.conf
+sudo rm -f /etc/nginx/sites-enabled/picket
+sudo systemctl daemon-reload
+sudo systemctl reload nginx
 ```
 
 Review `/etc/picket` and `/var/lib/picket` before removing anything. They contain credentials,
