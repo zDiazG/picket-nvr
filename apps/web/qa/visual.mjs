@@ -60,8 +60,8 @@ const ALLOWED_WRITES = [
   ['DELETE', /^\/api\/v1\/live-sessions\/[^/]+$/],
 ];
 /** A GET the hub answers 501 for, because the route is not implemented yet. Checked by path, not by status alone,
- *  so any other 501 on a screen is reported. Measured on the real hub: the events and exports lists. */
-const UNIMPLEMENTED_GET = /^\/api\/v1\/(events|exports)$/;
+ *  so any other 501 on a screen is reported. Measured on the real hub: the events list. */
+const UNIMPLEMENTED_GET = /^\/api\/v1\/events$/;
 /** The mock answers 404 capture_not_active while a camera is not recording; that is the normal idle state. */
 const IDLE_CAPTURE = /^\/api\/v1\/cameras\/[^/]+\/capture$/;
 

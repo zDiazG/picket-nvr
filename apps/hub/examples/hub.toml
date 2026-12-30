@@ -71,3 +71,9 @@ absolute_seconds = 2592000
 
 [archive]
 segment_seconds = 300
+
+# Range exports. Files are kept in `exports` inside data_dir unless `directory` names another place.
+[exports]
+quota_bytes = 10737418240     # 10 GiB
+max_range_seconds = 3600
+retention_seconds = 86400

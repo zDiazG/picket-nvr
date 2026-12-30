@@ -80,6 +80,14 @@ class ArchiveConfig:
 
 
 @dataclass(frozen=True)
+class ExportsConfig:
+    directory: Path | None = None            # None: `exports` in the data directory
+    quota_bytes: int = 10 * 1024 ** 3
+    max_range_seconds: int = 3600
+    retention_seconds: int = 86400
+
+
+@dataclass(frozen=True)
 class NodesConfig:
     poll_seconds: int = 30   # health poll interval; three missed polls make a node unreachable
 
@@ -100,6 +108,7 @@ class Config:
     session: SessionConfig
     archive: ArchiveConfig
     nodes: NodesConfig = NodesConfig()
+    exports: ExportsConfig = ExportsConfig()
 
     def camera(self, camera_id: str) -> CameraConfig | None:
         for camera in self.cameras:
@@ -150,7 +159,8 @@ def _path(value: object, name: str, base: Path) -> Path:
 
 def parse(data: dict, base: Path) -> Config:
     extra = set(data) - {"listen", "data_dir", "public_origin", "extra_origins", "web_dist",
-                         "trust_forwarded_for", "storage", "vision", "cameras", "live", "session", "archive", "nodes"}
+                         "trust_forwarded_for", "storage", "vision", "cameras", "live", "session", "archive", "nodes",
+                         "exports"}
     if extra:
         raise ConfigError(f"unknown keys: {', '.join(sorted(extra))}")
     listen = _table(data, "listen", {"host", "port"}, {"host", "port"})
@@ -249,6 +259,17 @@ def parse(data: dict, base: Path) -> Config:
     n_raw = _table(data, "nodes", {"poll_seconds"}, optional_table=True)
     nodes = NodesConfig(_int(n_raw.get("poll_seconds", 30), "nodes.poll_seconds", 1, 3600))
 
+    e_raw = _table(data, "exports", {"directory", "quota_bytes", "max_range_seconds", "retention_seconds"},
+                   optional_table=True)
+    ed = ExportsConfig()
+    exports = ExportsConfig(
+        directory=_path(e_raw["directory"], "exports.directory", base) if "directory" in e_raw else None,
+        quota_bytes=_int(e_raw.get("quota_bytes", ed.quota_bytes), "exports.quota_bytes", 1, 2**53),
+        max_range_seconds=_int(e_raw.get("max_range_seconds", ed.max_range_seconds),
+                               "exports.max_range_seconds", 60, 86400),
+        retention_seconds=_int(e_raw.get("retention_seconds", ed.retention_seconds),
+                               "exports.retention_seconds", 60, 604800))
+
     extra_origins = data.get("extra_origins", [])
     if not isinstance(extra_origins, list):
         raise ConfigError("extra_origins must be a list")
@@ -266,7 +287,7 @@ def parse(data: dict, base: Path) -> Config:
         extra_origins=tuple(_origin(o, "extra_origins") for o in extra_origins),
         web_dist=_path(web_dist, "web_dist", base) if web_dist else None,
         trust_forwarded_for=trust, storage=node, cameras=tuple(cameras), live=live, session=session,
-        archive=archive, nodes=nodes, vision=vision)
+        archive=archive, nodes=nodes, vision=vision, exports=exports)
 
 
 def load(path: str | Path) -> Config:

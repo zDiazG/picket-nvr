@@ -33,7 +33,7 @@ export interface MockSession {
 export const NAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const COMMON = new Set(['password1234', '123456789012', 'qwertyuiop12']);
-const SUPPORTED_ACTIONS = new Set(['view_live', 'view_archive']);
+const SUPPORTED_ACTIONS = new Set(['view_live', 'view_archive', 'ptz', 'export']);
 const RECENT_MS = 5 * 60_000;
 
 export const iso = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z');
@@ -246,7 +246,7 @@ export class Accounts {
     const out = grants as Grant[];
     for (const g of out) {
       if (!cameraIds.includes(g.camera_id)) throw new Refusal(422, 'unknown_camera', `No camera ${g.camera_id}.`);
-      if (g.actions.some((a) => !SUPPORTED_ACTIONS.has(a))) throw new Refusal(422, 'unsupported_action', 'Only view_live and view_archive are supported.');
+      if (g.actions.some((a) => !SUPPORTED_ACTIONS.has(a))) throw new Refusal(422, 'unsupported_action', 'Only view_live, view_archive, ptz and export are supported.');
     }
     return out.map((g) => ({ camera_id: g.camera_id, actions: [...g.actions] }));
   }

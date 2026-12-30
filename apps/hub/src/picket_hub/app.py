@@ -41,6 +41,7 @@ from .avatars import Avatars, avatar_routes
 from .notify_prefs import NotifyPreferences, notify_routes
 from .preferences import Preferences, preference_routes
 from .capture import capture_routes
+from .exports import Exports, export_routes
 from .ptz import PtzRouter, ptz_routes
 from .storage_client import StorageClient, StorageStatus, StorageUnavailable
 
@@ -138,6 +139,9 @@ class Hub:
         self.notify = NotifyPreferences(self.db)
         self.avatars = Avatars(self.db)
         self.ptz = PtzRouter(self.storage)
+        self.exports = Exports(self.db, self.archive, self.storage, config.exports,
+                               config.exports.directory or config.data_dir / "exports",
+                               ffmpeg=config.live.ffmpeg, ffprobe=config.live.ffprobe)
         self._health: tuple[float, dict | None] = (0.0, None)
         self._health_lock = asyncio.Lock()
 
@@ -166,6 +170,7 @@ class Hub:
         return row["group_id"] if row else None
 
     async def close(self) -> None:
+        await self.exports.close()
         await self.nodes.close()
         await self.live.close()
         await self.storage.aclose()
@@ -235,6 +240,7 @@ def create_app(config: Config) -> FastAPI:
         for camera in hub.cameras():
             hub.live.feeds.keep(camera.id, "sd")   # the first viewer after a restart does not wait for a cold start
         hub.nodes.start()
+        await hub.exports.start()
         identity_task = None
         if identity_sync_configured():
             identity_task = asyncio.create_task(run_identity_sync(hub), name="emergency-identity-sync")
@@ -443,6 +449,9 @@ def create_app(config: Config) -> FastAPI:
     avatar_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, Session=Session, client_key=client_key)
     ptz_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, client_key=client_key)
     capture_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, client_key=client_key)
+
+    export_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, client_key=client_key,
+                  timestamp=timestamp, storage_error=storage_error)
 
     # -- cameras -----------------------------------------------------------------------------
     async def camera_body(session: Session, camera_id: str, health: dict | None) -> dict:
