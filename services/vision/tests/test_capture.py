@@ -239,6 +239,25 @@ class RealFfmpeg(unittest.TestCase):
             self.assertIn("audio", spans, f"{path.name}: the audio is kept, not dropped")
             self.assertLess(abs(spans["audio"] - spans["video"]), 0.6, (path.name, spans))
 
+    def test_lost_sound_does_not_stretch_the_segments(self) -> None:
+        """Regression: the camera link lost packets, the sound track fell behind the picture and each
+        segment claimed that distance as its own length. FFmpeg hides a lag of up to 10 s. Real time matters here, so ``-re`` stays."""
+        clean = synthetic.make_camera_like_source(self.base / "whole.mkv", seconds=24, fps=10)
+        source = self.base / "lossy.mkv"
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(clean), "-c", "copy",
+                        "-bsf:a", r"noise=drop=gte(pts*tb\,2)*lt(pts*tb\,16)", str(source)], check=True, timeout=60)
+        self.assertLess(len(synthetic.packet_times(source, "audio")), 0.6 * len(synthetic.packet_times(clean, "audio")))
+        segment_dir = self.base / "lossy-seg"
+        segment_dir.mkdir()
+        command = capture.build_command(f"file:{source}", capture.CaptureSettings(segment_seconds=2, decode=False),
+                                        segment_dir, "run", self.base / "lossy.csv")
+        at = command.index("-stream_loop")
+        del command[at:at + 2]
+        subprocess.run(command, check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        lengths = [media.probe(path).duration_s for path in sorted(segment_dir.glob("*.mp4"))]
+        self.assertAlmostEqual(sum(lengths), 24.0, delta=3.0, msg=str(lengths))
+        self.assertLessEqual(max(lengths), 4.5, lengths)
+
     def test_a_frame_left_from_an_old_session_does_not_stretch_the_first_segment(self) -> None:
         """Regression: the first frame of an idle camera profile carried the time of the previous
         session, 2588 s behind the next one. The first segment claimed that time and every keyframe

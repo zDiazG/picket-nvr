@@ -47,10 +47,15 @@ AUDIO_SAMPLE_RATE = "48000"
 # RTP clocks of the two streams are tied together only once an RTCP report is seen, and over UDP
 # packets are lost or reordered. Re-encoding such audio keeps its own timeline, so one segment ended
 # up with 34 s of audio next to 4 s of video. The audio timeline is therefore rebuilt from the
-# sample count, which starts at zero with the first audio frame and has no gaps or jumps. The
-# trade-off is slow drift against the video clock (the two camera clocks differ by tens of ppm,
-# well under a second per hour) and a shortened track when packets are lost before the restreamer.
-AUDIO_FILTER = "asetpts=N/SR/TB,aresample=async=1:first_pts=0"
+# sample count, which starts at zero with the first audio frame and does not follow those jumps.
+# Lost packets make the count fall behind real time. The segment muxer then sees sound far behind
+# the picture and writes that distance into every segment, 107 s after an hour of a weak link. When
+# the count is more than a second behind the clock of this host, the timeline moves forward to it
+# and aresample fills the hole with silence. The rest of the trade-off is slow drift against the
+# video clock (the two camera clocks differ by tens of ppm, well under a second per hour).
+_ELAPSED = r"(RTCTIME-RTCSTART)/1000000"
+AUDIO_FILTER = (rf"asetpts=(N/SR+st(0\,if(gt({_ELAPSED}-N/SR-ld(0)\,1)\,{_ELAPSED}-N/SR\,ld(0))))/TB,"
+                "aresample=async=1:first_pts=0")
 # A camera profile that sat idle can open with one frame left over from its previous session, and
 # the next frame is then ahead by the whole idle time. Copied as is, the first segment claims that
 # time and every later keyframe closes a segment until the segment count catches up. A jump of more

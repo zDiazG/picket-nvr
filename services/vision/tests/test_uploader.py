@@ -187,6 +187,19 @@ class PlainHttp(Base):
             self.client.put_segment(self.file, self.meta())
         self.assertFalse(self.client.ping())
 
+    def test_the_check_gives_up_long_before_an_upload_does(self) -> None:
+        """Regression: a powered-off host held the service loop for 60 s per check."""
+        asked = []
+
+        def refuse(_host, _port, timeout):
+            asked.append(timeout)
+            return http.client.HTTPConnection("127.0.0.1", 9, timeout=1)
+        client = uploader.HttpsUploader("https://127.0.0.1:9", storage_stub.STORAGE_NODE, connection_factory=refuse)
+        self.assertFalse(client.ping())
+        with self.assertRaises(uploader.UploadError):
+            client.put_segment(self.file, self.meta())
+        self.assertEqual(asked, [uploader.PING_TIMEOUT_S, 60.0])
+
     def test_the_url_must_be_https_without_a_path(self) -> None:
         for bad in ("http://x:1", "https://x:1/v1", "ftp://x"):
             with self.assertRaises(ValueError):

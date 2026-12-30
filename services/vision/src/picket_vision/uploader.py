@@ -26,6 +26,9 @@ from typing import Callable, Protocol
 from urllib.parse import quote, urlencode, urlsplit
 
 CHUNK = 1024 * 1024
+# The check runs in the service loop. A powered-off host answers nothing, so a long wait here would
+# hold back the start of fallback recording by that long at every step.
+PING_TIMEOUT_S = 5.0
 
 
 class UploadError(RuntimeError):
@@ -133,10 +136,10 @@ class HttpsUploader:
                 context.load_cert_chain(str(certificate), str(key) if key else None)
             self._context = context
 
-    def _connect(self) -> http.client.HTTPConnection:
+    def _connect(self, timeout: float) -> http.client.HTTPConnection:
         if self._factory is not None:
-            return self._factory(self.host, self.port, self.timeout)
-        return http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=self._context)
+            return self._factory(self.host, self.port, timeout)
+        return http.client.HTTPSConnection(self.host, self.port, timeout=timeout, context=self._context)
 
     def _check_peer(self, conn: http.client.HTTPConnection) -> None:
         sock = getattr(conn, "sock", None)
@@ -145,7 +148,8 @@ class HttpsUploader:
             if not peer or not identity_matches(peer, self.storage_node_id):
                 raise UploadError("the storage certificate does not carry the expected storage node name")
 
-    def _request(self, method: str, target: str, headers: dict[str, str], body: Path | bytes | None) -> tuple[int, bytes]:
+    def _request(self, method: str, target: str, headers: dict[str, str], body: Path | bytes | None,
+                 timeout: float | None = None) -> tuple[int, bytes]:
         # The file is opened before the connection exists: a file that vanished since the caller
         # checked it is reported without a connection or a request. An open handle stays readable
         # if the file is removed later, so the send below cannot see the spool item disappear.
@@ -155,7 +159,7 @@ class HttpsUploader:
                 stream = body.open("rb")
             except FileNotFoundError:
                 raise SpoolFileMissing("the spooled file is not on disk") from None
-        conn = self._connect()
+        conn = self._connect(self.timeout if timeout is None else timeout)
         try:
             conn.putrequest(method, target)
             for name, value in headers.items():
@@ -180,7 +184,8 @@ class HttpsUploader:
 
     def ping(self) -> bool:
         try:
-            status, _ = self._request("GET", "/v1/health", {}, None)
+            status, _ = self._request("GET", "/v1/health", {}, None,
+                                      timeout=min(self.timeout, PING_TIMEOUT_S))
         except UploadError:
             return False
         return status == 200
