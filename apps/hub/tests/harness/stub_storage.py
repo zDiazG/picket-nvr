@@ -219,6 +219,7 @@ class StubStorage:
                     "cameras": [{"camera_id": self.camera, "capture": "capturing", "recording": "spooling",
                                  "detection": "off", "last_frame_utc": fmt(BASE),
                                  "fallback": {"enabled": True, "sessions": 1, "profile": "sub",
+                                              "audio_state": "with_audio",
                                               "state": "recording"}}],
                     "spool": {"used_bytes": 1024, "max_bytes": 100000, "storage_reachable": False,
                               "fallback_active": True}, "open_alerts": self.open_alerts}

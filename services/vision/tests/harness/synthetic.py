@@ -45,7 +45,7 @@ def make_fragmented_mp4(path: Path, seconds: float = 3.0, fps: int = 10, size: s
 
 
 def make_camera_like_source(path: Path, seconds: float = 12.0, audio: bool = True, fps: int = 10,
-                            audio_offset: float = 0.0) -> Path:
+                            audio_offset: float = 0.0, audio_seconds: float | None = None) -> Path:
     """A Matroska file shaped like the cameras: H.264 video and, optionally, G.711 mu-law
     audio at 8 kHz mono. Used as a looped real-time source for recorder tests. ``audio_offset`` moves the
     audio timestamps ahead of the video by that many seconds, as an unsynchronised RTP clock does."""
@@ -59,6 +59,8 @@ def make_camera_like_source(path: Path, seconds: float = 12.0, audio: bool = Tru
     command += ["-t", f"{seconds:.3f}", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", str(fps)]
     if audio:
         command += ["-c:a", "pcm_mulaw", "-ar", "8000", "-ac", "1"]
+        if audio_seconds is not None:
+            command += ["-af", f"atrim=duration={audio_seconds:g},asetpts=PTS-STARTPTS"]
         if audio_offset:
             # max_interleave_delta 1 keeps the packets in the order they were made, so the early audio
             # stays beside its video in the file instead of being held back until its timestamp

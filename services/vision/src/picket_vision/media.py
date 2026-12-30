@@ -22,13 +22,23 @@ class Probe:
     duration_s: float
     video_codec: str
     audio_codec: str | None
+    audio_duration_s: float | None = None
+
+    @property
+    def audio_complete(self) -> bool | None:
+        if self.audio_codec is None:
+            return False
+        if self.audio_duration_s is None:
+            return None
+        return self.audio_duration_s >= self.duration_s - 0.5
 
 
 def probe(path: Path, timeout: float = 60.0) -> Probe:
     """Container duration and codecs from ffprobe. Raises MediaError on any failure."""
     try:
         out = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name",
+            ["ffprobe", "-v", "error",
+             "-show_entries", "format=duration:stream=codec_type,codec_name,duration",
              "-of", "json", str(path)],
             capture_output=True, text=True, timeout=timeout, check=True,
         ).stdout
@@ -46,10 +56,15 @@ def probe(path: Path, timeout: float = 60.0) -> Probe:
         raise MediaError("no duration") from exc
     if duration <= 0:
         raise MediaError("non-positive duration")
+    try:
+        audio_duration = float(audio[0]["duration"]) if audio and audio[0].get("duration") is not None else None
+    except (TypeError, ValueError):
+        audio_duration = None
     return Probe(
         duration_s=duration,
         video_codec=str(video[0].get("codec_name", "")),
         audio_codec=str(audio[0]["codec_name"]) if audio else None,
+        audio_duration_s=audio_duration,
     )
 
 

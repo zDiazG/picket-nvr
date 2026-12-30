@@ -69,14 +69,18 @@ Every privileged step goes through `deploy/picket-root-helper`. See
   as blocked until the release ships one (see [Release virtual environments](#release-virtual-environments)).
 - **Fallback recording.** Set `fallback_only = true` on selected camera entries in
   `/etc/picket/vision.toml`. They stay idle while storage answers and begin recording the sub
-  stream with mono 48 kHz AAC after `spool.fallback_after_seconds` of failed health checks, 120 seconds
-  by default. `profile` defaults to `sub` for fallback-only cameras and `main` otherwise. Set
-  `profile = "main"` to use the higher-quality stream, about 12 times larger on the measured
-  camera (12 GB/day versus 1 GB/day). `fallback_sessions` accepts `0` or `1` as the per-camera
-  additional camera-session budget; `0` disables fallback. The configured Vision source is shared with Hub live
-  playback through the loopback restreamer when the Hub's `live.fallback_urls` maps that camera to
-  the Vision RTSP source. When storage returns, capture records one more segment for overlap, then
-  stops; spool uploads can finish later.
+  stream after `spool.fallback_after_seconds` of failed health checks, 120 seconds by default.
+  For `sub`, the restreamer joins sub-profile video with mono 48 kHz AAC from main when sound is
+  available. The raw main profile is also exposed as `<camera-id>_main_raw` (for example,
+  `cam01_main_raw`) for `live.fallback_urls`, so HD live playback shares the main camera session
+  used for fallback sound. `profile` defaults to `sub` for fallback-only cameras and `main`
+  otherwise. Set `profile = "main"` to use the higher-quality stream, about 12 times larger on the
+  measured camera (12 GB/day versus 1 GB/day). If main sound is absent or stops, capture keeps the
+  sub picture, reports `audio_state` as `waiting`, `with_audio`, `video_only` or `retrying`, and
+  retries sound at most every five minutes.
+  `fallback_sessions` accepts `0` or `1` and enables or disables the one additional fallback
+  capture. A sub fallback reads two camera profiles (sub picture and main sound). When storage
+  returns, capture records one more segment for overlap, then stops; spool uploads can finish later.
 - Deployed Vision units cut 60-second segments. At the measured sub-stream rate this makes about
   43,200 spool items over 30 days, instead of about 260,000 at the CLI's 10-second default. The
   trade-off is up to one minute before a segment is available for upload and a one-minute recovery

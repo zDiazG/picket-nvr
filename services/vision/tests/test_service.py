@@ -94,7 +94,8 @@ class Running(Base):
         self.assertTrue(health["ready"])
         self.assertEqual(health["role"], "vision")
         self.assertEqual(health["cameras"][0]["fallback"],
-                         {"enabled": True, "sessions": 1, "profile": "sub", "state": "waiting"})
+                         {"enabled": True, "sessions": 1, "profile": "sub", "audio_state": "waiting",
+                          "state": "waiting"})
         self.assertEqual(health["spool"]["max_bytes"], 10**9)
         svc.shutdown()
 
@@ -135,7 +136,7 @@ class Running(Base):
         self.assertIn("cam01", svc.captures)
         capture = svc.captures["cam01"]
         self.assertTrue(wait_for(lambda: capture.health()["state"] == "running"))
-        self.assertTrue(capture.settings.require_audio)
+        self.assertFalse(capture.settings.require_audio)
         # A capture that is stopped before its first segment closes has nothing to keep.
         self.assertTrue(wait_for(lambda: capture.health()["segments"] >= 1, 60))
         recovered = now + timedelta(seconds=1)
@@ -147,7 +148,51 @@ class Running(Base):
         svc.manager.report_link(False, recovered + timedelta(seconds=3))
         self.assertTrue(wait_for(lambda: bool(svc.manager.spool.items())))
         self.assertEqual(svc.manager.spool.items()[0].metadata["profile"], "sub")
+        self.assertEqual(svc._fallback_status(loaded.cameras[0], recovered)["audio_state"], "with_audio")
         svc.shutdown()
+
+    def test_sub_fallback_records_picture_without_sound_and_retries_when_sound_returns(self) -> None:
+        data = configuration(self.base, fallback_after=10)
+        data["camera"][0].update(fallback_only=True, profile="sub")
+        loaded = config.parse(data)
+        silent_source = synthetic.make_camera_like_source(self.base / "silent.mkv", seconds=6, audio=False)
+        sound_available = {"value": False}
+        svc = service.Service(
+            loaded, self.base / "audio-fallback-state", credentials_dir=self.creds,
+            uploader=self.fake, segment_seconds=1,
+            source_for=lambda _camera: f"file:{self.source if sound_available['value'] else silent_source}",
+            fallback_picture_source_for=lambda _camera: f"file:{silent_source}",
+        )
+        svc.prepare()
+        now = svc.clock()
+        svc.manager.down_since = now - timedelta(seconds=11)
+        svc._sync_fallback_captures(now)
+        capture = svc.captures["cam01"]
+        self.assertTrue(wait_for(lambda: capture.health()["segments"] >= 1))
+        self.assertTrue(wait_for(lambda: svc.fallback_audio_state.get("cam01") == "video_only"))
+        svc._sync_fallback_captures(svc.clock())
+        self.assertEqual(svc.fallback_audio_mode["cam01"], "picture_only")
+        self.assertEqual(svc.captures["cam01"].source_url, f"file:{silent_source}")
+
+        sound_available["value"] = True
+        svc.fallback_audio_retry_at["cam01"] = svc.clock()
+        svc._sync_fallback_captures(svc.clock())
+        self.assertEqual(svc.fallback_audio_mode["cam01"], "configured")
+        self.assertEqual(svc._fallback_status(loaded.cameras[0], svc.clock())["audio_state"], "retrying")
+        self.assertTrue(wait_for(lambda: svc.fallback_audio_state.get("cam01") == "with_audio"))
+
+        svc._note_fallback_audio(loaded.cameras[0], False)  # segment probe observed sound lost mid-run
+        svc._sync_fallback_captures(svc.clock())
+        self.assertEqual(svc.fallback_audio_mode["cam01"], "picture_only")
+        self.assertEqual(svc._fallback_status(loaded.cameras[0], svc.clock())["audio_state"], "video_only")
+        self.assertTrue(wait_for(lambda: svc.captures["cam01"].health()["segments"] >= 1))
+        svc.shutdown()
+        items = sorted(svc.manager.spool.items(), key=lambda item: item.start)
+        self.assertGreaterEqual(len(items), 3)
+        self.assertTrue(all("video" in [kind for kind, _codec in synthetic.probe(item.path)["streams"]]
+                            for item in items))
+        gaps = [(right.start - left.end).total_seconds() for left, right in zip(items, items[1:])]
+        self.assertLessEqual(max(gaps, default=0.0), 1.5, gaps)
 
     def test_zero_fallback_sessions_disables_fallback_for_the_camera(self) -> None:
         data = configuration(self.base, fallback_after=10)
@@ -183,7 +228,8 @@ class Running(Base):
 
         svc.captures["cam01"] = FailedCapture()
         self.assertEqual(svc._fallback_status(loaded.cameras[0], svc.clock()),
-                         {"enabled": True, "sessions": 1, "profile": "main", "state": "refused",
+                         {"enabled": True, "sessions": 1, "profile": "main", "audio_state": "waiting",
+                          "state": "refused",
                           "retry_after_seconds": 60})
         svc.captures.clear()
         svc.shutdown()

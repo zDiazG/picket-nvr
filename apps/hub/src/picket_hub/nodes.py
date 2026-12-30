@@ -107,6 +107,11 @@ def clean_vision_health(data: object) -> dict | None:
                 if profile not in ("main", "sub"):
                     return None
                 result["fallback"]["profile"] = profile
+            audio_state = fallback.get("audio_state")
+            if audio_state is not None:
+                if audio_state not in ("waiting", "with_audio", "video_only", "retrying"):
+                    return None
+                result["fallback"]["audio_state"] = audio_state
             retry = fallback.get("retry_after_seconds")
             if retry is not None:
                 if not _count(retry):

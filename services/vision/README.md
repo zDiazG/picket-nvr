@@ -32,14 +32,20 @@ Built and tested:
 - **Storage outage recording.** A camera marked `fallback_only = true` remains idle while storage
   answers. Its `profile` defaults to `sub`; other cameras default to `main`. After
   `spool.fallback_after_seconds` of failed health checks, the vision node captures the selected
-  profile with mono 48 kHz AAC and writes bounded segments to the existing spool. The measured sub
-  stream is about 1 GB/day; `profile = "main"` selects the higher-quality stream at about 12 GB/day.
+  profile and writes bounded segments to the existing spool. For `sub`, the restreamer joins
+  sub-profile video with mono 48 kHz AAC from main when available. It also exposes the raw main
+  profile as `<camera-id>_main_raw` for Hub HD fallback live playback. If sound is absent or stops,
+  capture keeps the picture, and health reports `audio_state` as `waiting`, `with_audio`,
+  `video_only` or `retrying`; it retries at most every five minutes. The measured sub stream is about
+  1 GB/day; `profile = "main"` selects the higher-quality
+  stream at about 12 GB/day.
   Deployed units use 60-second segments to keep a 30-day outage spool near 43,200 items; direct
   CLI runs default to 10 seconds and can override `--segment-seconds`.
   When storage
   returns, it keeps capture open for one segment, then stops it; spool uploads can finish later.
-  The per-camera `fallback_sessions` setting accepts 0 or 1 and defaults to 1; zero disables
-  fallback.
+  The per-camera `fallback_sessions` setting accepts 0 or 1 and defaults to 1; it enables or
+  disables the one additional fallback capture. A sub fallback opens the sub picture and main
+  sound profiles; the main source is shared with HD fallback live playback.
   Vision keeps `sub` in spool metadata but sends the legacy `secondary` spelling on sub-profile
   segment uploads, so an older Storage node does not permanently reject and quarantine the item. New
   Storage releases write `sub` in the sidecar. Main and sub items in the same spool drain in time

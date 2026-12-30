@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import media
 from .ids import valid_camera_id
 
 SEGMENT_MOVFLAGS = "empty_moov+default_base_moof+frag_keyframe"
@@ -161,6 +162,7 @@ class SegmentFile:
     camera_id: str
     path: Path
     closed_utc: datetime
+    audio_complete: bool | None = None
 
 
 @dataclass
@@ -448,8 +450,12 @@ class CameraCapture:
             return
         try:
             closed = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+            try:
+                audio_complete = media.probe(path).audio_complete
+            except media.MediaError:
+                audio_complete = None
             if self.on_segment is not None:
-                self.on_segment(SegmentFile(self.camera_id, path, closed))
+                self.on_segment(SegmentFile(self.camera_id, path, closed, audio_complete))
             with self._lock:
                 self.counters.segments += 1
         except Exception as exc:  # a recording fault must not stop capture
