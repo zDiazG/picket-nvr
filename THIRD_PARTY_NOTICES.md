@@ -17,7 +17,7 @@ identifiers come from the wheel `METADATA` and included license files.
 | anyio | MIT |
 | argon2-cffi | MIT |
 | argon2-cffi-bindings | MIT |
-| certifi | MPL-2.0 |
+| certifi | MPL-2.0; installed from PyPI, not redistributed by Picket |
 | cffi | MIT-0 |
 | click | BSD-3-Clause |
 | fastapi | MIT |
@@ -40,6 +40,11 @@ The list covers the production dependency graph in `apps/web/package-lock.json`;
 packages are not shipped in the browser build. License identifiers come from each installed
 package's `package.json` metadata.
 
+The production build output does not include package license files by default. The build copies
+[`apps/web/public/third-party-notices.txt`](apps/web/public/third-party-notices.txt) into `dist/`
+so the copyright lines and license texts accompany the browser bundle. It contains each package's
+installed license file and the full Apache-2.0 text required by hls.js.
+
 | Package | License |
 | --- | --- |
 | cookie | MIT |
@@ -59,11 +64,5 @@ package's `package.json` metadata.
 | go2rtc | 1.9.15, pinned in [`manifest/artifacts.toml`](manifest/artifacts.toml) | MIT | The deploy tool downloads the amd64 executable and verifies its SHA-256. |
 | FFmpeg and ffprobe | Supplied by the host distribution | Distribution package metadata and build options vary | Picket invokes these as external programs; it does not bundle them. Check the installed package's copyright notice and `ffmpeg -L` output. The Debian 13 package used for the install check reported GPL-2.0-or-later and `--enable-gpl`. |
 
-## Compatibility review
-
-The inventoried identifiers are permissive licenses, except for `certifi` under MPL-2.0. The
-MPL-2.0 package is distributed unmodified; its file-level terms and notice requirements remain
-in force. Its compatibility in the combined AGPL-3.0-or-later distribution has not been confirmed
-as a legal conclusion. FFmpeg's license depends on the host package build and is not determined
-by this source tree; the Debian 13 package observed above is separate from Picket's source and
-release archive. Review those notices for each redistributed binary or package set.
+The Debian 13 FFmpeg package observed above is external to Picket's source and release archive.
+Its license depends on the host package build.
