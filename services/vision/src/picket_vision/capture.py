@@ -14,6 +14,10 @@ progressed for ``stall_seconds`` or the child exited, with bounded backoff, and 
 fast retries after ``max_consecutive_failures`` (state ``failed``, then one try per
 ``failed_retry``). A camera that cannot connect never touches another camera's child.
 
+Before each start the optional ``camera_answers`` check asks the camera itself. While it gives no
+answer the state is ``silent``: no child runs and no stream is requested, so the camera is left
+alone except for one short question at most once a minute.
+
 Decode presets: ``software`` decodes on the CPU. ``vaapi`` decodes and scales on the GPU
 and is chosen only when it is configured and a device path is given; there is no silent
 switch from one to the other, because CPU fallback is allowed only after measured capacity
@@ -26,6 +30,7 @@ here, so no extra pipe is needed and credentials never appear (the source is loo
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import subprocess
@@ -66,6 +71,10 @@ _JUMP = r"gt(N\,0)*lt(N\,30)*gt(abs(DTS-PREV_INDTS)*TB\,1)"
 _STEP = rf"if(eq(N\,0)\,DTS\,PREV_OUTDTS+if({_JUMP}\,0.05/TB\,DTS-PREV_INDTS))"
 VIDEO_START_FILTER = rf"setts=dts={_STEP}:pts={_STEP}+if(eq(PTS\,NOPTS)\,0\,PTS-DTS)"
 MAX_ERROR_CHARS = 200
+SILENT_RETRY_START_S = 5.0      # first wait after a camera that gave no answer; doubles up to the maximum
+SILENT_RETRY_MAX_S = 60.0
+
+log = logging.getLogger(__name__)
 HWACCELS = ("vaapi",)
 
 
@@ -203,6 +212,7 @@ class CameraCapture:
         segment_dir: Path,
         on_segment: Callable[[SegmentFile], None] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        camera_answers: Callable[[], bool] | None = None,
     ) -> None:
         if not valid_camera_id(camera_id):
             raise ValueError("camera id must be lowercase letters, digits and dashes")
@@ -214,6 +224,7 @@ class CameraCapture:
         self.segment_dir = segment_dir
         self.on_segment = on_segment
         self.clock = clock
+        self.camera_answers = camera_answers
         self.counters = Counters()
         self._lock = threading.Lock()
         self._frames: deque[Frame] = deque()
@@ -295,6 +306,8 @@ class CameraCapture:
     def _supervise(self) -> None:
         settings = self.settings
         while not self._stop.is_set():
+            if not self._wait_for_camera():
+                return
             run_id = os.urandom(5).hex()
             listing = self.segment_dir / f"{run_id}.csv"
             began = time.monotonic()
@@ -349,6 +362,27 @@ class CameraCapture:
             if not self._backoff():
                 return
 
+    def _wait_for_camera(self) -> bool:
+        """Return once the camera answers. False when the capture was stopped meanwhile."""
+        if self.camera_answers is None:
+            return True
+        delay, since = SILENT_RETRY_START_S, None
+        while not self.camera_answers():
+            if self._stop.is_set():
+                return False
+            if since is None:
+                since = time.monotonic()
+                with self._lock:
+                    self.counters.last_exit = "camera gave no answer"
+                log.warning("camera %s gives no answer; recording waits for it", self.camera_id)
+            self._set_state("silent")
+            if self._stop.wait(delay):
+                return False
+            delay = min(delay * 2, SILENT_RETRY_MAX_S)
+        if since is not None:
+            log.warning("camera %s answers again after %d s", self.camera_id, time.monotonic() - since)
+        return not self._stop.is_set()
+
     def _record_failure(self, reason: str, began: float, stable: bool) -> None:
         with self._lock:
             self.counters.restarts += 1
@@ -356,6 +390,10 @@ class CameraCapture:
             self._consecutive = 1 if stable else self._consecutive + 1
             self.counters.events.append(reason)
             del self.counters.events[:-20]
+            failures, error = self._consecutive, self.counters.last_error
+        if failures <= self.settings.max_consecutive_failures + 1:   # then one line says it keeps failing
+            log.warning("capture of camera %s ended: %s (failure %d in a row)%s", self.camera_id, reason, failures,
+                        f"; {error}" if error else "")
 
     def _backoff(self) -> bool:
         """Wait before the next start. False when the capture was stopped meanwhile."""

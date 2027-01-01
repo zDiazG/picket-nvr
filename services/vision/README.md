@@ -50,6 +50,11 @@ Built and tested:
   segment uploads, so an older Storage node does not permanently reject and quarantine the item. New
   Storage releases write `sub` in the sidecar. Main and sub items in the same spool drain in time
   order.
+- **A camera that gives no answer.** Before each capture start the node sends the camera one RTSP
+  `OPTIONS` request and closes the connection. While there is no answer it opens no stream, asks
+  again after 5 seconds and then less often, up to once a minute, and raises `camera-silent`. The
+  journal gets one line when the camera goes silent and one when it answers again. Without this
+  check the restreamer kept more than 20 unanswered connections open on one camera.
 - **Health endpoint.** `GET /v1/health` serves the latest `status.json` snapshot over mutual TLS.
   It accepts a client identity with the `hub` role and exposes fallback state, retry delay,
   spool usage, and open alert count.
