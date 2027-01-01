@@ -1,0 +1,2333 @@
+openapi: 3.1.0
+info:
+  title: Picket storage node API
+  version: 0.9.0
+  summary: Node routes used by the hub and by vision nodes.
+  description: >
+    Routes on the storage node's HTTPS listener that other nodes call. Every node
+    route requires a client certificate issued by the internal certificate authority
+    for the expected role and instance. Browser routes for emergency access are not
+    part of this version; they are specified with milestone M1.6.
+
+    Errors use the Error schema with a stable code. Times are UTC RFC 3339 values
+    ending in Z. Ranges are half-open. No response contains a secret value, a camera
+    address or a camera credential. Emergency identity snapshots contain salted
+    password verifiers and grants, and are accepted only from the hub role with a
+    valid HMAC-SHA-256 signature.
+  license:
+    name: AGPL-3.0-or-later
+    identifier: AGPL-3.0-or-later
+servers:
+  - url: /
+security:
+  - nodeCertificate: []
+paths:
+  /v1/emergency-identities:
+    put:
+      operationId: replaceEmergencyIdentities
+      summary: Replace the emergency sign-in cache with a signed Hub snapshot.
+      description: >
+        Hub role only. The node verifies the HMAC signature, monotonic generation
+        and expiry before atomically replacing the cache. The snapshot may be valid
+        for at most 86400 seconds. An initial snapshot is refused while local
+        emergency accounts exist. The node rejects expired snapshots and sessions.
+        The node keeps the last snapshot it accepted and signs nobody in from one that has
+        expired, so verifiers from before a hub restore keep working here until the node
+        accepts a newer snapshot. The hub sends one at startup and then every 300 seconds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [schema, generation, issued_at, expires_at, accounts, signature]
+              properties:
+                schema: {const: 1}
+                generation: {type: integer, minimum: 1}
+                issued_at: {type: integer, minimum: 0}
+                expires_at: {type: integer, minimum: 1}
+                accounts:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [user_id, user_name, verifier, role, grants]
+                    properties:
+                      user_id: {type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'}
+                      user_name: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'}
+                      verifier:
+                        type: string
+                        pattern: '^scrypt:32768:8:1:[A-Za-z0-9_-]{22}:[A-Za-z0-9_-]{43}$'
+                        writeOnly: true
+                      role: {enum: [admin, viewer]}
+                      grants:
+                        type: array
+                        maxItems: 64
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required: [camera_id, actions]
+                          properties:
+                            camera_id: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,31}$'}
+                            actions:
+                              type: array
+                              minItems: 1
+                              maxItems: 3
+                              uniqueItems: true
+                              items: {enum: [view_live, view_archive, ptz]}
+                signature: {type: string, pattern: '^[0-9a-f]{64}$', writeOnly: true}
+      responses:
+        "200":
+          description: Snapshot installed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [generation, expires_at]
+                properties:
+                  generation: {type: integer}
+                  expires_at: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {description: Snapshot exceeds the body limit.}
+        "503": {description: Identity synchronization is not configured.}
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Node role, instance, readiness and recorder state.
+      responses:
+        "200":
+          description: Health snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/cameras:
+    get:
+      operationId: listCameras
+      summary: Camera identifiers, names, profile and probed capabilities.
+      description: >
+        Returns no address and no credential. managed says whether the camera can be
+        changed through the API (it is in the node's drop-in).
+      responses:
+        "200":
+          description: Cameras of this node.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cameras]
+                additionalProperties: false
+                properties:
+                  cameras:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Camera"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: createCamera
+      summary: Add a camera, apply it and verify its loopback stream (hub role only).
+      description: >
+        Validates the merged configuration, writes the credential file (mode 0600) and
+        the node's generated drop-in atomically, starts the camera's recorder and
+        restarts the restreamer with the new stream set. The change applies to new
+        segments only. Unless verify is false, the node then reads the camera's
+        loopback stream for a few seconds; when that fails it removes the camera
+        again and answers 422 stream_test_failed. The credential is never returned.
+        An address without a port (a bare host) is refused with 400 port_required.
+        One camera change runs at a time (409 change_in_progress).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CameraCreate"
+      responses:
+        "201":
+          description: Camera added and applied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CameraApplied"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ApplyFailed"
+  /v1/cameras/{camera}:
+    patch:
+      operationId: patchCamera
+      summary: Change a camera the node manages (hub role only).
+      description: >
+        Changes name, vendor, PTZ profile, ONVIF address, 24/7 profile or stream paths, or the login.
+        A camera pinned by an operator drop-in that sorts after 90-ui.toml is refused with
+        409 defined_by_operator; a camera from the main file is copied into the node's
+        drop-in. Only this camera's recorder restarts; a name-only
+        change restarts nothing. An address without a port (a bare host) is refused
+        with 400 port_required. An address whose host differs from the stored one (compared
+        case-insensitively) is refused with 422 login_required unless the request carries a
+        login (username and password, or use_login_of); a port or path change keeps the
+        stored login. The rollback rule of createCamera applies to the address and the login.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CameraPatch"
+      responses:
+        "200":
+          description: Camera changed and applied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CameraApplied"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ApplyFailed"
+    delete:
+      operationId: deleteCamera
+      summary: Remove a camera the node manages and keep its recorded media (hub role only).
+      description: >
+        Removes the camera's table from the node's managed drop-in, stops its
+        recorder (the open segment is closed and published first) and takes its
+        stream out of the restreamer. The camera's credential file is deleted when
+        it lives in the node's own credential store and no other camera uses it.
+        Recorded media and sidecars are never touched: retention removes them by age,
+        quota and reserve like any other footage. A camera defined in the main
+        configuration file is refused with 409 defined_by_main_file; a camera pinned
+        by an operator drop-in is refused with 409 defined_by_operator. Removing a
+        camera that is not configured is 404, so a caller can treat a repeated
+        request as done.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      responses:
+        "200":
+          description: Camera removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CameraRemoved"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/cameras/{camera}/live:
+    get:
+      operationId: readCameraLive
+      summary: Live video of one camera profile as a fragmented MP4 stream, for the hub.
+      description: >
+        Only a client certificate with the role hub may call this route; any other
+        role gets 403. `profile=hd` selects the shared main-profile source; `profile=sd`
+        selects the shared sub-profile video combined with the main-profile AAC audio.
+        The node opens no camera session for this request (ADR-0008). Video is copied
+        as the restreamer delivers it; the body is an unbounded
+        video/mp4 stream: an initialisation segment followed by fragments, with no
+        Content-Length, ended by closing the connection. The first fragment may
+        start up to one keyframe interval after the request. The stream ends when the
+        caller closes the connection, the camera's stream stops or the node stops.
+        The node serves at most restream.live_relays streams at once (default 12);
+        more is 503 live_busy. A node whose relay is switched off, or that runs
+        without a restreamer, answers 503 live_disabled. A camera whose stream gives
+        no data within 20 seconds is 503 live_unavailable. An unknown camera is 404.
+        Neither the request nor the stream carries a camera address or credential.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+        - name: profile
+          in: query
+          required: false
+          description: The live profile. Absent means hd for compatibility with older hub clients.
+          schema: {enum: [sd, hd], default: hd}
+      responses:
+        "200":
+          description: The live stream.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/LiveUnavailable"
+  /v1/cameras/{camera}/credentials:
+    put:
+      operationId: putCameraCredentials
+      summary: Replace a camera's credential, or point it at another camera's login (hub role only).
+      description: >
+        Write-only. username and password are written to the node's credential store;
+        use_login_of makes the camera use the credential of another camera on this node,
+        resolved here. The response says only that a credential is set. The rollback
+        rule of createCamera applies.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CameraCredentialsWrite"
+      responses:
+        "200":
+          description: Credential replaced and applied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CameraApplied"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ApplyFailed"
+  /v1/cameras/discover:
+    post:
+      operationId: discoverCamera
+      summary: Open ports of one address, from a fixed short list (hub role only).
+      description: >
+        Tries only the ports of the fixed table: RTSP 554, 8554 and 10554; ONVIF 5000;
+        HTTP 80, 8080 and 8000; HTTPS 443. Each is one TCP connect with a 1.0 second
+        timeout, at most four at a time. An open port is identified without a
+        credential: an RTSP OPTIONS request for the RTSP ports and, for the others, an
+        unauthenticated ONVIF GetSystemDateAndTime request and a plain HTTP GET /. At
+        most 4 KB of each answer is read, with a 2.0 second timeout, and nothing is
+        retried. No address range is scanned. Nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CameraDiscoverRequest"
+      responses:
+        "200":
+          description: The open ports of the address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CameraDiscovery"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/cameras/probe:
+    post:
+      operationId: probeCamera
+      summary: ONVIF profiles and PTZ of an address or a configured camera (hub role only).
+      description: >
+        Opens no RTSP session and stores nothing. One probe or test runs per camera at a
+        time (409 probe_in_progress). A camera that rejects the credential is 422
+        camera_auth_failed; one that does not answer is 422 camera_unreachable. An
+        address without a port runs discovery first (see /v1/cameras/discover): the
+        first ONVIF port found is probed and the result carries discovery. When no ONVIF
+        port answers, the answer is 422 onvif_port_not_found. An address with a port is
+        probed as before and carries discovery null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CameraProbeRequest"
+      responses:
+        "200":
+          description: Profiles and capabilities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CameraProbeResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ApplyFailed"
+  /v1/cameras/test:
+    post:
+      operationId: testCameraStream
+      summary: Read one stream for a few seconds (hub role only).
+      description: >
+        A configured camera (camera_id alone) is read from the loopback restreamer and
+        opens no camera session. An address opens one direct session when the session
+        budget allows (409 session_budget otherwise). A stream that cannot be read is a
+        result with ok false, not an error.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CameraTestRequest"
+      responses:
+        "200":
+          description: The result of the test.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CameraTestResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/coverage:
+    get:
+      operationId: getCoverage
+      summary: Recorded intervals, gaps and uncertain intervals for one camera.
+      description: >
+        At most 31 days per query and 500 items per page. A cursor from an earlier
+        page continues the same query. An expired cursor returns 410 and the caller
+        performs a bounded rescan.
+      parameters:
+        - name: camera
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/Identifier"
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/UtcTimestamp"
+        - name: to
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/UtcTimestamp"
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 512
+      responses:
+        "200":
+          description: One page of coverage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoveragePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+  /v1/media/{id}:
+    get:
+      operationId: readMedia
+      summary: Byte-range read of one published segment or clip, for the hub.
+      description: >
+        Only a client certificate with the role hub may call this route; any other
+        role gets 403. The body is the stored fragmented MP4 as it was published,
+        served with Content-Type video/mp4 and Accept-Ranges bytes. The ETag is the
+        SHA-256 recorded in the item's sidecar, in quotes, and does not change for
+        the life of the item. A request without Range returns the whole file with
+        200. A single range returns 206 with Content-Range; the forms are bytes=a-b,
+        bytes=a- and the suffix bytes=-n. A last byte beyond the end is clamped to the
+        end. A range that starts at or after the end, or a suffix of zero, returns 416
+        with Content-Range bytes */length. A request with several ranges, or a Range
+        in another unit, is answered as if it had no Range header. A matching
+        If-None-Match returns 304. The node streams from disk in chunks and never
+        holds a whole file in memory. A read lease is held only while the response
+        is sent. An unknown ID and an item removed by retention both return 404.
+        Media paths are never built from request input.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/MediaId"
+        - name: Range
+          in: header
+          required: false
+          description: A single byte range, for example bytes=0-1048575, bytes=1048576- or bytes=-65536.
+          schema:
+            type: string
+            pattern: "^bytes=([0-9]+-[0-9]*|-[0-9]+)$"
+        - name: If-None-Match
+          in: header
+          required: false
+          description: The ETag of a copy the caller holds.
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        "200":
+          description: Whole media file.
+          headers:
+            Accept-Ranges:
+              schema:
+                const: bytes
+            ETag:
+              schema:
+                type: string
+                pattern: "^\"[0-9a-f]{64}\"$"
+            Content-Length:
+              schema:
+                type: integer
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Requested byte range.
+          headers:
+            Accept-Ranges:
+              schema:
+                const: bytes
+            Content-Range:
+              description: bytes first-last/length.
+              schema:
+                type: string
+                pattern: "^bytes [0-9]+-[0-9]+/[0-9]+$"
+            ETag:
+              schema:
+                type: string
+                pattern: "^\"[0-9a-f]{64}\"$"
+            Content-Length:
+              schema:
+                type: integer
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: The caller's copy is current. No body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "416":
+          description: The requested range lies outside the file.
+          headers:
+            Content-Range:
+              description: bytes */length.
+              schema:
+                type: string
+                pattern: "^bytes \\*/[0-9]+$"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/clips/{id}:
+    put:
+      operationId: putClip
+      summary: Upload one clip with its checksum. Idempotent for the same ID and checksum.
+      description: >
+        The producer keeps the ID, checksum and payload until the call returns a
+        success status. Repeating the same ID and checksum returns the prior outcome
+        with 200. The same ID with a different checksum returns 409. A request body
+        above 2 GiB is refused with 413. The connection idles out after 60 seconds.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Producer-chosen clip ID, a UUID.
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: camera
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/Identifier"
+        - name: producer_id
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: start_utc
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/UtcTimestamp"
+        - name: end_utc
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/UtcTimestamp"
+        - name: profile
+          in: query
+          required: false
+          description: Actual source profile in the uploaded clip. Defaults to main for existing producers.
+          schema:
+            type: string
+            enum: [main, sub]
+            default: main
+        - name: Content-SHA256
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: Content-Length
+          in: header
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483648
+      requestBody:
+        required: true
+        content:
+          video/mp4:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Clip published and recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClipReceipt"
+        "200":
+          description: Same ID and checksum already published.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClipReceipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The ID exists with a different checksum.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: The clip exceeds the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/segments/{id}:
+    put:
+      operationId: putSegment
+      summary: Ingest one continuous segment from a fallback producer. Idempotent for the same ID and checksum.
+      description: >
+        Used by a node that recorded the 24/7 stream into its spool while this node
+        was unreachable. The ID is the segment ID chosen by the producer, a UUIDv7.
+        The node publishes the segment as continuous with the given times and
+        records the source node and origin fallback in its sidecar. The producer
+        keeps the ID, checksum and payload until the call returns a success status.
+        Repeating the same ID and checksum returns the prior outcome with 200. The
+        same ID with a different checksum returns 409. A request body above 2 GiB
+        is refused with 413. The connection idles out after 60 seconds.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UuidV7"
+        - name: camera
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/Identifier"
+        - name: start_utc
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/UtcTimestamp"
+        - name: end_utc
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/UtcTimestamp"
+        - name: profile
+          in: query
+          required: true
+          schema:
+            enum: [main, sub, secondary]
+            description: secondary is the legacy wire name for sub.
+        - name: init_byte_length
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+        - name: Content-SHA256
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: Content-Length
+          in: header
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483648
+      requestBody:
+        required: true
+        content:
+          video/mp4:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Segment published as continuous recording.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SegmentReceipt"
+        "200":
+          description: Same ID and checksum already published.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SegmentReceipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The ID exists with a different checksum.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: The segment exceeds the size limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/changes:
+    get:
+      operationId: listChanges
+      summary: Segments and clips published or deleted after a cursor.
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 512
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: One page of changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "410":
+          $ref: "#/components/responses/Gone"
+  /v1/notify:
+    put:
+      operationId: putNotifySettings
+      summary: Set notification channel settings and write-only channel secrets.
+      description: >
+        A secret value is accepted here once and stored in the node's credential
+        store. The response reports only whether a secret is set.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotifySettingsWrite"
+      responses:
+        "200":
+          description: Settings stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotifySettingsRead"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/activity:
+    post:
+      operationId: postActivity
+      summary: Activity windows of one camera, so storage can apply its recording mode.
+      description: >
+        The vision node reports where it saw motion, an object or an event, per
+        camera, so storage can keep what the camera's recording mode asks for (all,
+        motion or events, ADR-0025) from the continuous footage it already holds.
+        A window is identified by window_id. A report with a higher revision for the
+        same window replaces the earlier one, which is how an open window gets its
+        end; a lower or equal revision is ignored. A repeated report_id returns the
+        prior outcome. Windows are half-open and in UTC. Storage keeps the windows only
+        as long as the footage they describe can still be kept or removed, and uses them
+        to decide, never to delete anything the mode keeps. The route answers for the
+        windows it knows, so a vision node that was away resends its outbox in any
+        order.
+
+        Only the role vision may call this route; any other role gets 403. The camera
+        must be one the node records. An unknown camera is 404 with code
+        unknown_camera, which the vision node treats as temporary, because a camera is
+        added to the two nodes one after the other; it keeps the windows and sends
+        them again. A body that breaks the schema, or a window that ends before it
+        starts, is 400 and the vision node drops the report. A window ID that belongs
+        to another camera is 400. A repeated window ID with a revision at or below the
+        stored one counts as ignored. Storage keeps the highest revision of each window
+        in its state database. The windows are not part of the change feed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivityReport"
+      responses:
+        "200":
+          description: Report processed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityReceipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/capture/{camera}:
+    post:
+      operationId: postCaptureSession
+      tags: [capture]
+      summary: Start a manual capture session, or return the active one (hub role only).
+      description: >
+        Only a client certificate with the role hub may call this route; any other role gets 403.
+        The session reads the shared main restream, so it opens no camera session. It publishes one
+        clip part for each part_seconds of the session, measured from its start. The deadline the Hub
+        sends is authoritative and the node never extends it. A repeated request_id returns its session
+        with 200. While a session is active, any start returns that session with 200 and changes nothing.
+        A new session returns 201. When main is unavailable the node may assemble the interval from the
+        sub archive; the session then records fallback_reason, and every part records its actual profile.
+        When neither source can serve the session the node answers 503 capture_source_unavailable and
+        starts nothing.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaptureStart"
+      responses:
+        "200":
+          description: The session that was already active. Nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureSession"
+        "201":
+          description: A new session started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/CaptureUnavailable"
+    get:
+      operationId: getCaptureSession
+      tags: [capture]
+      summary: The active capture session of one camera (hub role only).
+      description: >
+        Answers 404 capture_not_active when no session is active. A session that has ended is not
+        returned; its parts stay in the clip listing.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      responses:
+        "200":
+          description: The active session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureSession"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/CaptureNotActive"
+    delete:
+      operationId: stopCaptureSession
+      tags: [capture]
+      summary: Stop the active capture session (hub role only).
+      description: >
+        The session moves to stopping and then to completed. The part being written ends at the stop
+        and is published with its actual end. Parts already published are kept. Answers 404
+        capture_not_active when no session is active.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      responses:
+        "200":
+          description: The session, stopping or completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureSession"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/CaptureNotActive"
+  /v1/clips:
+    get:
+      operationId: listClips
+      tags: [capture]
+      summary: Clips and clip parts of one camera, by category and time (hub role only).
+      description: >
+        Lists published clips and clip parts that overlap the window, ordered by start time and then by
+        clip ID. The cursor continues the listing. A manual session appears as its parts, each with its
+        session ID and index. An unknown camera answers 404 not_found.
+      parameters:
+        - name: camera
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/Identifier"
+        - name: category
+          in: query
+          required: false
+          schema:
+            enum: [motion, object, manual, segment]
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UtcTimestamp"
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UtcTimestamp"
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 512
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: A page of clips.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClipPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+  /v1/ptz/{camera}:
+    post:
+      operationId: postPtzCommand
+      summary: Bounded move, stop or preset recall of one camera (hub role only).
+      description: >
+        Only a client certificate with the role hub may call this route; any other
+        role gets 403. Until a vision node is enrolled the hub sends the browser's PTZ
+        commands here, because this node holds the camera login and the only ONVIF
+        client (ADR-0030). A move ends at its duration even if no stop arrives: the node
+        sends the duration to the camera as the ONVIF timeout and also stops the camera
+        itself when the time is up, when a stop or a newer command for that camera
+        arrives, and when the node shuts down. A camera with the profile timed-step-ptz gets
+        a number of fixed steps for the duration instead, and no stop. One command runs per camera at a time; a
+        newer move replaces the running one. Commands carry a Hub-issued lease and an
+        increasing sequence. The node records the newest lease and sequence before it
+        contacts the camera, so an older move arriving after a newer stop is refused.
+        A new lease must begin with stop. A repeated command_id returns the prior
+        outcome with duplicate and is not executed again. Commands are not retried by
+        the node after an unknown outcome. Nothing is guessed: a camera that did not
+        report PTZ, zoom or presets in its probe gets 409 with the code of the missing
+        operation, and the node sends the camera nothing.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PtzCommand"
+      responses:
+        "202":
+          description: Command accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtzResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: >
+            The camera is unknown (not_found), or the preset is not one the camera
+            reports (preset_not_found).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          $ref: "#/components/responses/PtzRefused"
+        "503":
+          $ref: "#/components/responses/PtzUnavailable"
+  /v1/ptz/{camera}/capabilities:
+    get:
+      operationId: getPtzCapabilities
+      summary: What the camera's last ONVIF probe found (hub role only).
+      description: >
+        The node probes each camera when it starts, when the camera is added or
+        changed, and again every minute while the camera did not answer. probed is
+        false until a probe has reached the camera. Nothing is inferred from the vendor label: zoom is
+        true only when the camera advertises a continuous zoom velocity space, and
+        presets only when it answers GetPresets. max_duration_ms is the longest move
+        the node accepts.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      responses:
+        "200":
+          description: Probed capabilities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtzCapabilities"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/ptz/{camera}/presets:
+    get:
+      operationId: listPtzPresets
+      summary: Presets the camera reports (hub role only).
+      description: >
+        Read from the camera on every call, so the list is never stale. A camera that
+        reports PTZ but no preset support is 409 presets_unsupported.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      responses:
+        "200":
+          description: Presets of the camera. Empty when the camera has none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [presets]
+                additionalProperties: false
+                properties:
+                  presets:
+                    type: array
+                    maxItems: 256
+                    items:
+                      $ref: "#/components/schemas/PtzPreset"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PtzRefused"
+        "503":
+          $ref: "#/components/responses/PtzUnavailable"
+    post:
+      operationId: createPtzPreset
+      summary: Save the camera's current position as a preset (hub role only).
+      description: >
+        Only a client certificate with the role hub may call this route. The camera stores
+        its current position under the name given. Without preset_id the camera picks the
+        token; with it, the preset of that token is overwritten. A new preset is refused with
+        409 presets_full once the camera holds 256 presets. A camera that is moving is refused
+        with 409 ptz_busy until it stops. The name is 1 to 100 characters after trimming, with
+        no control characters; anything else is 400 and the camera is not contacted.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PtzPresetCreate"
+      responses:
+        "201":
+          description: Preset saved. The id is the token the camera uses for it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtzPreset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PtzRefused"
+        "503":
+          $ref: "#/components/responses/PtzUnavailable"
+  /v1/ptz/{camera}/presets/{preset}:
+    delete:
+      operationId: deletePtzPreset
+      summary: Remove one preset from the camera (hub role only).
+      description: >
+        Only a client certificate with the role hub may call this route. A preset the camera
+        does not report is 404 preset_not_found and nothing is sent to the camera.
+      parameters:
+        - $ref: "#/components/parameters/CameraPath"
+        - name: preset
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+      responses:
+        "200":
+          description: Preset removed. The body names it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    pattern: "^[A-Za-z0-9_-]{1,64}$"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PtzRefused"
+        "503":
+          $ref: "#/components/responses/PtzUnavailable"
+components:
+  securitySchemes:
+    nodeCertificate:
+      type: mutualTLS
+      description: Client certificate from the internal CA, with the expected role and instance.
+  responses:
+    BadRequest:
+      description: The request is malformed or outside a limit.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: No valid client certificate, or the role or instance does not match.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: The item does not exist or the caller has no access. Both cases look the same.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: The client certificate is valid but its role may not call this route (code forbidden).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: >
+        The change conflicts with the node's state: camera_exists, defined_by_operator,
+        defined_by_main_file, change_in_progress, probe_in_progress or session_budget.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ApplyFailed:
+      description: >
+        The camera could not be applied or reached: stream_test_failed (the previous
+        configuration was restored), unknown_login (use_login_of names no camera),
+        login_required (a new host in an address change came without a login),
+        config_refused, camera_auth_failed, camera_unreachable or onvif_port_not_found
+        (a bare address for which discovery found no ONVIF port).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApplyError"
+    LiveUnavailable:
+      description: >
+        The node cannot relay the stream now: live_disabled (the relay is switched
+        off or the node has no restreamer), live_busy (every relay slot is in use) or
+        live_unavailable (the camera's stream gave no data in time).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PtzRefused:
+      description: >
+        The camera cannot do this or is busy: ptz_unsupported (the probe or the controller
+        found no PTZ),
+        zoom_unsupported (zoom is not 0 and the camera has no zoom), presets_unsupported
+        (the camera has no presets), presets_full (a new preset would exceed 256 presets),
+        ptz_busy (another command for the camera is still running, or a preset is being saved
+        while the camera moves), ptz_control_expired (the node has no active lease for this
+        command), ptz_control_superseded (another lease took control) or
+        stale_ptz_command (the sequence is not newer than the last accepted command).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PtzUnavailable:
+      description: >
+        ptz_unavailable: the camera's control connection did not answer, the camera
+        refused the stored login, or its first probe has not finished. Nothing moved,
+        or the node stopped what it started.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Gone:
+      description: Retention removed the item, or the cursor expired.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CaptureNotActive:
+      description: No capture session is active for this camera (code capture_not_active).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CaptureUnavailable:
+      description: Neither the main restream nor the sub archive can serve the session now (code capture_source_unavailable). No session was started.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  parameters:
+    CameraPath:
+      name: camera
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Identifier"
+  schemas:
+    Identifier:
+      type: string
+      pattern: "^[a-z0-9][a-z0-9-]{0,31}$"
+    Uuid:
+      type: string
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    UuidV7:
+      type: string
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    MediaId:
+      $ref: "#/components/schemas/Uuid"
+    UtcTimestamp:
+      type: string
+      format: date-time
+      pattern: "Z$"
+    CaptureStart:
+      type: object
+      required: [request_id, deadline, part_seconds]
+      additionalProperties: false
+      properties:
+        request_id:
+          $ref: "#/components/schemas/Uuid"
+        deadline:
+          $ref: "#/components/schemas/UtcTimestamp"
+          description: The end of the session, set by the Hub. The node never moves it.
+        part_seconds:
+          type: integer
+          minimum: 300
+          maximum: 3600
+          description: Length of each published clip part, measured from the session start.
+        requested_profile:
+          enum: [main]
+          default: main
+    CaptureSession:
+      type: object
+      required: [session_id, camera_id, request_id, state, started_at, deadline, part_seconds, requested_profile, actual_profile, fallback_reason, stop_reason, parts]
+      additionalProperties: false
+      properties:
+        session_id:
+          $ref: "#/components/schemas/Uuid"
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        request_id:
+          $ref: "#/components/schemas/Uuid"
+        state:
+          enum: [starting, recording, stopping, completed, interrupted, failed]
+        started_at:
+          $ref: "#/components/schemas/UtcTimestamp"
+        deadline:
+          $ref: "#/components/schemas/UtcTimestamp"
+        part_seconds:
+          type: integer
+          minimum: 300
+          maximum: 3600
+        requested_profile:
+          enum: [main]
+        actual_profile:
+          description: The profile the session records now. Null before the first part starts.
+          enum: [main, sub, null]
+        fallback_reason:
+          description: Why the session records sub. Null while main serves it.
+          type: [string, "null"]
+          pattern: "^[a-z][a-z0-9_]{0,63}$"
+        stop_reason:
+          description: Why the session ended. Null while it is active.
+          enum: [deadline, user, error, restart, null]
+        parts:
+          type: array
+          maxItems: 97
+          description: One entry per part, in index order. 97 is the most parts an 8 hour session at 5 minute parts can produce, counting a short tail.
+          items:
+            $ref: "#/components/schemas/CaptureSessionPart"
+    CaptureSessionPart:
+      type: object
+      required: [clip_id, index, start, end, state, sha256]
+      additionalProperties: false
+      properties:
+        clip_id:
+          $ref: "#/components/schemas/Uuid"
+        index:
+          type: integer
+          minimum: 0
+        start:
+          $ref: "#/components/schemas/UtcTimestamp"
+        end:
+          $ref: "#/components/schemas/UtcTimestamp"
+        state:
+          description: writing while the part is being written; published once it is checked and kept; interrupted when the node stopped before the part ended; discarded for a tail shorter than 5 seconds, which is never published.
+          enum: [writing, published, interrupted, discarded]
+        sha256:
+          description: Checksum of the published part. Null until published.
+          type: [string, "null"]
+          pattern: "^[0-9a-f]{64}$"
+    ClipItem:
+      type: object
+      required: [clip_id, camera_id, category, start, end, state, requested_profile, actual_profile, fallback_reason, sha256, capture_session_id, part_index]
+      additionalProperties: false
+      properties:
+        clip_id:
+          $ref: "#/components/schemas/Uuid"
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        category:
+          description: Null for an upload that declared no category.
+          enum: [motion, object, manual, segment, null]
+        start:
+          $ref: "#/components/schemas/UtcTimestamp"
+        end:
+          $ref: "#/components/schemas/UtcTimestamp"
+        state:
+          enum: [published, interrupted]
+        requested_profile:
+          enum: [main, sub]
+        actual_profile:
+          enum: [main, sub]
+        fallback_reason:
+          type: [string, "null"]
+          pattern: "^[a-z][a-z0-9_]{0,63}$"
+        sha256:
+          type: [string, "null"]
+          pattern: "^[0-9a-f]{64}$"
+        capture_session_id:
+          type: [string, "null"]
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: The manual session that produced the part; null for other categories.
+        part_index:
+          type: [integer, "null"]
+          minimum: 0
+    ClipPage:
+      type: object
+      required: [clips, next_cursor]
+      additionalProperties: false
+      properties:
+        clips:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/ClipItem"
+        next_cursor:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: "null"
+    Error:
+      type: object
+      required: [code, message, request_id]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_]*$"
+          examples: [not_found, unknown_route, window_too_large, checksum_conflict]
+        message:
+          type: string
+          maxLength: 500
+        request_id:
+          type: string
+          maxLength: 64
+    Health:
+      type: object
+      required: [role, instance_id, version, ready, recorders, reserve, open_alerts]
+      additionalProperties: false
+      properties:
+        role:
+          const: storage
+        instance_id:
+          $ref: "#/components/schemas/Uuid"
+        version:
+          type: string
+          maxLength: 40
+        ready:
+          type: boolean
+        recorders:
+          type: array
+          items:
+            type: object
+            required: [camera_id, state, last_segment_utc]
+            additionalProperties: false
+            properties:
+              camera_id:
+                $ref: "#/components/schemas/Identifier"
+              state:
+                enum: [recording, stopped, unreachable]
+              last_segment_utc:
+                oneOf:
+                  - $ref: "#/components/schemas/UtcTimestamp"
+                  - type: "null"
+        reserve:
+          type: object
+          required: [free_bytes, reserve_bytes]
+          additionalProperties: false
+          properties:
+            free_bytes:
+              type: integer
+              minimum: 0
+            reserve_bytes:
+              type: integer
+              minimum: 0
+        open_alerts:
+          type: integer
+          minimum: 0
+    Camera:
+      type: object
+      required: [id, name, profile, capabilities]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Identifier"
+        name:
+          type: string
+          maxLength: 100
+        profile:
+          description: Nodes from contract 0.7.0 return main or sub; consumers also accept the aliases primary and secondary from older nodes.
+          $ref: "#/components/schemas/Profile"
+        vendor:
+          description: Free-form label. It changes no behavior.
+          type: string
+          maxLength: 40
+        ptz_profile:
+          description: >
+            Named PTZ behavior profile the node applies to this camera. standard when none
+            is set.
+          $ref: "#/components/schemas/PtzProfile"
+        managed:
+          description: True when the node's API manages the camera and may change it.
+          type: boolean
+        credential_set:
+          description: True when the camera's credential file exists. Never the value.
+          type: boolean
+        capabilities:
+          type: object
+          description: >
+            From the node's last ONVIF probe; all false until the first probe finishes.
+            zoom is absent from nodes older than contract 0.9.0.
+          required: [ptz, presets]
+          additionalProperties: false
+          properties:
+            ptz:
+              type: boolean
+            zoom:
+              type: boolean
+            presets:
+              type: boolean
+    ApplyError:
+      type: object
+      required: [code, message, request_id]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_]*$"
+        message:
+          type: string
+          maxLength: 500
+        request_id:
+          type: string
+          maxLength: 64
+        rolled_back:
+          description: True when the node restored the previous configuration after a failed stream test.
+          type: boolean
+    PtzProfile:
+      description: >
+        Named PTZ behavior profile. standard follows the ONVIF specification. timed-step-ptz
+        is for cameras that turn one fixed step per ContinuousMove, whatever its speed and
+        duration, drop a command that comes too soon after the last one and want
+        WS-Addressing. The node turns the duration into steps (one per 400 ms, two at most),
+        spaces them, sends no stop, and adds steps after a change of tilt direction for the
+        slack in the gears. The node refuses any other value with 400 invalid_field.
+      enum: [standard, timed-step-ptz]
+    Profile:
+      description: >
+        24/7 recording profile. main and sub are canonical and are what nodes return;
+        primary (alias of main) and secondary (alias of sub) are accepted in requests.
+      enum: [main, sub, primary, secondary]
+    CameraAddress:
+      description: >
+        ONVIF host and port. Create and PATCH refuse a bare host (no port) with 400
+        port_required. A probe of a bare host runs port discovery first.
+      type: string
+      writeOnly: true
+      pattern: "^[A-Za-z0-9.\\-\\[\\]:]{1,253}$"
+    RtspPath:
+      type: string
+      pattern: "^(?!(?:[^?]*/)?\\.\\.(?:[/?]|$))/[A-Za-z0-9._~!$&'()*+,;=:%/?-]{0,254}$"
+    LoginWrite:
+      description: >
+        Exactly one of a username and password pair, or use_login_of naming another
+        camera of this node whose credential is reused. Write-only. Used through
+        Login, CameraCredentialsWrite and CameraTarget, which refuse other fields.
+      type: object
+      properties:
+        username:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+          pattern: "^[^:\\r\\n]+$"
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+          pattern: "^[^\\r\\n]+$"
+        use_login_of:
+          $ref: "#/components/schemas/Identifier"
+      oneOf:
+        - required: [username, password]
+          not:
+            required: [use_login_of]
+        - required: [use_login_of]
+          allOf:
+            - not:
+                required: [username]
+            - not:
+                required: [password]
+    Login:
+      allOf:
+        - $ref: "#/components/schemas/LoginWrite"
+      unevaluatedProperties: false
+    CameraCreate:
+      type: object
+      required: [id, name, address, login]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/Identifier"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        vendor:
+          description: Free-form label. Absent means generic. It changes no behavior.
+          type: string
+          minLength: 1
+          maxLength: 40
+        ptz_profile:
+          description: PTZ behavior profile. Absent means standard.
+          $ref: "#/components/schemas/PtzProfile"
+        address:
+          $ref: "#/components/schemas/CameraAddress"
+        profile:
+          description: Absent means sub.
+          $ref: "#/components/schemas/Profile"
+        main_path:
+          $ref: "#/components/schemas/RtspPath"
+        sub_path:
+          $ref: "#/components/schemas/RtspPath"
+        login:
+          $ref: "#/components/schemas/Login"
+        verify:
+          description: Read the loopback stream after applying and roll back on failure. Absent means true.
+          type: boolean
+    CameraPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        vendor:
+          description: Free-form label. It changes no behavior.
+          type: string
+          minLength: 1
+          maxLength: 40
+        ptz_profile:
+          description: PTZ behavior profile. standard resets to the default behavior.
+          $ref: "#/components/schemas/PtzProfile"
+        address:
+          $ref: "#/components/schemas/CameraAddress"
+        profile:
+          $ref: "#/components/schemas/Profile"
+        main_path:
+          oneOf:
+            - $ref: "#/components/schemas/RtspPath"
+            - type: "null"
+        sub_path:
+          oneOf:
+            - $ref: "#/components/schemas/RtspPath"
+            - type: "null"
+        verify:
+          type: boolean
+        username:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 128
+          pattern: "^[^:\\r\\n]+$"
+          description: Login with password. Write-only. Replaces the stored login on the camera's host.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+          pattern: "^[^\\r\\n]+$"
+        use_login_of:
+          description: Reuse the login of another camera on this node, instead of username and password.
+          $ref: "#/components/schemas/Identifier"
+      oneOf:
+        - not:
+            anyOf:
+              - required: [username]
+              - required: [password]
+              - required: [use_login_of]
+        - required: [username, password]
+          not:
+            required: [use_login_of]
+        - required: [use_login_of]
+          not:
+            anyOf:
+              - required: [username]
+              - required: [password]
+    CameraCredentialsWrite:
+      allOf:
+        - $ref: "#/components/schemas/LoginWrite"
+      type: object
+      properties:
+        verify:
+          type: boolean
+      unevaluatedProperties: false
+    CameraApplied:
+      type: object
+      required: [camera, applied]
+      additionalProperties: false
+      properties:
+        camera:
+          $ref: "#/components/schemas/Camera"
+        applied:
+          type: object
+          required: [changed, recorder_restarted, restreamer_restarted, verified, effective]
+          additionalProperties: false
+          properties:
+            changed:
+              description: False when the request matched what was already configured; nothing restarted.
+              type: boolean
+            recorder_restarted:
+              type: boolean
+            restreamer_restarted:
+              description: >
+                True when the restreamer process restarted, which drops every camera's
+                stream for a few seconds. A stream added, replaced or removed through the
+                restreamer's control API leaves this false.
+              type: boolean
+            verified:
+              description: True when the loopback stream was read after applying; false when verify was off or nothing changed.
+              type: boolean
+            effective:
+              description: The change affects segments recorded after it, never published ones.
+              const: new_segments
+    CameraRemoved:
+      type: object
+      required: [camera_id, removed, recorder_stopped, restreamer_restarted, credential_removed, media]
+      additionalProperties: false
+      properties:
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        removed:
+          const: true
+        recorder_stopped:
+          description: True when a recorder was running and has been stopped; its last segment is published.
+          type: boolean
+        restreamer_restarted:
+          description: >
+            True when the restreamer process had to restart. False when the stream was
+            taken out of the running restreamer through its control API, which leaves
+            the other cameras' streams untouched.
+          type: boolean
+        credential_removed:
+          description: True when the camera's own credential file was deleted.
+          type: boolean
+        media:
+          description: Recorded media stays under the node's retention.
+          const: retained
+    CameraTarget:
+      description: >
+        A configured camera (camera_id), or an address with a login. With both, the
+        address and login override the camera's for this call only. Used through
+        CameraProbeRequest and CameraTestRequest, which refuse other fields.
+      type: object
+      properties:
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        address:
+          $ref: "#/components/schemas/CameraAddress"
+        vendor:
+          description: Free-form label. It changes no behavior.
+          type: string
+          minLength: 1
+          maxLength: 40
+        ptz_profile:
+          description: PTZ behavior profile for this call. Absent uses the camera's own, or standard.
+          $ref: "#/components/schemas/PtzProfile"
+        login:
+          $ref: "#/components/schemas/Login"
+      anyOf:
+        - required: [camera_id]
+        - required: [address, login]
+    CameraDiscoverRequest:
+      type: object
+      required: [address]
+      additionalProperties: false
+      properties:
+        address:
+          description: A host, or a host and a port. Write-only.
+          type: string
+          writeOnly: true
+          pattern: "^[A-Za-z0-9.\\-\\[\\]:]{1,253}$"
+    CameraDiscovery:
+      description: >
+        Open ports of one address among the fixed table. Only these ports are tried:
+        554, 8554 and 10554 (rtsp), 5000 (onvif), 80, 8080 and 8000 (http) and 443 (https).
+      type: object
+      required: [address, onvif_port, ports]
+      additionalProperties: false
+      properties:
+        address:
+          description: The host as the request sent it, with the port when the request named one. Nothing is stored.
+          type: string
+          maxLength: 253
+          pattern: "^[A-Za-z0-9.\\-\\[\\]:]{1,253}$"
+        onvif_port:
+          description: The first port in ascending order that answered ONVIF; null when none did.
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 65535
+            - type: "null"
+        ports:
+          description: The open ports in ascending order.
+          type: array
+          maxItems: 8
+          items:
+            $ref: "#/components/schemas/CameraDiscoveryPort"
+    CameraDiscoveryPort:
+      type: object
+      required: [port, protocol, function, detail]
+      additionalProperties: false
+      properties:
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        protocol:
+          type: string
+          enum: [rtsp, onvif, http, https, unknown]
+        function:
+          description: What the table says the port is for.
+          type: string
+          maxLength: 80
+        detail:
+          description: For RTSP the status line, for HTTP the Server header, otherwise empty. Never a credential, cookie or body.
+          type: string
+          maxLength: 120
+    CameraProbeRequest:
+      allOf:
+        - $ref: "#/components/schemas/CameraTarget"
+      unevaluatedProperties: false
+    CameraProbeResult:
+      type: object
+      required: [profiles, ptz, suggested]
+      additionalProperties: false
+      properties:
+        profiles:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            required: [token, name, codec, width, height]
+            additionalProperties: false
+            properties:
+              token:
+                type: string
+                pattern: "^[A-Za-z0-9_.:-]{1,64}$"
+              name:
+                type: string
+                maxLength: 100
+              codec:
+                oneOf:
+                  - type: string
+                    maxLength: 16
+                  - type: "null"
+              width:
+                oneOf:
+                  - type: integer
+                    minimum: 1
+                  - type: "null"
+              height:
+                oneOf:
+                  - type: integer
+                    minimum: 1
+                  - type: "null"
+              frame_rate:
+                oneOf:
+                  - type: number
+                    minimum: 0
+                  - type: "null"
+              bit_rate_bps:
+                oneOf:
+                  - type: integer
+                    minimum: 0
+                  - type: "null"
+              audio:
+                description: Audio codec of the profile; null when it has none.
+                oneOf:
+                  - type: string
+                    maxLength: 16
+                  - type: "null"
+              path:
+                description: RTSP path and query of the profile's stream, without host or credential.
+                oneOf:
+                  - $ref: "#/components/schemas/RtspPath"
+                  - type: "null"
+        ptz:
+          type: boolean
+        suggested:
+          description: Profile tokens for main (largest picture) and sub (smallest).
+          type: object
+          required: [main, sub]
+          additionalProperties: false
+          properties:
+            main:
+              oneOf:
+                - type: string
+                - type: "null"
+            sub:
+              oneOf:
+                - type: string
+                - type: "null"
+        discovery:
+          description: >
+            Set when the address had no port: the discovery of its ports, with the
+            ONVIF port that was probed. Null for an address with a port and for a
+            probe of a configured camera.
+          oneOf:
+            - $ref: "#/components/schemas/CameraDiscovery"
+            - type: "null"
+    CameraTestRequest:
+      allOf:
+        - $ref: "#/components/schemas/CameraTarget"
+      type: object
+      properties:
+        profile:
+          description: Which stream to read for an address. Absent means sub.
+          $ref: "#/components/schemas/Profile"
+        profile_token:
+          type: string
+          pattern: "^[A-Za-z0-9_.:-]{1,64}$"
+        seconds:
+          type: integer
+          minimum: 1
+          maximum: 15
+      unevaluatedProperties: false
+    CameraTestResult:
+      type: object
+      required: [ok, mode, duration_ms]
+      additionalProperties: false
+      properties:
+        ok:
+          type: boolean
+        mode:
+          description: restreamer reads the loopback stream; direct opened one camera session.
+          enum: [restreamer, direct]
+        codec:
+          type: string
+          maxLength: 16
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+        frame_rate:
+          type: number
+          minimum: 0
+        bit_rate_bps:
+          type: integer
+          minimum: 0
+        audio:
+          description: Audio codec, or null when the stream has no audio.
+          oneOf:
+            - type: string
+              maxLength: 16
+            - type: "null"
+        duration_ms:
+          type: integer
+          minimum: 0
+        failure:
+          $ref: "#/components/schemas/Error"
+    CoveragePage:
+      type: object
+      required: [camera_id, intervals, next_cursor]
+      additionalProperties: false
+      properties:
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        intervals:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/Interval"
+        next_cursor:
+          oneOf:
+            - type: string
+              maxLength: 512
+            - type: "null"
+    Interval:
+      type: object
+      required: [start_utc, end_utc, state]
+      additionalProperties: false
+      properties:
+        start_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+        end_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+        state:
+          description: >
+            recorded: media is present and verified; gap: no media was published;
+            uncertain: media exists but its time or integrity is not established.
+          enum: [recorded, gap, uncertain]
+        media_ids:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/MediaId"
+        source_node_id:
+          description: >
+            Node that produced the media of a recorded interval, when it was not
+            recorded by this node's own recorder. Absent for recorder media.
+          $ref: "#/components/schemas/Identifier"
+        segments:
+          description: >
+            Timing of each media ID of a recorded interval, in time order: the segment's real
+            start and duration, as the node indexed them. Only the segments that overlap the
+            requested window are listed, so `segments` and `media_ids` name the same media. A
+            reader that finds no `segments` (an answer from an older node) must estimate each
+            segment's time by dividing the interval, which is exact only for equal segments.
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/IntervalSegment"
+        origin:
+          description: Origin of the media in a recorded interval. Absent means recorder.
+          enum: [recorder, fallback]
+    IntervalSegment:
+      type: object
+      required: [media_id, start_utc, duration_ms]
+      additionalProperties: false
+      properties:
+        media_id:
+          $ref: "#/components/schemas/MediaId"
+        start_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+        duration_ms:
+          type: integer
+          minimum: 0
+        audio_complete:
+          description: >
+            Whether the sound of the segment covers its picture. Null when the segment has no audio
+            track. True when the audio samples cover the video span with no gap and no shortfall
+            longer than 0.5 s at the start or the end. False when the track is declared but falls
+            short of that, or when the node has not measured it yet. Absent from answers of older
+            nodes, which clients read as true.
+          type: [boolean, "null"]
+    ChangePage:
+      type: object
+      required: [changes, next_cursor]
+      additionalProperties: false
+      properties:
+        changes:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [cursor, action, kind, media_id, camera_id]
+            additionalProperties: false
+            properties:
+              cursor:
+                type: string
+                maxLength: 512
+              action:
+                enum: [published, deleted]
+              kind:
+                enum: [continuous, clip]
+              media_id:
+                $ref: "#/components/schemas/MediaId"
+              camera_id:
+                $ref: "#/components/schemas/Identifier"
+        next_cursor:
+          type: string
+          maxLength: 512
+    ClipReceipt:
+      type: object
+      required: [media_id, camera_id, sha256, byte_length, published_utc]
+      additionalProperties: false
+      properties:
+        media_id:
+          $ref: "#/components/schemas/Uuid"
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        byte_length:
+          type: integer
+          minimum: 1
+        published_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+    SegmentReceipt:
+      type: object
+      required: [media_id, camera_id, sha256, byte_length, published_utc, kind, origin]
+      additionalProperties: false
+      properties:
+        media_id:
+          $ref: "#/components/schemas/UuidV7"
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        byte_length:
+          type: integer
+          minimum: 1
+        published_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+        kind:
+          const: continuous
+        origin:
+          const: fallback
+    ActivityReport:
+      type: object
+      required: [report_id, camera_id, windows]
+      additionalProperties: false
+      properties:
+        report_id:
+          $ref: "#/components/schemas/Uuid"
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        windows:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/ActivityWindow"
+    ActivityWindow:
+      type: object
+      required: [window_id, revision, kind, start_utc, end_utc]
+      additionalProperties: false
+      properties:
+        window_id:
+          $ref: "#/components/schemas/Uuid"
+        revision:
+          type: integer
+          minimum: 1
+        kind:
+          description: >
+            motion: pixel motion. object: a detected object is present. event: an
+            event, including a manual one, whose footage a mode of events keeps.
+          enum: [motion, object, event]
+        start_utc:
+          $ref: "#/components/schemas/UtcTimestamp"
+        end_utc:
+          description: Null while the window is open.
+          oneOf:
+            - $ref: "#/components/schemas/UtcTimestamp"
+            - type: "null"
+        label:
+          type: string
+          pattern: "^[a-z][a-z0-9_ ]{0,39}$"
+        event_id:
+          $ref: "#/components/schemas/Uuid"
+    ActivityReceipt:
+      type: object
+      required: [report_id, applied, ignored]
+      additionalProperties: false
+      properties:
+        report_id:
+          $ref: "#/components/schemas/Uuid"
+        applied:
+          type: integer
+          minimum: 0
+        ignored:
+          type: integer
+          minimum: 0
+          description: Windows ignored because storage already holds the same or a later revision.
+    NotifySettingsWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        ntfy:
+          type: object
+          required: [server, topic]
+          additionalProperties: false
+          properties:
+            server:
+              type: string
+              pattern: "^https://[^\\s]+$"
+              maxLength: 255
+            topic:
+              type: string
+              minLength: 1
+              maxLength: 100
+            token:
+              type: string
+              writeOnly: true
+              minLength: 1
+              maxLength: 512
+              description: Written once to the credential store. Never returned.
+    NotifySettingsRead:
+      type: object
+      additionalProperties: false
+      properties:
+        ntfy:
+          type: object
+          required: [server, topic, token_set]
+          additionalProperties: false
+          properties:
+            server:
+              type: string
+            topic:
+              type: string
+            token_set:
+              type: boolean
+    PtzCommand:
+      type: object
+      required: [command_id, lease_id, sequence, action]
+      additionalProperties: false
+      properties:
+        command_id:
+          $ref: "#/components/schemas/Uuid"
+        lease_id:
+          $ref: "#/components/schemas/Uuid"
+          description: Lease issued by the Hub's PTZ control route.
+        sequence:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Strictly increases for each command in the lease; delayed lower sequences are refused.
+        action:
+          enum: [move, stop, recall_preset]
+        pan:
+          type: number
+          minimum: -1
+          maximum: 1
+        tilt:
+          type: number
+          minimum: -1
+          maximum: 1
+        zoom:
+          type: number
+          minimum: -1
+          maximum: 1
+        duration_ms:
+          type: integer
+          minimum: 1
+          maximum: 5000
+          description: Required for move; the node stops the move at this time.
+        preset_id:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          description: Required for recall_preset. The camera's own preset token.
+      allOf:
+        - if:
+            properties:
+              action:
+                const: move
+          then:
+            required: [duration_ms]
+        - if:
+            properties:
+              action:
+                const: recall_preset
+          then:
+            required: [preset_id]
+    PtzPresetCreate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The name the preset is listed with. Surrounding spaces are removed.
+        preset_id:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          description: The token of an existing preset to overwrite. Omit to let the camera choose.
+    PtzPreset:
+      type: object
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          description: The camera's own preset token.
+        name:
+          type: string
+          maxLength: 100
+    PtzCapabilities:
+      type: object
+      required: [camera_id, probed, ptz, zoom, presets, max_duration_ms]
+      additionalProperties: false
+      properties:
+        camera_id:
+          $ref: "#/components/schemas/Identifier"
+        probed:
+          type: boolean
+        ptz:
+          type: boolean
+        zoom:
+          type: boolean
+        presets:
+          type: boolean
+        max_duration_ms:
+          type: integer
+          const: 5000
+    PtzResult:
+      type: object
+      required: [command_id, outcome]
+      additionalProperties: false
+      properties:
+        command_id:
+          $ref: "#/components/schemas/Uuid"
+        outcome:
+          enum: [accepted, duplicate]

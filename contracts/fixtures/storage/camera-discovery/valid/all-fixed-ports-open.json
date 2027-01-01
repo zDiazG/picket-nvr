@@ -1,0 +1,54 @@
+{
+  "address": "192.0.2.53",
+  "onvif_port": 5000,
+  "ports": [
+    {
+      "port": 80,
+      "protocol": "http",
+      "function": "web interface or ONVIF device service",
+      "detail": "Server: example-cam"
+    },
+    {
+      "port": 443,
+      "protocol": "https",
+      "function": "web interface (TLS)",
+      "detail": ""
+    },
+    {
+      "port": 554,
+      "protocol": "rtsp",
+      "function": "RTSP stream control (the default RTSP port)",
+      "detail": "RTSP/1.0 200 OK"
+    },
+    {
+      "port": 5000,
+      "protocol": "onvif",
+      "function": "ONVIF device service (vendor-common alternate)",
+      "detail": ""
+    },
+    {
+      "port": 8000,
+      "protocol": "http",
+      "function": "web interface or ONVIF device service (alternate)",
+      "detail": "Server: example-cam"
+    },
+    {
+      "port": 8080,
+      "protocol": "http",
+      "function": "web interface or ONVIF device service (alternate)",
+      "detail": "Server: example-cam"
+    },
+    {
+      "port": 8554,
+      "protocol": "rtsp",
+      "function": "RTSP stream control (alternate)",
+      "detail": "RTSP/1.0 200 OK"
+    },
+    {
+      "port": 10554,
+      "protocol": "rtsp",
+      "function": "RTSP stream control (alternate)",
+      "detail": "RTSP/1.0 200 OK"
+    }
+  ]
+}

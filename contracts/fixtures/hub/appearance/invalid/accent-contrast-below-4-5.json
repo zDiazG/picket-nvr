@@ -1,0 +1,41 @@
+{
+  "default_theme": "graphite",
+  "default_scale": 100,
+  "accent": {
+    "color": "#e0a526",
+    "contrast": [
+      {
+        "theme": "graphite",
+        "background": "bg",
+        "ratio": 2.1
+      },
+      {
+        "theme": "graphite",
+        "background": "surface",
+        "ratio": 6.4
+      },
+      {
+        "theme": "amoled",
+        "background": "bg",
+        "ratio": 7.9
+      },
+      {
+        "theme": "amoled",
+        "background": "surface",
+        "ratio": 7.6
+      },
+      {
+        "theme": "light",
+        "background": "bg",
+        "ratio": 5.9
+      },
+      {
+        "theme": "light",
+        "background": "surface",
+        "ratio": 5.4
+      }
+    ]
+  },
+  "locked": false,
+  "palettes": []
+}

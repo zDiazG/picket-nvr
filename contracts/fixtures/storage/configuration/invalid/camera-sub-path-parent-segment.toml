@@ -1,0 +1,33 @@
+schema = 1
+instance_id = "3f6c0e0a-7c1e-4a55-9a43-1c2c9d8a5b10"
+
+[media]
+root = "/srv/picket/media"
+filesystem_uuid = "0a1b2c3d-0000-4000-8000-000000000001"
+reserve_bytes = 21474836480
+segment_seconds = 300
+
+[retention.continuous]
+max_age_days = 30
+max_bytes_per_camera = 107374182400
+
+[retention.clips]
+max_age_days = 90
+max_bytes = 53687091200
+
+[listen]
+address = "192.0.2.10"
+port = 8790
+tls_certificate = "/etc/picket/tls/storage.crt"
+tls_key_credential = "storage-tls-key"
+client_ca = "/etc/picket/pki/ca.crt"
+public_origin = "https://storage.example.org:8790"
+
+[[camera]]
+id = "cam01"
+name = "A"
+vendor = "acme"
+onvif = "192.0.2.21:5000"
+profile = "secondary"
+credential = "camera-cam01"
+sub_path = "/live/../admin"

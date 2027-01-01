@@ -1,0 +1,79 @@
+# Example hub configuration for a single-host setup.
+# Copy it, adjust the paths, and start the hub with:
+#   python -m picket_hub --config hub.toml
+# Relative paths resolve against the directory of this file; "~" is expanded.
+
+# SQLite database and temporary live files live here. The hub sets the directory to mode 0700.
+data_dir = "~/.local/state/picket/hub"
+
+# The origin the browser uses. Every request that changes state must carry it in Origin.
+public_origin = "https://hub.example.org"
+# extra_origins = ["http://127.0.0.1:18800"]   # [LAB ONLY] direct access without the proxy
+
+# The built web interface (the `dist` directory of the web interface). Optional.
+web_dist = "~/.local/state/picket/hub/web"
+
+# A proxy on this host (loopback) is trusted to name the client in X-Forwarded-For without this.
+# Set to true only for a proxy on another host that appends the client address, and only when
+# nothing else can reach the port below.
+trust_forwarded_for = false
+
+# Where the hub listens. Put a TLS-terminating proxy (for example a reverse proxy with TLS) in front of it.
+[listen]
+host = "127.0.0.1"
+port = 18800
+
+# The storage node, reached over mutual TLS with the hub certificate. The hub requires the
+# server certificate to carry the URI urn:picket:node:storage:<node_id>.
+[storage]
+base_url = "https://127.0.0.1:18790"
+node_id = "storage-01"
+client_cert = "~/.local/state/picket/pki/hub/hub.crt"
+client_key = "~/.local/state/picket/pki/hub/hub.key"
+ca = "~/.local/state/picket/pki/ca/ca.crt"
+
+# Optional vision health endpoint. The hub presents the same internal client certificate and
+# verifies the vision node URI identity urn:picket:node:vision:<node_id>.
+# [vision]
+# base_url = "https://127.0.0.1:18690"
+# node_id = "vision-hub"
+# timeout_seconds = 15
+
+# The hub lists the cameras named here and the ones added through its API. Its camera list does
+# not come from the storage node, although the node's PTZ capabilities are read for each camera.
+# Live video comes from the node's mutual-TLS relay, unless
+# restream_url names a restreamer on this host that serves the camera instead (staging only).
+# [[cameras]]
+# id = "cam01"
+# name = "Camera 01"
+# restream_url = "rtsp://127.0.0.1:18554/cam01_sub"
+
+# Optional tuning, shown with its defaults.
+[live]
+segment_seconds = 2
+list_size = 6
+idle_stop_seconds = 60
+session_ttl_seconds = 30
+
+# Optional. Used only when the storage node cannot be reached or cannot produce a stream: the
+# RTSP restream of a vision node for that camera. The hub never reads a camera directly.
+# [live.fallback_urls]
+# cam01 = "rtsp://127.0.0.1:18564/cam01_main"
+
+# The hub asks configured nodes for health this often. Three missed polls in a row make
+# a node unreachable.
+[nodes]
+poll_seconds = 30
+
+[session]
+idle_seconds = 43200
+absolute_seconds = 2592000
+
+[archive]
+segment_seconds = 300
+
+# Range exports. Files are kept in `exports` inside data_dir unless `directory` names another place.
+[exports]
+quota_bytes = 10737418240     # 10 GiB
+max_range_seconds = 3600
+retention_seconds = 86400

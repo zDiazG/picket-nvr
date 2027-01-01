@@ -47,6 +47,7 @@ HANDOFF.md
 # Hidden files and directories, with explicit project exceptions below.
 .*
 !.gitignore
+!.gitattributes
 !.github/
 !.github/**
 !.env.example

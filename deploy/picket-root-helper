@@ -1,0 +1,1262 @@
+#!/usr/bin/python3 -I
+"""Root helper for picket-deploy (ADR-0018). Standard library only.
+
+One fixed table of verbs, each with positional arguments validated before anything
+changes. It never takes a shell command. Every path must resolve under /etc/picket,
+/opt/picket, /var/lib/picket or a media root registered in
+/etc/picket/root-helper.toml, with no symlink leading out. Content to install is
+read once from a staged file that root or the sudo caller owns.
+
+  create-group NAME
+  create-user NAME
+  install-file DEST SRC OWNER GROUP MODE [--create-only]
+  make-dir PATH OWNER GROUP MODE
+  set-owner-mode PATH OWNER GROUP MODE
+  set-symlink LINK TARGET
+  install-tree SRC DEST
+  write-unit NAME SRC
+  write-tmpfiles NAME SRC
+  write-watchdog on|off
+  register-media-root PATH
+  install-packages PACKAGE...
+  install-package-file SRC NAME SHA256
+  install-restreamer DEST SRC SHA256
+  run-component backup RELEASE CONFIG DROPIN STATE OUTPUT CREDENTIALS USER
+  run-component verify RELEASE ARCHIVE USER
+  run-component restore RELEASE ARCHIVE STATE CONFIGDIR MEDIA CREDENTIALS USER [--replace]   (storage)
+  run-component restore RELEASE ARCHIVE STATE CONFIGDIR CREDENTIALS USER [--replace]   (hub, vision)
+  run-component migrate RELEASE CONFIG STATE USER
+  make-venv RELEASE USER         (hub, vision) build RELEASE/venv from RELEASE/requirements.lock
+  ping
+  systemctl ACTION [UNIT]
+
+make-venv builds the release's own virtual environment, for a hub or vision release only. Root
+creates it with the system interpreter's venv module (standard library, no packages), hands the
+directory to USER, a picket-* service account, and runs as USER only pip and the import check. Pip
+installs exactly the packages of RELEASE/requirements.lock: the lock must pin each one as
+name==version with --hash=sha256 values, pip runs with --require-hashes, --only-binary :all: and
+--no-deps, and no index, config file or cache is read or kept. Last, root makes the venv root-owned
+and not writable by others. The venv is not checked again at start: root ownership is the protection.
+It is not part of the release tree digest (.tree-sha256), which covers the source tree only. A venv that already exists is
+refused, and a failed build removes its partial venv. An existing release directory is kept only when its files still
+match .tree-sha256; a mismatch or a missing record is refused. Stage directories a crashed install left behind are
+removed on the next install. Network access to the package index (PyPI by
+default) is needed at this step only.
+
+Exit status: 0 done, 2 refused (bad verb or argument), 1 failed.
+"""
+
+from __future__ import annotations
+
+import grp
+import hashlib
+import ipaddress
+import json
+import os
+import pwd
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from pathlib import Path, PurePosixPath
+
+FIXED_PREFIXES = ("/etc/picket", "/opt/picket", "/var/lib/picket")
+HELPER_CONFIG = "/etc/picket/root-helper.toml"
+MARKER_NAME = ".picket-media.toml"
+SYSTEM_PREFIXES = ("/boot", "/dev", "/etc", "/proc", "/root", "/run", "/sys", "/usr",
+                   "/bin", "/sbin", "/lib", "/lib64", "/opt", "/var")
+# Accounts the helper creates are always picket-<name>. Accounts it only uses (unit User,
+# file owner, component commands) may also be the bare name "picket" on a host where the
+# operator provisioned that account.
+CREATE_ACCOUNT = re.compile(r"^picket-[a-z0-9]+(-[a-z0-9]+)*\Z")
+ACCOUNT = re.compile(r"^picket(-[a-z0-9]+)*\Z")
+OWNER = re.compile(r"^(root|picket(-[a-z0-9]+)*)\Z")
+MODE = re.compile(r"^[0-7]{3,4}\Z")
+UNIT = re.compile(r"^picket-(storage|vision|hub)\.service\Z")
+TMPFILES_NAME = re.compile(r"^picket-(storage|vision|hub)\Z")
+SAFE_PATH = re.compile(r"^[A-Za-z0-9_./+@:-]+\Z")
+STAGED_MAX = 64 * 1024
+# read-state-file answers for the layout marker and the health file of one component, nothing else.
+STATE_FILE_PATH = re.compile(r"^/var/lib/picket/[a-z][a-z0-9-]*/(FORMAT|status\.json)\Z")
+STATE_FILE_MAX = 64 * 1024
+TREE_MAX_FILES = 5000
+TREE_MAX_BYTES = 50 * 1024 * 1024
+PACKAGES = {
+    "debian": {"python3", "python3-venv", "ffmpeg", "openssl", "intel-media-va-driver", "intel-opencl-icd"},
+    "arch": {"python", "ffmpeg", "openssl", "intel-media-driver", "intel-compute-runtime"},
+}
+# Extra package files (ADR-0021): package name to the SHA-256 values the helper accepts.
+# Reviewed like code and kept in step with picket_deploy/extra_sources.py (a test checks it).
+EXTRA_PACKAGES: dict[str, frozenset[str]] = {}
+# Restreamer binaries (manifest/artifacts.toml): the SHA-256 values the helper installs.
+# Reviewed like code and kept in step with the manifest (a test checks it).
+RESTREAMER_SHA256: frozenset[str] = frozenset({
+    "20b46c6910734cb05ecefb234066f36868ff19b42ba1418a7a32e13a3e035712",  # 1.9.15 linux/amd64
+})
+RESTREAMER_MAX = 128 * 1024 * 1024
+# Release virtual environments (make-venv): the roles that may have one, the modules the import check
+# imports after the install (the hub's third-party packages; vision has none yet), and the lock file.
+VENV_ROLES = ("hub", "vision")
+VENV_IMPORTS = {"hub": ("fastapi", "uvicorn", "argon2"), "vision": ()}
+LOCK_NAME = "requirements.lock"
+LOCK_MAX = 1024 * 1024
+LOCK_REQUIREMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9._+!-]+\Z")
+LOCK_HASH = re.compile(r"^--hash=sha256:[0-9a-f]{64}\Z")
+PACKAGE_FILE_SUFFIX = {"debian": ".deb", "arch": ".pkg.tar.zst"}
+PACKAGE_FILE_MAX = 512 * 1024 * 1024
+PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9.+-]{0,63}\Z")
+SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
+# Component commands: fixed module, fixed flags, validated paths. Never a free command.
+# The module each role runs for an action. Hub and vision have no migration. No restore takes a media
+# root from the caller: storage gets a scratch media root made here, inside the private stage.
+COMPONENT_MODULES = {
+    "storage": {"backup": "picket_storage.backup", "verify": "picket_storage.backup",
+                "restore": "picket_storage.backup", "migrate": "picket_storage.migrate"},
+    "hub": {"backup": "picket_hub.backup", "verify": "picket_hub.backup", "restore": "picket_hub.backup"},
+    "vision": {"backup": "picket_vision.backup", "verify": "picket_vision.backup", "restore": "picket_vision.backup"},
+}
+WATCHDOG_DROPIN = "/etc/systemd/system.conf.d/50-picket-storage-watchdog.conf"
+WATCHDOG_ON = "[Manager]\nRuntimeWatchdogSec=30s\n"
+WATCHDOG_OFF = "[Manager]\n# Runtime watchdog disabled by Picket\n"
+
+COMPONENT_ARITY = {"backup": (7, 10), "verify": (3, 3), "restore": (6, 7), "migrate": (4, 4)}
+CONFIG_FILE_MAX = 1024 * 1024
+# verify and restore stage an archive of at most this size. A larger archive is still written by
+# backup, but the helper refuses to verify or restore it. Documented in docs/operations.md.
+ARCHIVE_MAX = 8 * 1024 * 1024 * 1024
+MEDIA_CAMERA = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
+MEDIA_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})\Z")
+CREDENTIAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+CONFIG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+COMPONENT_OUTPUT_MAX = 64 * 1024
+SYSTEMCTL_ACTIONS = {"enable", "disable", "start", "stop", "restart"}
+
+UNIT_KEYS = {
+    "Unit": {"Description", "After", "Wants", "RequiresMountsFor"},
+    "Service": {"Type", "User", "Group", "ExecCondition", "ExecStartPre", "ExecStart", "Environment", "StateDirectory",
+                "StateDirectoryMode", "CacheDirectory", "ReadWritePaths", "LoadCredential", "NoNewPrivileges",
+                "ProtectSystem", "ProtectHome", "PrivateTmp", "PrivateDevices", "ProtectKernelTunables",
+                "ProtectKernelModules", "ProtectControlGroups", "RestrictAddressFamilies", "RestrictRealtime",
+                "LockPersonality", "SystemCallArchitectures", "UMask", "MemoryMax", "Restart", "RestartSec",
+                "SupplementaryGroups", "RestrictNamespaces", "ProtectClock", "ProtectHostname", "KillMode",
+                "TimeoutStopSec"},
+    "Install": {"WantedBy"},
+}
+EXEC_KEYS = {"ExecCondition", "ExecStartPre", "ExecStart"}
+
+
+def check_lock(text: str) -> None:
+    """A pip-compile lock: each package pinned as name==version with at least one SHA-256 hash.
+
+    Option lines (index URLs, find-links, direct references, constraints) are refused, because pip
+    would act on them. Comments and line continuations are read the way pip reads them."""
+    count = 0
+    for raw in re.sub(r"\\\n", " ", text).splitlines():
+        line = re.sub(r"(^|\s)#.*\Z", "", raw).strip()
+        if not line:
+            continue
+        head, *hashes = line.split()
+        if not LOCK_REQUIREMENT.match(head) or not hashes or not all(LOCK_HASH.match(h) for h in hashes):
+            raise Refused("requirements.lock must pin each package as name==version with --hash=sha256 values")
+        count += 1
+    if not count:
+        raise Refused("requirements.lock pins no package")
+
+
+TMPFILES_LINE = re.compile(r"^d (/[A-Za-z0-9_./-]+) (0[0-7]{3,4}) (root|picket(-[a-z0-9]+)*) (root|picket(-[a-z0-9]+)*) -\Z")
+
+
+class Refused(Exception):
+    """The request is outside the fixed verb table or fails argument validation."""
+
+
+class Failed(Exception):
+    """The request was valid but the system call failed."""
+
+
+# Top-level names the deploy adds after the tree is installed: the digest record, the lock file and the venv.
+RELEASE_MARKERS = frozenset({".tree-sha256", "requirements.lock", "venv"})
+# Stage directories the helper makes for an install: tempfile.mkdtemp(prefix=".picket-tree-").
+STAGE_NAME = re.compile(r"^\.picket-tree-[a-z0-9_]{8}\Z")
+
+
+def tree_digest(base: Path, skip_top: frozenset[str] = frozenset()) -> str:
+    """Digest of the files under base, without bytecode or __pycache__, and without the top-level
+    names in skip_top. A symlink or any other entry that is not a file or directory is an error."""
+    outer = hashlib.sha256()
+    for current, dirs, files in os.walk(base):
+        top = Path(current) == Path(base)
+        for d in dirs:
+            if Path(current, d).is_symlink():
+                raise ValueError(f"unsupported entry in release tree: {Path(current, d).relative_to(base)}")
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not (top and d in skip_top))
+        files = sorted(f for f in files if not (top and f in skip_top))
+        for name in files:
+            if name.endswith(".pyc"):
+                continue
+            path = Path(current) / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"unsupported entry in release tree: {path.relative_to(base)}")
+            inner = hashlib.sha256(path.read_bytes()).hexdigest()
+            outer.update(f"{path.relative_to(base).as_posix()}\0{inner}\n".encode())
+    return outer.hexdigest()
+
+
+def inside(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix + "/")
+
+
+class Helper:
+    """root: prefix for every filesystem path, so tests run against a temporary tree."""
+
+    def __init__(self, root: Path = Path("/"), trusted_uids: set[int] | None = None,
+                 chown=None, run=None, ismount=None, extra_packages=None, capture=None,
+                 restreamers=None) -> None:
+        self.root = Path(root)
+        self.restreamers = RESTREAMER_SHA256 if restreamers is None else frozenset(restreamers)
+        self.extra_packages = EXTRA_PACKAGES if extra_packages is None else extra_packages
+        if trusted_uids is None:
+            # Under sudo the staged sources are the caller's files. Root-owned files are not
+            # trusted sources: a caller must not be able to name a root-only file as input.
+            sudo_uid = os.environ.get("SUDO_UID", "")
+            trusted_uids = {int(sudo_uid)} if sudo_uid.isdigit() else {0}
+        self.trusted_uids = trusted_uids
+        self._chown = chown or self._real_chown
+        self._run = run or self._real_run
+        self._capture = capture or self._real_capture
+        self._ismount = ismount or (lambda p: os.path.ismount(self.real(p)))
+
+    # plumbing
+    def real(self, path: str) -> Path:
+        return self.root / path.lstrip("/")
+
+    @staticmethod
+    def _real_chown(path: Path, owner: str, group: str) -> None:
+        # A path under /proc/self/fd names an open file; it is followed, not the magic link.
+        follow = str(path).startswith("/proc/self/fd/")
+        try:
+            os.chown(path, pwd.getpwnam(owner).pw_uid, grp.getgrnam(group).gr_gid, follow_symlinks=follow)
+        except KeyError:
+            raise Failed("unknown owner or group") from None
+
+    @staticmethod
+    def _real_run(argv: list[str]) -> None:
+        result = subprocess.run(argv, capture_output=True, text=True)
+        if result.returncode != 0:
+            last = (result.stderr or "").strip().splitlines()[-1:] or ["no message"]
+            raise Failed(f"{argv[0]} failed: {last[0]}")
+
+    @staticmethod
+    def _real_capture(argv: list[str]) -> tuple[int, str, str]:
+        result = subprocess.run(argv, capture_output=True, text=True, cwd="/")
+        return result.returncode, result.stdout, result.stderr
+
+    def media_roots(self) -> list[str]:
+        try:
+            data = tomllib.loads(self.real(HELPER_CONFIG).read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            return []
+        roots = data.get("media_roots", [])
+        return [r for r in roots if isinstance(r, str) and self.media_root_problem(r) is None]
+
+    @staticmethod
+    def media_root_problem(path: str) -> str | None:
+        if path.count("/") < 2:
+            return "too shallow"
+        if any(inside(path, p) for p in SYSTEM_PREFIXES):
+            return "inside a system directory"
+        return None
+
+    def check_text_path(self, path: str) -> str:
+        if (not isinstance(path, str) or not path.startswith("/") or not SAFE_PATH.match(path)
+                or os.path.normpath(path) != path or path == "/"):
+            raise Refused("path must be absolute, normalized and made of safe characters")
+        return path
+
+    def resolve(self, path: str, *, leaf_may_be_link: bool = False, media_ok: bool = True) -> tuple[Path, str]:
+        """The real path of `path` and the allowed prefix it falls under, or Refused.
+
+        The parent directory is fully resolved, so a symlink anywhere above the leaf
+        that leads out of the prefix is refused. A symlink leaf is refused too unless
+        the verb replaces the link itself.
+        """
+        self.check_text_path(path)
+        prefixes = list(FIXED_PREFIXES) + (self.media_roots() if media_ok else [])
+        for prefix in prefixes:
+            if not inside(path, prefix):
+                continue
+            real_prefix = Path(os.path.realpath(self.real(prefix)))
+            if path == prefix:
+                return real_prefix, prefix
+            parent = Path(os.path.realpath(self.real(os.path.dirname(path))))
+            if parent != real_prefix and real_prefix not in parent.parents:
+                raise Refused("path leaves its allowed prefix through a symlink")
+            leaf = parent / os.path.basename(path)
+            if os.path.islink(leaf) and not leaf_may_be_link:
+                raise Refused("path is a symbolic link")
+            return leaf, prefix
+        raise Refused("path is outside the Picket layout")
+
+    def check_media_file(self, path: str, prefix: str) -> None:
+        """Inside a media root only the root itself and its marker may be touched."""
+        if prefix in FIXED_PREFIXES:
+            return
+        if path != prefix and path != f"{prefix}/{MARKER_NAME}":
+            raise Refused("only the media root and its marker can be written")
+
+    def owner_arg(self, value: str, what: str) -> str:
+        if not OWNER.match(value):
+            raise Refused(f"{what} must be root or a picket-* account")
+        return value
+
+    def mode_arg(self, value: str, *, directory: bool) -> int:
+        if not MODE.match(value):
+            raise Refused("mode must be 3 or 4 octal digits")
+        mode = int(value, 8)
+        if mode & 0o4000 or mode & 0o002 or (mode & 0o2000 and not directory):
+            raise Refused("mode sets setuid, world-write, or setgid on a file")
+        return mode
+
+    def read_staged(self, src: str, limit: int = STAGED_MAX) -> bytes:
+        """One read of a regular file owned by root or the sudo caller, not a link."""
+        path = Path(self.check_text_path(src))  # staged files live outside the layout, never prefixed
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            raise Refused("source file cannot be opened") from None
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid not in self.trusted_uids:
+                raise Refused("source must be a regular file owned by root or the caller")
+            if info.st_size > limit:
+                raise Refused("source file is too large")
+            with os.fdopen(fd, "rb", closefd=False) as handle:
+                return handle.read(limit + 1)
+        finally:
+            os.close(fd)
+
+    # verbs
+    def dispatch(self, argv: list[str]) -> str:
+        if not argv:
+            raise Refused("no verb")
+        verb, args = argv[0], argv[1:]
+        if verb not in ARITY:
+            raise Refused("unknown verb")
+        low, high = ARITY[verb]
+        if not low <= len(args) <= high:
+            raise Refused(f"wrong number of arguments for {verb}")
+        return getattr(self, "verb_" + verb.replace("-", "_"))(*args)
+
+    def _write_atomic(self, dest: Path, data: bytes, mode: int, owner: str, group: str, create_only: bool) -> str:
+        fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".picket-")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            os.chmod(tmp, mode)
+            self._chown(Path(tmp), owner, group)
+            if create_only:
+                try:
+                    os.link(tmp, dest)
+                except FileExistsError:
+                    return "kept existing file"
+            else:
+                os.replace(tmp, dest)
+        finally:
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+        return "written"
+
+    def verb_install_file(self, dest: str, src: str, owner: str, group: str, mode: str, *flags: str) -> str:
+        if flags not in ((), ("--create-only",)):
+            raise Refused("unknown option")
+        owner, group = self.owner_arg(owner, "owner"), self.owner_arg(group, "group")
+        bits = self.mode_arg(mode, directory=False)
+        real, prefix = self.resolve(dest)
+        self.check_media_file(dest, prefix)
+        if dest == HELPER_CONFIG or dest == prefix:
+            raise Refused("destination is not a regular file target")
+        if not real.parent.is_dir():
+            raise Refused("destination directory does not exist")
+        return self._write_atomic(real, self.read_staged(src), bits, owner, group, "--create-only" in flags)
+
+    def _make_or_set(self, path: str, owner: str, group: str, mode: str, create: bool) -> str:
+        owner, group = self.owner_arg(owner, "owner"), self.owner_arg(group, "group")
+        bits = self.mode_arg(mode, directory=True)
+        real, prefix = self.resolve(path)
+        self.check_media_file(path, prefix)
+        # The fixed roots hold the helper's own configuration. They stay root-owned and are never
+        # re-owned; a media root is data and may take the storage account's owner.
+        fixed_root = os.path.normpath(path) in FIXED_PREFIXES
+        if fixed_root and not create:
+            raise Refused("a fixed layout root keeps its owner and mode")
+        if fixed_root and (owner != "root" or group != "root" or bits & 0o022):
+            raise Refused("a fixed layout root is root-owned and not writable by others")
+        if create and not os.path.lexists(real):
+            if not real.parent.is_dir():
+                raise Refused("parent directory does not exist")
+            os.mkdir(real, 0o700)
+        fd = None
+        try:
+            fd = os.open(real, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            raise Refused("path is not a directory") from None
+        try:
+            # The mode follows the open directory. The owner is set on the name with lchown, which
+            # changes a link's own owner if the name was swapped, never its target's.
+            os.fchmod(fd, bits)
+            self._chown(real, owner, group)
+        finally:
+            os.close(fd)
+        return "done"
+
+    def verb_make_dir(self, path: str, owner: str, group: str, mode: str) -> str:
+        return self._make_or_set(path, owner, group, mode, True)
+
+    def verb_set_owner_mode(self, path: str, owner: str, group: str, mode: str) -> str:
+        return self._make_or_set(path, owner, group, mode, False)
+
+    def verb_set_symlink(self, link: str, target: str) -> str:
+        real, prefix = self.resolve(link, leaf_may_be_link=True, media_ok=False)
+        if os.path.basename(link) != "current" or not inside(link, "/opt/picket"):
+            raise Refused("only a 'current' link under /opt/picket can be set")
+        tgt, _ = self.resolve(target, media_ok=False)
+        if not inside(target, "/opt/picket") or os.path.dirname(target) != os.path.dirname(link) or not tgt.is_dir():
+            raise Refused("target must be an installed sibling directory")
+        tmp = real.parent / f".picket-link-{os.getpid()}"
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        os.symlink(target, tmp)
+        os.replace(tmp, real)
+        return "done"
+
+    def verb_install_tree(self, src: str, dest: str) -> str:
+        real, prefix = self.resolve(dest, media_ok=False)
+        if not inside(dest, "/opt/picket") or dest == "/opt/picket":
+            raise Refused("trees install under /opt/picket only")
+        self._sweep_stages(real.parent)
+        if os.path.lexists(real):
+            self._check_existing_tree(real)
+            return "kept existing tree"
+        source = self.real(self.check_text_path(src))
+        if not source.is_dir() or source.is_symlink() or os.lstat(source).st_uid not in self.trusted_uids:
+            raise Refused("source must be a directory owned by root or the caller")
+        if os.path.lexists(source / "venv"):
+            raise Refused("the release source may not contain a venv; make-venv builds it")
+        count = total = 0
+        for current, dirs, files in os.walk(source):
+            dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+            for name in list(dirs) + files:
+                info = os.lstat(Path(current) / name)
+                if info.st_uid not in self.trusted_uids:
+                    raise Refused("tree has an entry not owned by root or the caller")
+                if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+                    raise Refused("tree has an entry that is not a file or directory")
+            for name in files:
+                if name.endswith(".pyc"):
+                    continue
+                count += 1
+                total += os.lstat(Path(current) / name).st_size
+        if count > TREE_MAX_FILES or total > TREE_MAX_BYTES:
+            raise Refused("tree is too large")
+        stage = Path(tempfile.mkdtemp(dir=real.parent, prefix=".picket-tree-"))
+        try:
+            self._copy_tree_nofollow(source, stage / "tree")
+            digest = tree_digest(stage / "tree")
+            (stage / "tree" / ".tree-sha256").write_text(digest + "\n", encoding="utf-8")
+            for current, dirs, files in os.walk(stage / "tree"):
+                os.chmod(current, 0o755)
+                for name in files:
+                    os.chmod(Path(current) / name, 0o644)
+            os.rename(stage / "tree", real)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+        return "installed"
+
+    def _check_existing_tree(self, real: Path) -> None:
+        """An existing release directory is kept only while its files still match the digest recorded when
+        it was installed. Anything else, including a directory with no record, is refused."""
+        marker = real / ".tree-sha256"
+        if real.is_symlink() or not real.is_dir() or marker.is_symlink() or not marker.is_file():
+            raise Refused("release directory exists without a .tree-sha256 record; move it aside or check it by hand")
+        recorded = marker.read_text(encoding="utf-8").strip()
+        try:
+            actual = tree_digest(real, RELEASE_MARKERS)
+        except ValueError as exc:
+            raise Refused(f"release directory exists and cannot be verified: {exc}") from None
+        if actual != recorded:
+            raise Refused("release directory exists with other content than its .tree-sha256 record")
+
+    def _sweep_stages(self, parent: Path) -> None:
+        """Remove the stage directories a crashed install left in the release parent. Only directories
+        the helper itself makes are removed: the name must match, the entry must be a real directory and
+        it must belong to root (the helper's uid). Anything else with a similar name is left alone."""
+        if not parent.is_dir() or parent.is_symlink():
+            return
+        for entry in os.scandir(parent):
+            if not STAGE_NAME.match(entry.name):
+                continue
+            info = os.lstat(entry.path)
+            if stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid():
+                shutil.rmtree(entry.path)
+
+    def _copy_tree_nofollow(self, source: Path, target: Path) -> None:
+        """Copy a tree entry by entry. Every file is opened with O_NOFOLLOW and rechecked, so a
+        link swapped in after the walk is refused instead of followed."""
+        target.mkdir(mode=0o755)
+        for entry in sorted(os.scandir(source), key=lambda e: e.name):
+            if entry.name == "__pycache__" or entry.name.endswith(".pyc"):
+                continue
+            info = os.lstat(entry.path)
+            destination = target / entry.name
+            if stat.S_ISDIR(info.st_mode):
+                self._copy_tree_nofollow(Path(entry.path), destination)
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                raise Refused("tree has an entry that is not a file or directory")
+            try:
+                fd = os.open(entry.path, os.O_RDONLY | os.O_NOFOLLOW)
+            except OSError:
+                raise Refused("tree entry changed while it was copied") from None
+            try:
+                opened = os.fstat(fd)
+                if not stat.S_ISREG(opened.st_mode) or opened.st_uid not in self.trusted_uids:
+                    raise Refused("tree entry changed while it was copied")
+                out = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+                try:
+                    with os.fdopen(fd, "rb", closefd=False) as src, os.fdopen(out, "wb", closefd=False) as dst:
+                        shutil.copyfileobj(src, dst, 1024 * 1024)
+                finally:
+                    os.close(out)
+            finally:
+                os.close(fd)
+
+    def verb_install_restreamer(self, dest: str, src: str, sha256: str) -> str:
+        """Install the pinned restreamer binary at <prefix>/bin/restreamer, root-owned, mode 0755.
+
+        Only a digest in the helper's own table is accepted, and the bytes that were hashed are
+        the bytes written, so the caller cannot swap the file after the check."""
+        if not SHA256.match(sha256) or sha256 not in self.restreamers:
+            raise Refused("restreamer checksum is not in the helper's table")
+        real, _ = self.resolve(dest, media_ok=False)
+        if (not inside(dest, "/opt/picket") or os.path.basename(dest) != "restreamer"
+                or os.path.basename(os.path.dirname(dest)) != "bin"):
+            raise Refused("the restreamer installs as <dir>/bin/restreamer under /opt/picket")
+        if not real.parent.is_dir():
+            raise Refused("destination directory does not exist")
+        data = self.read_staged(src, RESTREAMER_MAX)
+        if len(data) > RESTREAMER_MAX or hashlib.sha256(data).hexdigest() != sha256:
+            raise Refused("restreamer file does not match its checksum")
+        return self._write_atomic(real, data, 0o755, "root", "root", False)
+
+    def _sysusers(self, name: str, line: str) -> str:
+        if not CREATE_ACCOUNT.match(name) or len(name) > 32:
+            raise Refused("name must be picket-* in lowercase")
+        folder = self.real("/etc/sysusers.d")
+        folder.mkdir(parents=True, exist_ok=True)
+        conf = folder / f"{name}.conf"
+        # Written through a temporary file and a rename, so a link planted at the name is replaced,
+        # never followed.
+        self._write_atomic(conf, line.encode("utf-8"), 0o644, "root", "root", False)
+        self._run(["systemd-sysusers", str(conf)])
+        return "done"
+
+    def verb_create_group(self, name: str) -> str:
+        return self._sysusers(name, f"g {name} -\n")
+
+    def verb_create_user(self, name: str) -> str:
+        if not CREATE_ACCOUNT.match(name):
+            raise Refused("name must be picket-* in lowercase")
+        component = name.removeprefix("picket-")
+        return self._sysusers(name, f'u {name} - "Picket {component} service" /var/lib/picket/{component}\n')
+
+    def verb_write_tmpfiles(self, name: str, src: str) -> str:
+        if not TMPFILES_NAME.match(name):
+            raise Refused("tmpfiles name must be picket-<component>")
+        text = self.read_staged(src).decode("utf-8", errors="strict")
+        lines = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+        if not lines:
+            raise Refused("tmpfiles entry is empty")
+        for line in lines:
+            match = TMPFILES_LINE.match(line)
+            if not match:
+                raise Refused("tmpfiles line is not a plain directory entry")
+            self.resolve(match.group(1), media_ok=False)
+            if os.path.normpath(match.group(1)) in FIXED_PREFIXES or os.path.normpath(match.group(1)) in self.media_roots():
+                raise Refused("a tmpfiles line may not name a layout root")
+            self.mode_arg(match.group(2)[1:], directory=True)
+        folder = self.real("/etc/tmpfiles.d")
+        folder.mkdir(parents=True, exist_ok=True)
+        dest = folder / f"{name}.conf"
+        self._write_atomic(dest, text.encode(), 0o644, "root", "root", False)
+        self._run(["systemd-tmpfiles", "--create", str(dest)])
+        return "done"
+
+    def verb_write_watchdog(self, state: str) -> str:
+        """Write the one systemd manager drop-in Picket owns for the runtime watchdog, then re-exec
+        systemd so the manager setting applies. The path and the content are fixed here."""
+        if state not in ("on", "off"):
+            raise Refused("watchdog state must be on or off")
+        text = WATCHDOG_ON if state == "on" else WATCHDOG_OFF
+        folder = self.real(os.path.dirname(WATCHDOG_DROPIN))
+        folder.mkdir(parents=True, exist_ok=True)
+        self._write_atomic(self.real(WATCHDOG_DROPIN), text.encode(), 0o644, "root", "root", False)
+        self._run(["systemctl", "daemon-reexec"])
+        return "done"
+
+    def validate_unit(self, text: str, role: str | None = None) -> None:
+        section = None
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1]
+                if section not in UNIT_KEYS:
+                    raise Refused("unit has an unknown section")
+                continue
+            key, sep, value = line.partition("=")
+            if section is None or not sep or key not in UNIT_KEYS[section]:
+                raise Refused("unit has a directive that is not allowed")
+            value = value.strip()
+            if key in ("User", "Group") and not ACCOUNT.match(value):
+                raise Refused("unit User and Group must be picket-* accounts")
+            if key == "SupplementaryGroups" and not all(ACCOUNT.match(v) for v in value.split()):
+                raise Refused("unit SupplementaryGroups must be picket-* groups")
+            # Only modes that end every process of the unit on stop.
+            if key == "KillMode" and value not in ("mixed", "control-group"):
+                raise Refused("unit KillMode must be mixed or control-group")
+            if key == "TimeoutStopSec" and not (re.fullmatch(r"[1-9][0-9]{0,2}", value) and int(value) <= 600):
+                raise Refused("unit TimeoutStopSec must be whole seconds up to 600")
+            if key == "ExecStartPre":
+                check = re.fullmatch(
+                    r"/usr/bin/python3 -c \"import socket; s=socket.socket\(socket\.AF_INET6 if ':' in '([^']+)' "
+                    r"else socket\.AF_INET\); s\.bind\(\('\1',0\)\); s\.close\(\)\"", value)
+                try:
+                    valid_address = check is not None and ipaddress.ip_address(check.group(1))
+                except ValueError:
+                    valid_address = False
+                if role != "storage" or not valid_address:
+                    raise Refused("ExecStartPre is reserved for the storage listen-address check")
+            if key in EXEC_KEYS:
+                program = value.split()[0] if value.split() else ""
+                if program.startswith("/opt/picket/"):
+                    # Only the role's own venv interpreter, through the current link, for hub and vision.
+                    if role not in VENV_ROLES or program != f"/opt/picket/{role}/current/venv/bin/python":
+                        raise Refused("unit commands under /opt/picket may only be the role's venv interpreter")
+                elif not program.startswith("/usr/bin/"):
+                    raise Refused("unit commands must start with an absolute path in /usr/bin or /opt/picket, no prefix")
+            if key == "Environment" and not all(re.match(r"^PYTHON[A-Z]*=[A-Za-z0-9_./-]+\Z", v) for v in value.split()):
+                raise Refused("unit Environment may only set PYTHON* variables")
+            if key == "LoadCredential":
+                self.resolve(value.partition(":")[2], media_ok=False)
+            if key == "ReadWritePaths":
+                for path in value.split():
+                    self.resolve(path)
+        if not re.search(r"^User=picket(-|$)", text, re.M):
+            raise Refused("unit must name its User")
+
+    def verb_write_unit(self, name: str, src: str) -> str:
+        if not UNIT.match(name):
+            raise Refused("unit name must be picket-<component>.service")
+        text = self.read_staged(src).decode("utf-8", errors="strict")
+        self.validate_unit(text, UNIT.match(name).group(1))
+        folder = self.real("/etc/systemd/system")
+        folder.mkdir(parents=True, exist_ok=True)
+        self._write_atomic(folder / name, text.encode(), 0o644, "root", "root", False)
+        return "written"
+
+    def verb_register_media_root(self, path: str) -> str:
+        self.check_text_path(path)
+        problem = self.media_root_problem(path)
+        if problem:
+            raise Refused(f"media root refused: {problem}")
+        if any(inside(path, p) or inside(p, path) for p in FIXED_PREFIXES):
+            raise Refused("media root overlaps the Picket layout")
+        real = self.real(path)
+        if os.path.islink(real) or not real.is_dir():
+            raise Refused("media root must be an existing directory, not a link")
+        if not self._ismount(path):
+            raise Refused("media root must be a mount point")
+        roots = self.media_roots()
+        if path not in roots:
+            roots.append(path)
+        body = "media_roots = [" + ", ".join('"' + r + '"' for r in sorted(roots)) + "]\n"
+        dest = self.real(HELPER_CONFIG)
+        if not dest.parent.is_dir():
+            raise Refused("/etc/picket does not exist yet")
+        self._write_atomic(dest, body.encode(), 0o644, "root", "root", False)
+        return "done"
+
+    def _family(self) -> str:
+        release = {}
+        try:
+            for line in self.real("/etc/os-release").read_text(encoding="utf-8").splitlines():
+                key, _, value = line.partition("=")
+                release[key] = value.strip().strip('"')
+        except OSError:
+            raise Failed("os-release is not readable") from None
+        ids = {release.get("ID", "")} | set(release.get("ID_LIKE", "").split())
+        family = "debian" if ids & {"debian", "ubuntu"} else "arch" if ids & {"arch", "archlinux"} else None
+        if family is None:
+            raise Refused("package installation is not supported on this distribution")
+        return family
+
+    def verb_install_packages(self, *names: str) -> str:
+        family = self._family()
+        if not names or not set(names) <= PACKAGES[family]:
+            raise Refused("package is not in the allowed list")
+        if family == "debian":
+            self._run(["apt-get", "install", "-y", "--no-install-recommends", *sorted(set(names))])
+        else:
+            self._run(["pacman", "-S", "--needed", "--noconfirm", *sorted(set(names))])
+        return "installed"
+
+    def verb_install_package_file(self, src: str, name: str, sha256: str) -> str:
+        """Install one package file the caller downloaded: only a listed name with its listed checksum."""
+        family = self._family()
+        if not PACKAGE_NAME.match(name) or not SHA256.match(sha256):
+            raise Refused("package name or checksum has an invalid format")
+        if sha256 not in self.extra_packages.get(name, frozenset()):
+            raise Refused("package and checksum are not in the extra-source table")
+        suffix = PACKAGE_FILE_SUFFIX[family]
+        path = Path(self.check_text_path(src))
+        if not path.name.endswith(suffix) or not SAFE_PATH.match(path.name):
+            raise Refused(f"package file must end in {suffix}")
+        # One read: the bytes are copied into a root-owned directory while being hashed, and
+        # the copy is what gets installed, so the caller cannot swap the file after the check.
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            raise Refused("package file cannot be opened") from None
+        work = Path(tempfile.mkdtemp(prefix="picket-pkg-"))
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid not in self.trusted_uids:
+                raise Refused("package file must be a regular file owned by root or the caller")
+            if info.st_size > PACKAGE_FILE_MAX:
+                raise Refused("package file is too large")
+            digest = hashlib.sha256()
+            copy = work / path.name
+            with os.fdopen(fd, "rb", closefd=False) as handle, open(copy, "wb") as out:
+                for block in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(block)
+                    out.write(block)
+            if digest.hexdigest() != sha256:
+                raise Refused("package file does not match its checksum")
+            os.chmod(work, 0o755)
+            os.chmod(copy, 0o644)
+            if family == "debian":
+                self._run(["apt-get", "install", "-y", "--no-install-recommends", str(copy)])
+            else:
+                self._run(["pacman", "-U", "--noconfirm", str(copy)])
+        finally:
+            os.close(fd)
+            shutil.rmtree(work, ignore_errors=True)
+        return "installed"
+
+    def _existing(self, path: str, prefix: str, kind: str, *, media_ok: bool = False) -> str:
+        real, found = self.resolve(path, media_ok=media_ok)
+        if not inside(path, prefix) or path == prefix:
+            raise Refused(f"{kind} must be inside {prefix}")
+        if kind.endswith("directory") and not real.is_dir() or kind.endswith("file") and not real.is_file():
+            raise Refused(f"{kind} does not exist")
+        return path
+
+    def _walk_entries(self, base: Path):
+        """The directory itself and every entry under it. Links are listed, never followed."""
+        yield base
+        for current, dirs, files in os.walk(base):
+            for name in dirs + files:
+                yield Path(current) / name
+
+    def _own_tree(self, base: Path, owner: str) -> None:
+        for entry in self._walk_entries(base):
+            self._chown(entry, owner, owner)
+
+    def _seal_tree(self, base: Path) -> None:
+        """Root owns the venv, and the service user cannot write to it. Only directories, plain files and
+        links may be in it. A directory or file is opened without following links and changed through
+        the open descriptor, so a link swapped in after the listing is refused, not followed. A link
+        keeps its own mode and gets root as owner."""
+        for entry in self._walk_entries(base):
+            info = os.lstat(entry)
+            if stat.S_ISLNK(info.st_mode):
+                self._chown(entry, "root", "root")
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                fd = os.open(entry, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                mode = 0o755
+            elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                fd = os.open(entry, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                mode = 0o755 if info.st_mode & 0o100 else 0o644
+            else:
+                raise Failed("the venv holds a hard link or a special file")
+            try:
+                opened = os.fstat(fd)
+                if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+                    raise Failed("the venv changed while it was being sealed")
+                os.fchmod(fd, mode)
+                self._chown(Path(f"/proc/self/fd/{fd}"), "root", "root")
+            finally:
+                os.close(fd)
+
+    def verb_make_venv(self, release: str, user: str) -> str:
+        """Build <release>/venv for a hub or vision release. See the header for the steps and why."""
+        role = self._release_role(release)
+        if role not in VENV_ROLES:
+            raise Refused("a venv is built for the hub and vision roles only")
+        release = self._existing(release, f"/opt/picket/{role}", "release directory")
+        user = self.owner_arg(user, "user")
+        if user == "root":
+            raise Refused("the venv is built for the service user, never for root")
+        lock_path = f"{release}/{LOCK_NAME}"
+        lock = self.resolve(lock_path, media_ok=False)[0]
+        if not lock.is_file():
+            raise Refused("the release has no requirements.lock file")
+        if lock.stat().st_size > LOCK_MAX:
+            raise Refused("requirements.lock is too large")
+        try:
+            check_lock(lock.read_text(encoding="utf-8"))
+        except UnicodeDecodeError:
+            raise Refused("requirements.lock is not UTF-8 text") from None
+        venv = f"{release}/venv"
+        if os.path.lexists(self.real(venv)):
+            raise Refused("the release already has a venv")
+        stage = self._make_stage(user)
+        python = f"{venv}/bin/python"
+        env = ["env", "-i", "PATH=/usr/bin:/bin", "LC_ALL=C.UTF-8", "HOME=/nonexistent", f"TMPDIR={stage}",
+               "PIP_CONFIG_FILE=/dev/null", "PIP_NO_CACHE_DIR=1", "PYTHONDONTWRITEBYTECODE=1"]
+        try:
+            code, _, err = self._capture(["/usr/bin/python3", "-m", "venv", venv])
+            if code != 0:
+                raise Failed(f"venv creation failed: {self._last_line(err)}")
+            self._own_tree(self.real(venv), user)
+            pip = ["-m", "pip", "install", "--no-input", "--disable-pip-version-check", "--require-hashes",
+                   "--only-binary", ":all:", "--no-deps", "-r", lock_path]
+            code, _, err = self._capture(self._unprivileged(user, env + [python] + pip))
+            if code != 0:
+                raise Failed(f"pip install failed: {self._last_line(err)}")
+            modules = VENV_IMPORTS[role]
+            if modules:
+                code, _, err = self._capture(self._unprivileged(user, env + [python, "-c", f"import {', '.join(modules)}"]))
+                if code != 0:
+                    raise Failed(f"import check failed: {self._last_line(err)}")
+            self._seal_tree(self.real(venv))
+        except BaseException:
+            shutil.rmtree(self.real(venv), ignore_errors=True)
+            raise
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+        return "created"
+
+    @staticmethod
+    def _last_line(text: str | None) -> str:
+        """The last line of a command's error output, read from its last COMPONENT_OUTPUT_MAX bytes."""
+        lines = (text or "")[-COMPONENT_OUTPUT_MAX:].strip().splitlines()
+        return lines[-1] if lines else "no message"
+
+    # run-component: the component's code is the caller's code (install-tree copies any tree
+    # the caller owns), so it never runs as root. It runs as the service user, with no
+    # capabilities and no_new_privs, inside a private staging directory. Root only does fixed
+    # file operations around it: copy inputs in, copy results out.
+    def _unprivileged(self, user: str, argv: list[str]) -> list[str]:
+        if not ACCOUNT.match(user):
+            raise Refused("component commands run as a picket-* account, never as root")
+        return ["setpriv", f"--reuid={user}", f"--regid={user}", "--clear-groups", "--no-new-privs",
+                "--inh-caps=-all", "--bounding-set=-all", "--"] + argv
+
+    def _make_stage(self, user: str) -> Path:
+        base = self.real("/var/lib/picket")
+        if not base.is_dir():
+            raise Failed("/var/lib/picket does not exist")
+        stage = Path(tempfile.mkdtemp(dir=base, prefix=".picket-run-"))
+        os.chmod(stage, 0o700)
+        self._chown(stage, user, user)
+        return stage
+
+    def _give(self, path: Path, user: str, mode: int) -> None:
+        os.chmod(path, mode)
+        self._chown(path, user, user)
+
+    def _copy_in(self, source: Path, dest: Path, user: str, limit: int, mode: int = 0o600) -> None:
+        """Copy one regular file (no link) into the stage, owned by the service user."""
+        try:
+            fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            raise Failed(f"cannot open {source.name}") from None
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise Failed(f"{source.name} is not a regular file")
+            if info.st_size > limit:
+                raise Failed(f"{source.name} is too large to stage")
+            with open(dest, "wb") as out:
+                shutil.copyfileobj(handle, out, 1024 * 1024)
+        self._give(dest, user, mode)
+
+    @staticmethod
+    def _open_under(base: Path, parts: tuple[str, ...], directory: bool = False) -> int:
+        """Open base/parts one component at a time without following a link, so a path the
+        component rearranged inside its stage cannot lead root outside the stage."""
+        fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for index, part in enumerate(parts):
+                last = index == len(parts) - 1
+                flags = os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if directory or not last else 0)
+                nxt = os.open(part, flags, dir_fd=fd)
+                os.close(fd)
+                fd = nxt
+            return fd
+        except OSError:
+            os.close(fd)
+            raise Failed("component output is missing or is not what was expected") from None
+
+    def _copy_out(self, base: Path, parts: tuple[str, ...], dest: Path, owner: str, group: str, mode: int) -> None:
+        """Copy a regular file the component wrote in its stage to a new root-controlled path."""
+        fd = self._open_under(base, parts)
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise Failed("component output is not a regular file")
+            tmp = dest.parent / f".picket-out-{os.getpid()}"
+            out_fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(out_fd, "wb", closefd=False) as out:
+                    shutil.copyfileobj(handle, out, 1024 * 1024)
+                os.fchmod(out_fd, mode)
+                self._chown(Path(f"/proc/self/fd/{out_fd}"), owner, group)
+                # Link by path. Linking through /proc/self/fd fails with EXDEV on some hosts (seen on
+                # Debian 13, kernel 6.12) even when the file and the destination share a filesystem.
+                os.link(tmp, dest)
+            finally:
+                os.close(out_fd)
+                os.unlink(tmp)
+
+    def _list_under(self, base: Path, parts: tuple[str, ...]) -> list[tuple[str, str]]:
+        """(name, 'file' or 'dir') of the safe entries of a stage directory; links and others are skipped."""
+        fd = self._open_under(base, parts, directory=True)
+        try:
+            found = []
+            for name in sorted(os.listdir(fd)):
+                if name.startswith(".") or not CONFIG_NAME.match(name):
+                    continue
+                mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
+                if stat.S_ISREG(mode):
+                    found.append((name, "file"))
+                elif stat.S_ISDIR(mode):
+                    found.append((name, "dir"))
+            return found
+        finally:
+            os.close(fd)
+
+    def _stage_config(self, stage: Path, user: str, config: str, dropin: str) -> tuple[Path, Path | None]:
+        folder = stage / "config"
+        folder.mkdir()
+        self._give(folder, user, 0o700)
+        main = folder / os.path.basename(config)
+        self._copy_in(self.real(config), main, user, CONFIG_FILE_MAX)
+        drop_real = self.real(dropin)
+        drop = None
+        if drop_real.is_dir() and not drop_real.is_symlink():
+            drop = folder / os.path.basename(dropin)
+            drop.mkdir()
+            self._give(drop, user, 0o700)
+            for name in sorted(os.listdir(drop_real)):
+                if (drop_real / name).is_file() and not (drop_real / name).is_symlink():
+                    self._copy_in(drop_real / name, drop / name, user, CONFIG_FILE_MAX)
+        return main, drop
+
+    def _stage_credential_names(self, stage: Path, user: str, creds: str) -> Path:
+        """The components read credential file names only; give them empty files with those names."""
+        folder = stage / "creds"
+        folder.mkdir()
+        self._give(folder, user, 0o700)
+        real = self.real(creds)
+        if real.is_dir():
+            for name in sorted(os.listdir(real)):
+                if CREDENTIAL_NAME.match(name):
+                    placeholder = folder / name
+                    placeholder.touch()
+                    self._give(placeholder, user, 0o600)
+        return folder
+
+    @staticmethod
+    def _aside(path: Path, stamp: str) -> Path:
+        target = path.with_name(f"{path.name}.replaced-{stamp}")
+        n = 1
+        while os.path.lexists(target):
+            n += 1
+            target = path.with_name(f"{path.name}.replaced-{stamp}-{n}")
+        os.rename(path, target)
+        return target
+
+    @staticmethod
+    def _is_stage_dir(path: Path) -> bool:
+        try:
+            return stat.S_ISDIR(os.lstat(path).st_mode)
+        except OSError:
+            return False
+
+    def _install_restored(self, stage: Path, user: str, state: str, configdir: str, replace: bool) -> list[str]:
+        """Root's part of a restore: move what the component wrote in the stage to its real places."""
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        staged_state, staged_config = stage / "state", stage / "config"
+        real_state, real_config = self.resolve(state, media_ok=False)[0], self.resolve(configdir, media_ok=False)[0]
+        entries = self._list_under(stage, ("config",)) if self._is_stage_dir(staged_config) else []
+        state_busy = real_state.exists() and (not real_state.is_dir() or any(real_state.iterdir()))
+        busy = state_busy or any(os.path.lexists(real_config / name) for name, _ in entries)
+        if busy and not replace:
+            raise Failed("restore target is not empty; use --replace to move it aside")
+        replaced: list[str] = []
+        if self._is_stage_dir(staged_state):
+            if real_state.exists():
+                if state_busy:
+                    replaced.append(str(self._aside(real_state, stamp)))
+                else:
+                    real_state.rmdir()
+            os.rename(staged_state, real_state)
+            for current, dirs, files in os.walk(real_state):
+                for name in [""] + dirs + files:
+                    path = Path(current) / name if name else Path(current)
+                    if not path.is_symlink():
+                        self._chown(path, user, user)
+        real_config.mkdir(parents=True, exist_ok=True)
+        for name, kind in entries:
+            target = real_config / name
+            if target == self.real(HELPER_CONFIG):
+                raise Refused("restore cannot replace the helper configuration")
+            if os.path.lexists(target):
+                replaced.append(str(self._aside(target, stamp)))
+            if kind == "dir":
+                tmp = Path(tempfile.mkdtemp(dir=real_config, prefix=".picket-restore-"))
+                os.chmod(tmp, 0o750)
+                self._chown(tmp, "root", user)
+                for child, child_kind in self._list_under(stage, ("config", name)):
+                    if child_kind == "file":
+                        self._copy_out(stage, ("config", name, child), tmp / child, "root", user, 0o640)
+                os.rename(tmp, target)
+            else:
+                self._copy_out(stage, ("config", name), target, "root", user, 0o640)
+        return replaced
+
+    def _interpreter(self, release: str, role: str) -> str:
+        """The interpreter of a component command: the release's own venv when it has one, else the system's."""
+        if role in VENV_ROLES and os.path.lexists(self.real(f"{release}/venv/bin/python")):
+            return f"{release}/venv/bin/python"
+        return "/usr/bin/python3"
+
+    def _release_role(self, path: str) -> str:
+        """The role a release directory belongs to: /opt/picket/<role>/<version>."""
+        path = self.check_text_path(path)
+        parts = PurePosixPath(path).parts
+        if len(parts) != 5 or parts[:3] != ("/", "opt", "picket") or parts[3] not in COMPONENT_MODULES:
+            raise Refused("release directory must be /opt/picket/<storage|hub|vision>/<version>")
+        return parts[3]
+
+    def verb_run_component(self, action: str, *args: str) -> str:
+        """Run one of a component's own commands as the service user, with fixed flags. The role
+        is the one whose release directory is named, under /opt/picket/<role>."""
+        if not args:
+            raise Refused("wrong number of arguments for run-component")
+        role = self._release_role(args[0])
+        modules = COMPONENT_MODULES[role]
+        if action not in modules:
+            raise Refused(f"unknown component action for {role}")
+        low, high = COMPONENT_ARITY[action]
+        if not low <= len(args) <= high:
+            raise Refused(f"wrong number of arguments for run-component {action}")
+        release = self._existing(args[0], f"/opt/picket/{role}", "release directory")
+        if action == "restore":
+            user_at = 5
+        elif action == "backup":
+            user_at = 6   # the optional media range follows the service user
+        else:
+            user_at = -1
+        user = self.owner_arg(args[user_at], "user")
+        if user == "root":
+            raise Refused("component commands run as the service user, never as root")
+        python = [self._interpreter(release, role), "-m", modules[action]]
+        replaced: list[str] = []
+        archive_out = None
+        check = None
+        if action == "backup":
+            config = self._existing(args[1], "/etc/picket", "configuration file")
+            dropin = self.check_text_path(args[2])
+            self.resolve(dropin, media_ok=False)
+            state = self._existing(args[3], "/var/lib/picket", "state directory")
+            output, _ = self.resolve(args[4], media_ok=False)
+            if not inside(args[4], "/var/lib/picket") or os.path.lexists(output) or not output.parent.is_dir():
+                raise Refused("output must be a new file in an existing directory under /var/lib/picket")
+            creds = self.check_text_path(args[5])
+            self.resolve(creds, media_ok=False)
+            media_flags: list[str] = []
+            if len(args) > 7:
+                if role != "storage":
+                    raise Refused("a media range is only for the storage role")
+                if len(args) != 10 or not MEDIA_CAMERA.match(args[7]) or not all(
+                        MEDIA_TIME.match(value) for value in args[8:10]):
+                    raise Refused("media range needs a camera, a start and an end time with a zone")
+                media_flags = ["--camera", args[7], "--start", args[8], "--end", args[9]]
+        elif action == "verify":
+            archive = self._existing(args[1], "/var/lib/picket", "archive file")
+        elif action == "restore":
+            archive = self._existing(args[1], "/var/lib/picket", "archive file")
+            state = self.check_text_path(args[2])
+            self.resolve(state, media_ok=False)
+            if not inside(state, "/var/lib/picket") or state == "/var/lib/picket":
+                raise Refused("state directory must be inside /var/lib/picket")
+            configdir = self.check_text_path(args[3])
+            self.resolve(configdir, media_ok=False)
+            if not inside(configdir, "/etc/picket"):
+                raise Refused("configuration directory must be inside /etc/picket")
+            creds = self.check_text_path(args[4])
+            self.resolve(creds, media_ok=False)
+            flags = args[user_at + 1:]
+            if flags not in ((), ("--replace",)):
+                raise Refused("unknown option")
+            if not flags:
+                real_state = self.resolve(state, media_ok=False)[0]
+                if real_state.exists() and (not real_state.is_dir() or any(real_state.iterdir())):
+                    raise Failed("restore target is not empty; use --replace to move it aside")
+        else:
+            config = self._existing(args[1], "/etc/picket", "configuration file")
+            state = self._existing(args[2], "/var/lib/picket", "state directory")
+
+        stage = self._make_stage(user)
+        try:
+            env = ["env", "-i", f"PYTHONPATH={release}", "PYTHONDONTWRITEBYTECODE=1", "PATH=/usr/bin:/bin",
+                   "LC_ALL=C.UTF-8", "HOME=/nonexistent", f"TMPDIR={stage}"]
+            if action == "backup":
+                main, drop = self._stage_config(stage, user, config, args[2])
+                names = self._stage_credential_names(stage, user, creds)
+                out_dir = stage / "out"
+                out_dir.mkdir()
+                self._give(out_dir, user, 0o700)
+                archive_out = out_dir / "backup.tar"
+                flags = ["--config", str(main), "--state-dir", state, "--output", str(archive_out),
+                         "--credentials-dir", str(names)] + (["--dropin-dir", str(drop)] if drop else []) + media_flags
+                argv = ["create"] + flags
+                check = ("backup", output)
+            elif action == "verify":
+                staged = stage / "archive.tar"
+                self._copy_in(self.real(archive), staged, user, ARCHIVE_MAX)
+                argv = ["verify", str(staged)]
+            elif action == "restore":
+                staged = stage / "archive.tar"
+                self._copy_in(self.real(archive), staged, user, ARCHIVE_MAX)
+                names = self._stage_credential_names(stage, user, creds)
+                (stage / "config").mkdir()
+                self._give(stage / "config", user, 0o700)
+                # Storage must not write into a live media root. It gets an empty scratch root in the stage,
+                # which is removed with the stage: restored clips stay there and are not brought back.
+                media_flags = []
+                if role == "storage":
+                    scratch = stage / "media"
+                    scratch.mkdir()
+                    self._give(scratch, user, 0o700)
+                    media_flags = ["--media-root", str(scratch)]
+                argv = ["restore", str(staged), "--state-dir", str(stage / "state"), "--config-dir", str(stage / "config"),
+                        "--credentials-dir", str(names)] + media_flags
+            else:
+                argv = ["--config", config, "--state-dir", state]
+            code, out, err = self._capture(self._unprivileged(user, env + python + argv))
+            ok = code == 0 or (action == "restore" and code == 3)
+            if not ok:
+                last = (err or "").strip().splitlines()[-1:] or ["no message"]
+                raise Failed(f"component {action} exited {code}: {last[0]}")
+            if check:
+                self._copy_out(stage, ("out", "backup.tar"), check[1], "root", "root", 0o600)
+                out = out.replace(str(archive_out), args[4])
+            if action == "restore":
+                replaced = self._install_restored(stage, user, state, configdir, "--replace" in flags)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+        text = (out or "").strip()
+        if replaced:
+            try:
+                report = json.loads(text)
+                report["replaced"] = list(report.get("replaced", [])) + replaced
+                text = json.dumps(report)
+            except (ValueError, AttributeError):
+                pass
+        return text[:COMPONENT_OUTPUT_MAX]
+
+    # read-state-file: the layout marker and the health file belong to the service user and are not
+    # readable by the operator. The deploy tool asks root for these two files, read-only, and gets
+    # the modification time and the text back as JSON. Nothing else is read.
+    def verb_read_state_file(self, path: str) -> str:
+        path = self.check_text_path(path)
+        if not STATE_FILE_PATH.match(path):
+            raise Refused("only FORMAT and status.json of a component under /var/lib/picket can be read")
+        real = self.real(path)
+        try:
+            fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return json.dumps({"mtime": None, "text": None})
+        except OSError:
+            raise Refused("the state file is a link or cannot be opened; refusing to follow it") from None
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise Refused("the state file is not a regular file")
+            if info.st_size > STATE_FILE_MAX:
+                raise Refused("the state file is larger than the helper reads")
+            try:
+                text = handle.read(STATE_FILE_MAX + 1).decode("utf-8")
+            except UnicodeDecodeError:
+                raise Refused("the state file is not UTF-8 text") from None
+        return json.dumps({"mtime": info.st_mtime, "text": text})
+
+    def verb_ping(self) -> str:
+        return "ok"
+
+    def verb_systemctl(self, action: str, unit: str = "") -> str:
+        if action == "daemon-reload":
+            if unit:
+                raise Refused("daemon-reload takes no unit")
+            self._run(["systemctl", "daemon-reload"])
+            return "done"
+        if action == "daemon-reexec":
+            if unit:
+                raise Refused("daemon-reexec takes no unit")
+            self._run(["systemctl", "daemon-reexec"])
+            return "done"
+        if action not in SYSTEMCTL_ACTIONS:
+            raise Refused("systemctl action is not allowed")
+        if not UNIT.match(unit):
+            raise Refused("unit name must be picket-<component>.service")
+        self._run(["systemctl", action, unit])
+        return "done"
+
+
+ARITY = {
+    "create-group": (1, 1), "create-user": (1, 1), "install-file": (5, 6), "make-dir": (4, 4), "make-venv": (2, 2),
+    "set-owner-mode": (4, 4), "set-symlink": (2, 2), "install-tree": (2, 2), "write-unit": (2, 2),
+    "write-tmpfiles": (2, 2), "write-watchdog": (1, 1), "register-media-root": (1, 1), "install-packages": (1, 8), "install-package-file": (3, 3), "install-restreamer": (3, 3),
+    "ping": (0, 0), "run-component": (2, 11), "read-state-file": (1, 1),
+    "systemctl": (1, 2),
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if os.geteuid() != 0:
+        print("picket-root-helper: refused: must run as root", file=sys.stderr)
+        return 2
+    try:
+        message = Helper().dispatch(argv)
+    except Refused as exc:
+        print(f"picket-root-helper: refused: {exc}", file=sys.stderr)
+        return 2
+    except (Failed, OSError) as exc:
+        print(f"picket-root-helper: failed: {exc}", file=sys.stderr)
+        return 1
+    print(message)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

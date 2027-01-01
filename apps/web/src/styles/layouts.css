@@ -1,0 +1,348 @@
+/*
+ * Page layouts. data-layout on <html> picks the structure: classic (the default, with one fit rule for a
+ * single camera), workspace and wall. Below 640 px every layout keeps the classic structure: the screens choose the
+ * classic view there, and the rules below start at 640 px. These rules are unlayered, so they win
+ * over the Tailwind utilities the components use.
+ */
+
+/* Workspace: a top navigation bar, the camera page side panel, the live focus wall and the settings tabs. */
+@media (min-width: 640px) {
+  :root[data-layout='workspace'] .menu-toggle,
+  :root[data-layout='workspace'] .drawer-backdrop {
+    display: none;
+  }
+  :root[data-layout='workspace'] .shell-body {
+    flex-direction: column;
+  }
+  :root[data-layout='workspace'] #main-nav,
+  :root[data-layout='workspace'] #main-nav[hidden] {
+    display: flex;
+    position: static;
+    inset: auto;
+    width: auto;
+    max-width: none;
+    height: auto;
+    overflow: visible;
+    visibility: visible;
+    transform: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  :root[data-layout='workspace'] #main-nav > a {
+    min-height: var(--control-md);
+  }
+  :root[data-layout='workspace'] .nav-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: nowrap;
+  }
+
+  :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] {
+    --tile-min: 20rem;
+  }
+  :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] .tile-info {
+    flex-wrap: wrap;
+  }
+  /* One camera alone in classic: the page keeps the header (3rem), the padding above and below the grid
+     (2 x --space-3) and the tile's name row (about 2.3rem) outside the 16:9 picture, so the tile is as wide as
+     the height left by those allows. The tile is centred, and the page does not scroll. */
+  :root[data-layout='classic'] ul.tile-grid > li:only-child {
+    width: min(100%, calc((100dvh - 7.5rem) * 16 / 9));
+    justify-self: center;
+  }
+  /* One camera alone: the tile is as wide as the screen height allows at 16:9, so the page still fits. */
+  :root[data-layout='workspace'] ul.tile-grid > li:only-child {
+    width: min(100%, calc((100dvh - 14rem) * 16 / 9));
+    justify-self: center;
+  }
+  :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] > li[data-focused] {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  :root[data-layout='workspace'] ul.tile-grid[data-focus-wall] > li[data-focused] .tile-media {
+    /* The width sets the height (16:9), and the height leaves room for the header, the top bar,
+       the tile's name row and one row of the strip, so the strip stays on screen without scrolling. */
+    width: min(100%, calc((100dvh - 24rem) * 16 / 9));
+    margin-inline: auto;
+  }
+
+  /* The side panel is as tall as the picture beside it: its wrapper's size is contained, so its
+     content does not stretch the row, and the panel scrolls inside its own box. */
+  :root[data-layout='workspace'] .workspace-cols {
+    --side-w: 23rem;
+    --side-rail: 2.25rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'main side'
+      'time time';
+    gap: var(--space-3);
+    align-items: stretch;
+  }
+  :root[data-layout='workspace'] .workspace-main {
+    grid-area: main;
+    min-width: 0;
+  }
+  :root[data-layout='workspace'] .workspace-side-wrap {
+    grid-area: side;
+    position: relative;
+    contain: size;
+    width: calc(var(--side-rail) + var(--side-w));
+  }
+  :root[data-layout='workspace'] .workspace-side-wrap[data-open='false'] {
+    width: var(--side-rail);
+  }
+  /* The toggle sits on the panel's left edge, in the rail, so it stays clickable when the panel is shut. */
+  :root[data-layout='workspace'] .workspace-side-toggle {
+    position: absolute;
+    top: var(--space-2);
+    left: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    z-index: 1;
+  }
+  :root[data-layout='workspace'] .workspace-side {
+    position: absolute;
+    inset: 0 0 0 var(--side-rail);
+    overflow: auto;
+  }
+  :root[data-layout='workspace'] .workspace-time {
+    grid-area: time;
+    min-width: 0;
+  }
+
+  :root[data-layout='workspace'] .settings-grid {
+    display: block;
+  }
+  :root[data-layout='workspace'] .settings-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: 48rem;
+    margin: 0 auto var(--space-3);
+  }
+  :root[data-layout='workspace'] .settings-body {
+    max-width: 48rem;
+    margin-inline: auto;
+  }
+}
+
+/* Wall: edge-to-edge tiles with name overlays, a collapsed icon rail at the right, a header that
+   slides away until the pointer, touch or keyboard shows it, and a full-bleed camera page whose
+   controls fade out. The rail is a desktop control, so it starts at 1024 px. */
+@media (min-width: 640px) {
+  :root[data-layout='wall'] {
+    --tile-min: 16rem;
+  }
+  :root[data-layout='wall'] .shell-body {
+    padding-top: 0;
+  }
+  :root[data-layout='wall'] .app-header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: var(--panel);
+    transition: transform 200ms ease;
+  }
+  :root[data-layout='wall'][data-chrome='hidden'] .app-header {
+    transform: translateY(-100%);
+  }
+  /* Pages keep the band under the overlay header; the screens that fill the screen (tile grid, camera)
+     start at the top edge. */
+  :root[data-layout='wall'] main {
+    padding: var(--chrome-h) 0 0;
+  }
+  :root[data-layout='wall'] main:has(ul.tile-grid),
+  :root[data-layout='wall'] main:has(.wall-camera) {
+    padding-top: 0;
+  }
+  /* The tiles fill the whole screen: the rows share the height, so two cameras fill it, and more
+     cameras split it. The header overlays the top of the grid while it is shown. */
+  :root[data-layout='wall'] ul.tile-grid {
+    grid-auto-rows: minmax(0, 1fr);
+    height: 100dvh;
+    gap: 0;
+  }
+  /* A picture that does not fill its tile (letterbox, pillarbox) shows the panel surface, not black. The message of
+     an offline or failed tile sits on the same surface, so its text takes the theme colour too. */
+  :root[data-layout='wall'] .bg-black {
+    background-color: var(--panel);
+    color: var(--fg);
+  }
+  :root[data-layout='wall'] .tile-item {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  :root[data-layout='wall'] .tile-media {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    aspect-ratio: auto;
+  }
+  /* Name strip at the bottom. The right padding keeps it clear of the picture's audio control. It is a solid panel,
+     not a scrim: a bright picture under a fading scrim lowered the contrast of the name and the status. */
+  :root[data-layout='wall'] .tile-info {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    padding-right: 2.5rem;
+    border: 0;
+    color: var(--fg);
+    background: var(--panel);
+  }
+  :root[data-layout='wall'] .tile-info a {
+    color: inherit;
+  }
+  :root[data-layout='wall'] .tile-info a:hover {
+    text-decoration: underline;
+  }
+
+  :root[data-layout='wall'] .wall-camera {
+    position: relative;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--panel);
+  }
+  :root[data-layout='wall'] .wall-video {
+    position: absolute;
+    inset: 0;
+  }
+  :root[data-layout='wall'] .wall-video .aspect-video {
+    aspect-ratio: auto;
+    height: 100%;
+  }
+  /* The frame of the picture fills the wall's video box, so the overlays on it (offline, loading) cover the picture. */
+  :root[data-layout='wall'] .wall-video > [data-video-frame] {
+    height: 100%;
+  }
+  :root[data-layout='wall'] .wall-video video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  :root[data-layout='wall'] .wall-top,
+  :root[data-layout='wall'] .wall-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    transition: opacity 300ms ease;
+  }
+  /* The bars are solid panel surfaces, not scrims or translucent panels: a picture showing through (burned-in
+     text, a bright patch) would lower the contrast of the name, the status and the transport labels. */
+  :root[data-layout='wall'] .wall-top {
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: calc(var(--chrome-h) + var(--space-2)) var(--space-3) var(--space-3);
+    background: var(--panel);
+    color: var(--fg);
+  }
+  :root[data-layout='wall'] .wall-name {
+    min-width: 0;
+  }
+  :root[data-layout='wall'] .wall-bar {
+    bottom: 0;
+    padding: var(--space-3);
+    background: var(--panel);
+    color: var(--fg);
+  }
+  :root[data-layout='wall'] .wall-camera[data-controls='hidden'] .wall-top,
+  :root[data-layout='wall'] .wall-camera[data-controls='hidden'] .wall-bar {
+    opacity: 0;
+    pointer-events: none;
+  }
+  :root[data-layout='wall'] .wall-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: min(24rem, 90%);
+    overflow: auto;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    transform: translateX(100%);
+    visibility: hidden;
+    transition:
+      transform 200ms ease,
+      visibility 200ms;
+  }
+  :root[data-layout='wall'] .wall-camera[data-panels='open'] .wall-drawer {
+    transform: none;
+    visibility: visible;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root[data-layout='wall'] .menu-toggle {
+    display: none;
+  }
+  /* The header stops at the rail, so its right end (sign out) stays clickable. */
+  :root[data-layout='wall'] .app-header {
+    right: 3.5rem;
+  }
+  :root[data-layout='wall'] main {
+    padding-right: 3.5rem;
+  }
+  :root[data-layout='wall'] #main-nav {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: auto;
+    bottom: 0;
+    width: 3.5rem;
+    height: 100dvh;
+    z-index: 40;
+    overflow: hidden;
+    visibility: visible;
+    transform: none;
+    padding-top: 3.5rem;
+    border-right: 0;
+    border-left: 1px solid var(--line);
+    transition: width 150ms ease;
+  }
+  :root[data-layout='wall'] #main-nav:hover,
+  :root[data-layout='wall'] #main-nav:focus-within {
+    width: 12rem;
+  }
+  /* Labels stay for screen readers when collapsed; they show when the rail widens. */
+  :root[data-layout='wall'] .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  :root[data-layout='wall'] #main-nav:hover .nav-label,
+  :root[data-layout='wall'] #main-nav:focus-within .nav-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-layout='wall'] .app-header,
+  :root[data-layout='wall'] .wall-top,
+  :root[data-layout='wall'] .wall-bar,
+  :root[data-layout='wall'] .wall-drawer,
+  :root[data-layout='wall'] #main-nav {
+    transition: none;
+  }
+}

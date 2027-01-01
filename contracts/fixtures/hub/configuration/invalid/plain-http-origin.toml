@@ -1,0 +1,22 @@
+schema = 1
+instance_id = "5d2c7a10-3b8e-4c4f-9a67-0e1f2d3c4b5a"
+node_id = "hub-main"
+
+[listen]
+address = "192.0.2.12"
+port = 8443
+tls_certificate = "/etc/picket/tls/hub.crt"
+tls_key_credential = "hub-tls-key"
+allowed_origins = ["http://picket.example.net"]
+
+[node_listen]
+address = "192.0.2.12"
+port = 8792
+
+[internal_tls]
+tls_certificate = "/etc/picket/tls/hub-node.crt"
+tls_key_credential = "hub-node-tls-key"
+ca = "/etc/picket/pki/ca.crt"
+
+[database]
+path = "/var/lib/picket/hub/hub.sqlite3"

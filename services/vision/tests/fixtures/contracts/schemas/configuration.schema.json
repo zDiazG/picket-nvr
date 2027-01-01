@@ -1,0 +1,380 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:picket:contracts:vision:configuration:1",
+  "title": "Vision node configuration (schema 1)",
+  "description": "The parsed TOML of /etc/picket/vision.toml after its drop-in directory is merged. Credentials appear only as names of files in the unit's credentials directory; no secret value is a configuration value. Shapes shared with the storage configuration (listen, notify, camera identity) are kept identical. Cross-field rules JSON Schema cannot express (unique camera and zone IDs, alert_zones naming zones of the same camera, min_fps not above target_fps, min_aspect not above max_aspect, min_area not above max_area, a model path when detection is enabled with a custom model) are checked by the vision component's tests.",
+  "type": "object",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "absolutePath": {
+      "type": "string",
+      "pattern": "^/(?!.*(^|/)\\.\\.(/|$))[^\\u0000]+$"
+    },
+    "credentialName": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+    },
+    "httpsUrl": {
+      "type": "string",
+      "pattern": "^https://[^\\s]+$",
+      "maxLength": 255
+    },
+    "label": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_ ]{0,39}$"
+    },
+    "unitCoordinate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "polygon": {
+      "description": "Vertices in order, as [x, y] pairs normalized to the frame: 0,0 is the top left and 1,1 the bottom right. Normalized values do not change when the working size does.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 64,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": { "$ref": "#/$defs/unitCoordinate" }
+      }
+    },
+    "recording": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": ["all", "motion", "events"],
+          "default": "motion",
+          "description": "Absent means motion at the top level and the top-level value in a camera. Which main-profile segments become clips on storage: every segment, segments that overlap motion, or segments that overlap an event."
+        },
+        "pre_capture_seconds": { "type": "integer", "minimum": 0, "maximum": 60, "default": 5 },
+        "post_capture_seconds": { "type": "integer", "minimum": 0, "maximum": 60, "default": 5 }
+      }
+    }
+  },
+  "required": ["schema", "instance_id", "node_id", "listen", "storage", "spool"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1 },
+    "instance_id": { "$ref": "#/$defs/uuid" },
+    "node_id": {
+      "$ref": "#/$defs/identifier",
+      "description": "Stable node name. It is the source.node_id of fallback segments on storage and the producer name in events."
+    },
+    "listen": {
+      "type": "object",
+      "required": ["address", "port", "tls_certificate", "tls_key_credential", "client_ca"],
+      "additionalProperties": false,
+      "properties": {
+        "address": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "tls_certificate": { "$ref": "#/$defs/absolutePath" },
+        "tls_key_credential": { "$ref": "#/$defs/credentialName" },
+        "client_ca": { "$ref": "#/$defs/absolutePath" }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "description": "The storage node that receives clips and fallback segments. The node presents its own listen certificate as client certificate.",
+      "required": ["url", "instance_id"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "$ref": "#/$defs/httpsUrl" },
+        "instance_id": { "$ref": "#/$defs/uuid", "description": "Expected instance ID in the storage node's certificate." },
+        "node_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "Node ID of the storage node. The node checks that the storage certificate carries the URI name urn:picket:node:storage:<node_id>. The configuration loads without it, but the node refuses to start an upload client until it is set, so every deployment sets it."
+        }
+      }
+    },
+    "hub": {
+      "type": "object",
+      "description": "The hub that receives events. Optional: without it the node records and uploads clips on its own.",
+      "required": ["url", "instance_id"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "$ref": "#/$defs/httpsUrl" },
+        "instance_id": { "$ref": "#/$defs/uuid" }
+      }
+    },
+    "restreamer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Loopback port of the vision-local restreamer. Absent means the component's own default."
+        }
+      }
+    },
+    "spool": {
+      "type": "object",
+      "description": "ADR-0025: the only footage a vision node holds is clips waiting for upload and fallback segments. Both bounds apply; a full spool drops the oldest item and raises an alert.",
+      "required": ["path", "max_bytes", "max_age_seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "$ref": "#/$defs/absolutePath" },
+        "max_bytes": { "type": "integer", "minimum": 1 },
+        "max_age_seconds": { "type": "integer", "minimum": 60, "maximum": 2592000 },
+        "fallback_after_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 86400,
+          "description": "How long storage must be unreachable before the node records the 24/7 stream into the spool. Absent means the component's own default."
+        }
+      }
+    },
+    "cache": {
+      "type": "object",
+      "description": "Segments wait here until the recording mode decides to keep them.",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "$ref": "#/$defs/absolutePath" },
+        "max_bytes": { "type": "integer", "minimum": 1 },
+        "max_age_seconds": { "type": "integer", "minimum": 10, "maximum": 86400 },
+        "headroom_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400,
+          "default": 3600,
+          "description": "When free space on the cache filesystem falls under this many seconds of the measured write rate, the oldest hour is deleted first and the node alerts."
+        }
+      }
+    },
+    "recording": {
+      "$ref": "#/$defs/recording",
+      "description": "Defaults for every camera. A camera's own recording table overrides these values one by one."
+    },
+    "detection": {
+      "type": "object",
+      "required": ["enabled"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "model": {
+          "type": "object",
+          "description": "One model loaded from a file with a recorded checksum. Nothing is downloaded at start-up.",
+          "required": ["name"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+            "path": { "$ref": "#/$defs/absolutePath" },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        },
+        "working_width": { "type": "integer", "minimum": 160, "maximum": 3840, "default": 1280 },
+        "working_height": { "type": "integer", "minimum": 90, "maximum": 2160, "default": 720 },
+        "tiles_per_second_budget": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Inference budget of the whole node, counted in tiles per second."
+        },
+        "full_pass_interval_seconds": { "type": "integer", "minimum": 1, "maximum": 3600, "default": 10 },
+        "stationary_seconds": { "type": "integer", "minimum": 1, "maximum": 3600, "default": 10 }
+      },
+      "if": {
+        "properties": { "enabled": { "const": true } },
+        "required": ["enabled"]
+      },
+      "then": {
+        "required": ["model"]
+      }
+    },
+    "events": {
+      "type": "object",
+      "description": "Event rules. The numbers are defaults to tune on footage.",
+      "additionalProperties": false,
+      "properties": {
+        "open_after_frames": { "type": "integer", "minimum": 1, "maximum": 30, "default": 3 },
+        "end_after_seconds": { "type": "integer", "minimum": 1, "maximum": 3600, "default": 10 },
+        "max_seconds": { "type": "integer", "minimum": 60, "maximum": 86400, "default": 600 }
+      }
+    },
+    "outbox": {
+      "type": "object",
+      "description": "Events waiting for delivery to the hub.",
+      "additionalProperties": false,
+      "properties": {
+        "max_bytes": { "type": "integer", "minimum": 1 },
+        "max_age_seconds": { "type": "integer", "minimum": 60, "maximum": 2592000 }
+      }
+    },
+    "camera": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "onvif", "restreamer_source", "credential"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/$defs/identifier" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "onvif": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9.\\-\\[\\]:]+:[0-9]{1,5}$"
+          },
+          "profile": {
+            "enum": ["main", "sub"],
+            "description": "Camera profile used by capture. When omitted, fallback-only cameras use sub and other cameras use main. Explicit values always apply."
+          },
+          "restreamer_source": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "description": "Name of the camera's source inside the restreamer. A name, never an address."
+          },
+          "credential": { "$ref": "#/$defs/credentialName" },
+          "fallback_only": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, Vision stays idle while Storage answers and records only after Storage has been unreachable for spool.fallback_after_seconds."
+          },
+          "fallback_sessions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1,
+            "default": 1,
+            "description": "Maximum additional camera sessions this fallback camera may use. Zero disables fallback; one permits one fallback session."
+          },
+          "recording": { "$ref": "#/$defs/recording" },
+          "motion": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": { "type": "boolean", "default": true },
+              "sensitivity": { "type": "integer", "minimum": 1, "maximum": 100 },
+              "min_area": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "description": "Smallest changed area that counts as motion, as a fraction of the frame."
+              },
+              "masks": {
+                "type": "array",
+                "maxItems": 16,
+                "items": { "$ref": "#/$defs/polygon" },
+                "description": "Regions where motion is ignored."
+              }
+            }
+          },
+          "zone": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "polygon"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "$ref": "#/$defs/identifier" },
+                "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                "polygon": { "$ref": "#/$defs/polygon" },
+                "entry_frames": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30,
+                  "default": 3,
+                  "description": "Consecutive frames with the box's bottom center inside before an entry counts."
+                }
+              }
+            }
+          },
+          "detection": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "target_fps": { "type": "number", "minimum": 0.1, "maximum": 30, "default": 5 },
+              "min_fps": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 30,
+                "default": 2,
+                "description": "Floor below which detection turns itself off for this camera and says so."
+              },
+              "score_threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+              "labels": {
+                "type": "array",
+                "maxItems": 100,
+                "uniqueItems": true,
+                "items": { "$ref": "#/$defs/label" },
+                "description": "Labels that are tracked. Absent means every label the model reports."
+              },
+              "alert_labels": {
+                "type": "array",
+                "maxItems": 100,
+                "uniqueItems": true,
+                "items": { "$ref": "#/$defs/label" },
+                "description": "Labels whose events are alerts. Absent means person."
+              },
+              "alert_zones": {
+                "type": "array",
+                "maxItems": 32,
+                "uniqueItems": true,
+                "items": { "$ref": "#/$defs/identifier" },
+                "description": "When set, an alert needs the object to enter one of these zones."
+              }
+            }
+          },
+          "filter": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "required": ["label"],
+              "additionalProperties": false,
+              "properties": {
+                "label": { "$ref": "#/$defs/label" },
+                "min_score": { "type": "number", "minimum": 0, "maximum": 1 },
+                "min_area": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+                "max_area": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+                "min_aspect": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
+                "max_aspect": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
+                "masks": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": { "$ref": "#/$defs/polygon" },
+                  "description": "Object mask: a detection whose box bottom center lies inside is dropped."
+                }
+              }
+            }
+          },
+          "snapshots": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "max_age_days": { "type": "integer", "minimum": 1, "maximum": 3650 },
+              "max_bytes": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "notify": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ntfy": {
+          "type": "object",
+          "required": ["server", "topic", "token_credential"],
+          "additionalProperties": false,
+          "properties": {
+            "server": { "type": "string", "pattern": "^https://[^\\s]+$", "maxLength": 255 },
+            "topic": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "token_credential": { "$ref": "#/$defs/credentialName" }
+          }
+        }
+      }
+    }
+  }
+}
