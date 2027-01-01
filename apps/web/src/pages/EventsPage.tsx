@@ -75,8 +75,8 @@ export function EventsPage() {
                         {names.get(e.camera_id) ?? e.camera_id} · {formatDateTime(e.start_utc)}
                       </p>
                       {e.footage.state === 'expired' && <p className="text-xs text-muted">{t('events.footageExpired')}</p>}
-                      {e.footage.state === 'available' && (
-                        <Link to={`/camera/${encodeURIComponent(e.camera_id)}`} className="text-xs text-accent hover:underline">
+                      {(e.footage.state === 'available' || e.footage.state === 'unknown') && (
+                        <Link to={`/camera/${encodeURIComponent(e.camera_id)}?at=${encodeURIComponent(e.start_utc)}`} className="text-xs text-accent hover:underline">
                           {t('events.openRecordings')}
                         </Link>
                       )}

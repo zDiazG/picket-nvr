@@ -311,8 +311,13 @@ missing, because a recording can be exported only after its segment is closed.
 
 ## Events
 
-The **Events** page has camera and severity filters. The hub currently reports that event listing
-is unavailable.
+The **Events** page lists the events of the cameras you may review or play back, newest first, with
+camera and severity filters. Select **Open recordings** to play the footage from the start of the event.
+Events also appear as markers on the timeline.
+
+An event marks a moment or a range on one camera. Today events are created through the hub API
+(`POST /api/v1/cameras/{camera_id}/events`) by an admin or a user with the **Review** grant on the
+camera; the web interface has no form for it yet.
 
 Motion and object detection are not built yet, so there are no motion or detection notifications.
 

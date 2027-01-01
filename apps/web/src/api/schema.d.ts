@@ -1481,7 +1481,7 @@ export interface paths {
         put?: never;
         /**
          * Create a manual event on a camera, for example to bookmark footage.
-         * @description The event has source manual, no detector fields and the severity detection or alert chosen by the user. Audited.
+         * @description The event has source manual, no detector fields and the severity detection or alert chosen by the user. Without end_utc it marks one moment, and end_utc of the event equals its start. It covers at most 24 hours and is not in the future. Audited.
          */
         post: operations["createManualEvent"];
         delete?: never;
@@ -1545,7 +1545,7 @@ export interface paths {
         put?: never;
         /**
          * Concatenate a bounded range into a temporary file.
-         * @description Needs the export grant on the camera. The range is limited (default one hour). The browser chooses export_id; repeating the request with it returns the existing job with 200. A request that would exceed the quota is refused with 409 and code export_quota_exceeded, one the hub disk has no room for with 409 and code export_no_space; a range over the limit with 400 and code window_too_large, and a range without footage with 404 and code no_footage. Recording gaps are not filled, so the file can be shorter than the range. Audited.
+         * @description Needs the export grant on the camera. The range is limited (default one hour). The browser chooses export_id; repeating the request with it returns the existing job with 200. A request that would exceed the quota is refused with 409 and code export_quota_exceeded, a job that does not fit on the hub disk with 409 and code export_no_space; a range over the limit with 400 and code window_too_large, and a range without footage with 404 and code no_footage. Recording gaps are not filled, so the file can be shorter than the range. Audited.
          */
         post: operations["createExport"];
         delete?: never;
@@ -2599,8 +2599,11 @@ export interface components {
             /** @enum {unknown} */
             state: "open" | "closed" | "interrupted";
             footage: {
-                /** @enum {unknown} */
-                state: "available" | "expired" | "none";
+                /**
+                 * @description unknown: the hub did not look the footage up. The range in from_utc and to_utc can still be opened in the player.
+                 * @enum {unknown}
+                 */
+                state: "available" | "expired" | "none" | "unknown";
                 media_id?: components["schemas"]["MediaId"];
                 from_utc?: components["schemas"]["UtcTimestamp"];
                 to_utc?: components["schemas"]["UtcTimestamp"];
@@ -6118,6 +6121,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listReviewItems: {

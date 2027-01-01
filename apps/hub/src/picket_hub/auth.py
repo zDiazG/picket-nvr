@@ -29,7 +29,7 @@ MIN_PASSWORD = 12
 MAX_PASSWORD = 256
 ROLES = ("admin", "viewer")
 STATUSES = ("active", "pending", "disabled")
-ACTIONS = ("view_live", "view_archive", "ptz", "export")   # grantable actions; an admin holds all of them
+ACTIONS = ("view_live", "view_archive", "ptz", "export", "review")   # grantable actions; an admin holds all of them
 EMERGENCY_ACTIONS = ("view_live", "view_archive", "ptz")   # those the storage node's emergency page knows; it refuses others
 DEFAULT_GRANT = ("view_live", "view_archive")      # what the command line and tests grant without a list
 REGISTRATION = ("approval", "disabled")
@@ -415,7 +415,7 @@ class Accounts:
     def _check_grants(grants: list[tuple[str, list[str]]]) -> None:
         for _camera, actions in grants:
             if not set(actions) <= set(ACTIONS):
-                raise AccountError("this hub supports only view_live, view_archive, ptz and export", "unsupported_action")
+                raise AccountError("this hub supports only view_live, view_archive, ptz, export and review", "unsupported_action")
 
     def _replace_grants(self, db, user_id: str, grants: list[tuple[str, list[str]]]) -> None:
         self._check_grants(grants)

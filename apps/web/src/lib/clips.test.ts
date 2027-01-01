@@ -20,6 +20,7 @@ describe('clip model', () => {
     expect(itemFromEvent(ev('2', { source: 'manual', description: 'Gate' })).label).toBe('Gate');
     expect(itemFromEvent(ev('3', { source: 'manual' })).label).toBe('Manual clip');
     expect(itemFromEvent(ev('4', { footage: { state: 'expired' } })).footageAvailable).toBe(false);
+    expect(itemFromEvent(ev('5', { footage: { state: 'unknown' } })).footageAvailable).toBe(true);
     expect(itemFromEvent(ev('5', { end_utc: null })).endMs).toBeNull();
   });
 

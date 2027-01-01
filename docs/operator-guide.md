@@ -42,8 +42,8 @@ Limits of the current release:
 - Several storage nodes or vision nodes with camera assignment are not supported yet.
 - Run one recorder for each camera. Do not record the same camera with a second storage node or
   another recorder. The storage node does not detect a second recorder.
-- These are not built: one-time codes (TOTP), motion and object detection, closed-tab notifications, event
-  review, node enrolment through the hub API, logs and metrics. The hub answers
+- These are not built: one-time codes (TOTP), motion and object detection, closed-tab notifications,
+  review items, event thumbnails, node enrolment through the hub API, logs and metrics. The hub answers
   `501` for these routes.
 
 ## What each role needs

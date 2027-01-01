@@ -9,8 +9,8 @@ import { useResource, type Resource } from './resource.ts';
 
 /**
  * What the timeline markers and the clip list show, put together from the contract's events and
- * exports operations and from the clip files of the storage node. The hub answers events and
- * exports with 501 today; callers treat that as "nothing to show", never as an error.
+ * exports operations and from the clip files of the storage node. A hub that does not serve one
+ * answers 501; callers treat that as "nothing to show", never as an error.
  */
 export type ClipKind = 'manual' | 'scheduled' | 'motion' | 'continuous';
 
@@ -29,7 +29,7 @@ export interface ClipItem {
   label: string;
   startMs: number;
   endMs: number | null;
-  /** False once retention removed the footage. */
+  /** False once retention removed the footage. True when the hub did not look it up. */
   footageAvailable: boolean;
   downloadUrl: string | null;
   /** Export state, shown for clips that are files. */
@@ -69,7 +69,7 @@ export function itemFromEvent(e: HubEvent): ClipItem {
     label: kind === 'motion' ? e.label : (e.description ?? CLIP_KIND_LABEL[kind]),
     startMs: parseUtc(e.start_utc),
     endMs: e.end_utc ? parseUtc(e.end_utc) : null,
-    footageAvailable: e.footage.state === 'available',
+    footageAvailable: e.footage.state === 'available' || e.footage.state === 'unknown',
     downloadUrl: null,
     fileState: null,
     quality: null,

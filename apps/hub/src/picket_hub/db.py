@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 SCHEMA = """
 CREATE TABLE users (
@@ -169,6 +169,38 @@ CREATE TABLE exports (
     failure_code TEXT
 );
 CREATE INDEX exports_state ON exports(state);
+""",
+    12: """
+CREATE TABLE grants_new (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    camera_id TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('view_live', 'view_archive', 'ptz', 'export', 'review')),
+    PRIMARY KEY (user_id, camera_id, action)
+);
+INSERT INTO grants_new(user_id, camera_id, action) SELECT user_id, camera_id, action FROM grants;
+DROP TABLE grants;
+ALTER TABLE grants_new RENAME TO grants;
+CREATE TABLE events (
+    id TEXT PRIMARY KEY,
+    camera_id TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK (severity IN ('alert', 'detection')),
+    label TEXT NOT NULL,
+    description TEXT,
+    retain INTEGER NOT NULL DEFAULT 0,
+    false_positive INTEGER,
+    start_utc TEXT NOT NULL,
+    end_utc TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_utc TEXT NOT NULL
+);
+CREATE INDEX events_start ON events(start_utc, id);
+CREATE TABLE event_reviews (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    reviewed_utc TEXT NOT NULL,
+    PRIMARY KEY (user_id, event_id)
+);
 """,
 }
 

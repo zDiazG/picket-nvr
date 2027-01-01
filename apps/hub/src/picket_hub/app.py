@@ -41,6 +41,7 @@ from .avatars import Avatars, avatar_routes
 from .notify_prefs import NotifyPreferences, notify_routes
 from .preferences import Preferences, preference_routes
 from .capture import capture_routes
+from .events import Events, event_routes
 from .exports import Exports, export_routes
 from .ptz import PtzRouter, ptz_routes
 from .storage_client import StorageClient, StorageStatus, StorageUnavailable
@@ -142,6 +143,7 @@ class Hub:
         self.exports = Exports(self.db, self.archive, self.storage, config.exports,
                                config.exports.directory or config.data_dir / "exports",
                                ffmpeg=config.live.ffmpeg, ffprobe=config.live.ffprobe)
+        self.events = Events(self.db)
         self._health: tuple[float, dict | None] = (0.0, None)
         self._health_lock = asyncio.Lock()
 
@@ -452,6 +454,8 @@ def create_app(config: Config) -> FastAPI:
 
     export_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, client_key=client_key,
                   timestamp=timestamp, storage_error=storage_error)
+    event_routes(api, hub_ref=lambda: hub, ApiError=ApiError, SessionDep=SessionDep, client_key=client_key,
+                 timestamp=timestamp)
 
     # -- cameras -----------------------------------------------------------------------------
     async def camera_body(session: Session, camera_id: str, health: dict | None) -> dict:
