@@ -167,6 +167,12 @@ every tick (60 seconds by default). Recording continues in the meantime.
   RTSP socket timeout is 15 seconds. A child that exits is restarted after
   a wait that starts at 1 second and doubles up to 30 seconds. A child that ran for 60
   seconds or more resets the wait to 1 second.
+- Before each child starts, the service asks the camera itself: one RTSP `OPTIONS` on port
+  554, without a login, closed after at most 6 seconds. Any RTSP answer counts. While the
+  camera gives none, no stream is requested and the service asks again after 5 seconds,
+  doubling up to 60. `last_error` says `camera gave no answer`. This keeps the restreamer
+  from piling up connections on a camera whose RTSP service hangs. The change to the
+  joined stream with sound does not ask, and neither does a service without a restreamer.
 - Stopping sends SIGINT, so FFmpeg closes the open segment. SIGKILL follows after 30
   seconds. Each child runs in its own process group, and the group is reaped on every
   exit path.
