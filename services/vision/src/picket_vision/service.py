@@ -31,11 +31,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import alerts, config as config_module
+from . import alerts, camera_check, config as config_module
 from .capture import CameraCapture, CaptureSettings, SegmentFile, choose_preset
 from .health_server import HealthServer
 from .recording import RecordingManager, Spool
-from .restreamer import Restreamer, raw_stream_name, stream_name
+from .restreamer import CAMERA_RTSP_PORT, Restreamer, camera_stream_path, raw_stream_name, stream_name
 from .uploader import HttpsUploader, Uploader
 
 TICK_SECONDS = 5.0
@@ -162,6 +162,13 @@ class Service:
         self.threads.append(drain)
         drain.start()
 
+    def _camera_check(self, camera: config_module.Camera) -> Callable[[], bool] | None:
+        """Ask the camera itself before the restreamer opens its stream. None when no restreamer reads it."""
+        if self.restreamer is None:
+            return None
+        host = camera.onvif.rsplit(":", 1)[0]
+        return lambda: camera_check.answers(host, CAMERA_RTSP_PORT, camera_stream_path(camera))
+
     def _start_capture(self, camera: config_module.Camera, audio_mode: str = "configured") -> None:
         if camera.id in self.captures:
             return
@@ -181,7 +188,7 @@ class Service:
             settings = replace(settings, require_audio=False, backoff_start=1.0, backoff_max=30.0,
                                failed_retry=300.0)
         capture = CameraCapture(camera.id, source, settings, self.manager.segment_dir(camera.id),
-                                on_segment=hand_over)
+                                on_segment=hand_over, camera_answers=self._camera_check(camera))
         self.captures[camera.id] = capture
         if camera.fallback_only:
             with self._fallback_audio_lock:
@@ -239,6 +246,8 @@ class Service:
                     audio_state = self.fallback_audio_state.get(camera.id, "waiting")
                     retry_at = self.fallback_audio_retry_at.get(camera.id)
                 failed = active.health()["state"] in ("backoff", "stalled", "failed")
+                if active.health()["state"] == "silent":
+                    continue    # the camera answers nothing: another source would not help
                 if camera.profile == "sub" and mode == "configured" and (failed or audio_state == "video_only"):
                     self._switch_fallback_audio(camera, "picture_only", now)
                 elif mode == "picture_only" and retry_at is not None and now >= retry_at:
@@ -275,6 +284,9 @@ class Service:
         health = capture.health()
         if self.manager and self.manager.down_since is None and camera.id in self.fallback_recovered_at:
             result["state"] = "draining"
+        elif health["state"] == "silent":
+            result["state"] = "refused"
+            result["retry_after_seconds"] = 60
         elif health["state"] in ("backoff", "stalled", "failed"):
             result["state"] = "refused"
             result["retry_after_seconds"] = min(300, max(30, 30 * 2 ** max(0, health["consecutive_failures"] - 1)))
@@ -314,7 +326,7 @@ class Service:
                 capture_public = "capturing"
             elif capture_state in ("backoff", "stalled"):
                 capture_public = "stalled"
-            elif capture_state == "failed":
+            elif capture_state in ("failed", "silent"):
                 capture_public = "unreachable"
             else:
                 capture_public = "stopped"
@@ -357,6 +369,9 @@ class Service:
     def conditions(self, now: datetime) -> list[alerts.Condition]:
         found = [alerts.Condition(key, message) for key, message in self.manager.conditions(now)]
         for camera_id, capture in self.captures.items():
+            if capture.health()["state"] == "silent":
+                found.append(alerts.Condition(f"camera-silent:{camera_id}",
+                                              f"Camera {camera_id} gives no answer; nothing is recorded from it."))
             if capture.health()["state"] == "failed":
                 found.append(alerts.Condition(f"capture-failed:{camera_id}",
                                               f"Capture for {camera_id} keeps failing; retrying slowly."))
