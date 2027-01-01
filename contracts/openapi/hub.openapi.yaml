@@ -3658,7 +3658,9 @@ paths:
       summary: Create a manual event on a camera, for example to bookmark footage.
       description: >
         The event has source manual, no detector fields and the severity detection or
-        alert chosen by the user. Audited.
+        alert chosen by the user. Without end_utc it marks one moment, and end_utc of the
+        event equals its start. It covers at most 24 hours and is not in the future.
+        Audited.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -3694,6 +3696,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /review-items:
     get:
       operationId: listReviewItems
@@ -6414,7 +6418,10 @@ components:
           additionalProperties: false
           properties:
             state:
-              enum: [available, expired, none]
+              description: >
+                unknown: the hub did not look the footage up. The range in from_utc and
+                to_utc can still be opened in the player.
+              enum: [available, expired, none, unknown]
             media_id:
               $ref: "#/components/schemas/MediaId"
             from_utc:

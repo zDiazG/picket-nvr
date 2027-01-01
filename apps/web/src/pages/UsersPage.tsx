@@ -24,12 +24,13 @@ import { Field, MIN_NEW_PASSWORD, NEW_USER_NAME_PATTERN, useSubmit } from './Aut
 
 /** Roles the hub gives to new accounts. operator is in the contract but the hub refuses it. */
 const ROLES: readonly Role[] = ['viewer', 'admin'];
-/** Grant actions the hub supports today; the others answer 422 unsupported_action. */
+/** Grant actions the hub supports. */
 const ACTIONS: readonly { id: GrantAction; labelKey: MessageKey }[] = [
   { id: 'view_live', labelKey: 'nav.live' },
   { id: 'view_archive', labelKey: 'grant.view_archive' },
   { id: 'ptz', labelKey: 'grant.ptz' },
   { id: 'export', labelKey: 'grant.export' },
+  { id: 'review', labelKey: 'grant.review' },
 ];
 const STATUSES: readonly UserStatus[] = ['active', 'pending', 'disabled'];
 

@@ -167,7 +167,7 @@ class TestAccess:
             storage.answers[NODE_PTZ] = accepted(body)
             assert browser.post(f"{API}/cameras/cam01/ptz", json=body).status_code == 202
         assert len(node_calls(storage)) == 2
-        assert ptz.get(f"{API}/cameras/cam01").json()["actions"] == ["view_live", "view_archive", "ptz", "export"]
+        assert ptz.get(f"{API}/cameras/cam01").json()["actions"] == ["view_live", "view_archive", "ptz", "export", "review"]
         assert operator.get(f"{API}/cameras/cam01").json()["actions"] == ["ptz"]
 
     def test_a_session_and_the_csrf_token_are_required(self, ptz, storage):
@@ -646,9 +646,9 @@ def test_a_database_with_the_old_grant_check_is_rebuilt_and_keeps_its_grants(tmp
     with database.connect() as conn:
         conn.execute("INSERT INTO grants VALUES ('u1', 'cam01', 'ptz')")
         rows = [tuple(r) for r in conn.execute("SELECT user_id, camera_id, action FROM grants ORDER BY action")]
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION == 11
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION == 12
         with pytest.raises(sqlite3.IntegrityError):
-            conn.execute("INSERT INTO grants VALUES ('u1', 'cam01', 'review')")
+            conn.execute("INSERT INTO grants VALUES ('u1', 'cam01', 'operate')")
     assert rows == [("u1", "cam01", "ptz"), ("u1", "cam01", "view_live")]
 
 

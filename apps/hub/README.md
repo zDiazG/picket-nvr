@@ -27,11 +27,11 @@ reauthentication, user and grant administration, the audit log, the registration
 cameras and camera management (add, edit, delete, 24/7 profile, login, probe, port discovery, stream test), live
 view (low-latency MP4 and HLS), PTZ and presets, manual capture and clip listing, coverage,
 archive playlist, media relay, still image, the node list and node health, the system overview,
-range exports, the instance appearance, per-user preferences, browser notification settings, `/health`, `/about`.
+range exports, manual events and their review, the instance appearance, per-user preferences, browser notification settings, `/health`, `/about`.
 Every other operation of the contract answers `501` with the standard error body.
 
 Not in this build: TOTP, the setup checklist (`GET /setup`), node enrolment (`POST`, `PATCH` and
-`DELETE /nodes`), events and review items, groups, notification delivery (ntfy, Web Push, mail), node settings,
+`DELETE /nodes`), detector events, event thumbnails, review items, groups, notification delivery (ntfy, Web Push, mail), node settings,
 logs, metrics, camera motion, vision node, audio on the HLS fallback, WebSocket live transport,
 sending mail. The hub talks to one storage node.
 
@@ -115,7 +115,7 @@ the file is owned by the service user.
 | --- | --- |
 | `create-user NAME --role admin\|viewer [--email ADDRESS]` | new active account; the password comes from the terminal, stdin or `PICKET_PASSWORD_FILE`. The break-glass path when no admin can sign in |
 | `set-password NAME` | new password; the user's sessions end. Run it as the service user (see the access journal) |
-| `grant NAME CAMERA` | `view_live` and `view_archive` on one camera (admins see every camera); `ptz` and `export` are granted through the API |
+| `grant NAME CAMERA` | `view_live` and `view_archive` on one camera (admins see every camera); `ptz`, `export` and `review` are granted through the API |
 
 ### Configuration
 
@@ -446,6 +446,15 @@ the journal; a restore then removes that access, which fails closed.
     (the hub stopped during the job) or `export_failed`. Waiting jobs survive a restart.
   - Exported files are not part of a hub backup.
 
+- **Events.** `POST /cameras/{camera_id}/events` marks a moment or a range of up to 24 hours on a camera, with
+  a label, a severity (`alert` or `detection`) and an optional description. The hub keeps these events in its own
+  database, so they work while the storage node is down and are part of a hub backup.
+  - `review` on the camera creates, edits and reviews events. `view_archive` or `review` lists and reads them.
+    An admin holds both on every camera.
+  - Whether an event is reviewed is kept per user. Creating and editing an event is audited.
+  - `footage.state` is `unknown`: the hub does not look up whether the recording still exists. `retain` is recorded
+    and shown, and does not hold the footage yet.
+
 - **Web.** `web_dist` is served at `/` with a fallback to `index.html` for page routes. Every response
   carries a strict content security policy (`script-src 'self'`; inline style attributes only).
 
@@ -456,7 +465,7 @@ Differences from contract 0.9.0:
   `/live.mp4`, and HLS at `playlist_path`. `/live` responses carry both paths.
 - The JSON playlist is not paged and carries `gaps`. `allow_cached` on coverage is accepted and ignored.
 - The roles are `admin` and `viewer`, one per user; `operator` answers `422` `unsupported_role`.
-  Grants hold `view_live`, `view_archive`, `ptz` and `export` (`review` answers `422` `unsupported_action`) and name
+  Grants hold `view_live`, `view_archive`, `ptz`, `export` and `review`, and name
   a known camera (`422` `unknown_camera`).
 - The accent is checked at 3:1 against the page and card colors of the three built-in themes, not
   4.5:1. No color can reach 4.5:1 on all six at once (it needs a luminance of at least 0.22 against the

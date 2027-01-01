@@ -41,6 +41,8 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Added
 
+- Hub OpenAPI: `footage.state` of an event can be `unknown`, when the hub did not look the footage up.
+  `POST /cameras/{camera_id}/events` states its limits and answers 409 for an ID used on another camera.
 - Vision camera `profile` is optional. It defaults to `sub` for fallback-only cameras and `main` otherwise; explicit values win. Sub capture combines sub-profile video with main-profile mono 48 kHz AAC when available and continues video-only while sound is absent, retrying audio after five minutes and then less often. Storage accepts `main`, `sub` and legacy `secondary` on segment ingest; Vision health reports the selected fallback profile and audio state.
 - Hub OpenAPI: `GET /exports/{export_id}/download` answers a `Range` header with 206. `POST /exports` names
   the refusals `export_no_space` (409) and `no_footage` (404), and says that recording gaps are not filled.

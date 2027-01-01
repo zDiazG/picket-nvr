@@ -63,7 +63,7 @@ def test_api_paths_never_fall_back_to_the_web_page(web):
 
 def test_operations_outside_the_first_release_return_501_with_the_error_body(web):
     for method, path in (("GET", "/api/v1/setup"), ("GET", "/api/v1/nodes/n1/metrics"), ("GET", "/api/v1/review-items"),
-                         ("DELETE", "/api/v1/users/6a1f0c5e-3f0e-4c35-9b53-0d0d0d0d0d0d/totp"), ("GET", "/api/v1/events")):
+                         ("DELETE", "/api/v1/users/6a1f0c5e-3f0e-4c35-9b53-0d0d0d0d0d0d/totp"), ("GET", "/api/v1/events/e1/thumbnail")):
         response = web.request(method, path, json={} if method != "GET" else None)
         assert response.status_code == 501, (method, path)
         assert response.json()["code"] == "not_implemented" and set(response.json()) == {"code", "message", "request_id"}
