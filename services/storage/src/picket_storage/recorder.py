@@ -38,6 +38,15 @@ from .publish import FAILPOINTS, publish_segment
 
 SEGMENT_MOVFLAGS = "empty_moov+default_base_moof+frag_keyframe"
 AUDIO_BITRATE = "48k"
+# A camera profile that sat idle can open with one frame left over from its previous session, and
+# the next frame is then ahead by the whole idle time. Copied as is, the first segment claims that
+# time and every later keyframe closes a segment until the segment count catches up. A jump of more
+# than one second within the first frames is replaced by one short frame step. Only the decoding
+# time is used to find it, because the first packet may carry no presentation time. Jumps later in
+# a run are left alone: there they are real gaps. The vision recorder uses the same filter.
+_JUMP = r"gt(N\,0)*lt(N\,30)*gt(abs(DTS-PREV_INDTS)*TB\,1)"
+_STEP = rf"if(eq(N\,0)\,DTS\,PREV_OUTDTS+if({_JUMP}\,0.05/TB\,DTS-PREV_INDTS))"
+VIDEO_START_FILTER = rf"setts=dts={_STEP}:pts={_STEP}+if(eq(PTS\,NOPTS)\,0\,PTS-DTS)"
 BACKOFF_START_S = 1.0
 BACKOFF_MAX_S = 30.0
 RTSP_TIMEOUT_US = 15_000_000   # FFmpeg's rtsp demuxer "timeout": socket I/O timeout in microseconds
@@ -176,7 +185,8 @@ class CameraRecorder:
             *inputs,
             # Video is copied. Audio is optional: a camera without it still records, and
             # a camera with G.711 gets AAC, which browsers play from MP4.
-            "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+            "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-bsf:v", VIDEO_START_FILTER,
+            "-c:a", "aac", "-b:a", AUDIO_BITRATE,
             "-f", "segment", "-segment_time", str(self.segment_seconds),
             "-segment_format", "mp4",
             "-segment_format_options", f"movflags={SEGMENT_MOVFLAGS}",
