@@ -39,11 +39,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from . import accounts as accounts_module, activity, camera_api, alerts, capture as capture_module, live_relay, media_route, onvif, config as config_module, formats, ingest, node_routes, ptz_node as ptz_node_module, quarantined, retention, root as root_checks
+from . import accounts as accounts_module, activity, camera_api, camera_check, alerts, capture as capture_module, live_relay, media_route, onvif, config as config_module, formats, ingest, node_routes, ptz_node as ptz_node_module, quarantined, retention, root as root_checks
 from .emergency import EmergencyApp, PtzTarget, mount as emergency_mount
 from .index import DEFAULT_SCRUB_RATE, Index
 from .recorder import CameraRecorder
-from .restreamer import MAX_SOCKET_PATH_BYTES, Restreamer, live_stream_name, stream_name
+from .restreamer import CAMERA_RTSP_PORT, MAX_SOCKET_PATH_BYTES, Restreamer, camera_stream_path, live_stream_name, stream_name
 from .server import ApiServer, Router
 from .state import StateDb
 from .timeutil import format_utc, parse_utc
@@ -137,6 +137,14 @@ class Service:
 
     def camera_source(self, camera: config_module.Camera) -> str:
         return self.source_for(camera) if self.source_for else restream_url(self.restream_port, camera)
+
+    def camera_check(self, camera: config_module.Camera) -> Callable[[], bool] | None:
+        """Ask the camera itself before the restreamer opens its stream. None when this service
+        runs no restreamer or the source is not the restreamer."""
+        if self.restreamer is None or self.source_for is not None:
+            return None
+        host = camera.onvif.rsplit(":", 1)[0]
+        return lambda: camera_check.answers(host, CAMERA_RTSP_PORT, camera_stream_path(camera))
 
     # -- start-up -------------------------------------------------------------------------
 
@@ -265,7 +273,7 @@ class Service:
             root=self.root, camera_id=camera.id, source_url=self.camera_source(camera),
             instance_id=self.config.instance_id, node_id="storage-node", segment_seconds=seconds,
             ffmpeg=self.ffmpeg, profile=camera.sidecar_profile, on_publish=self.index.add_sidecar,
-            joined_source_url=joined)
+            joined_source_url=joined, camera_answers=self.camera_check(camera))
         stop = threading.Event()
         if self.stop.is_set():
             stop.set()

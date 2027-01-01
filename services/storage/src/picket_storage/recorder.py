@@ -74,6 +74,9 @@ MIN_RATE_SEGMENT_S = 5.0       # shorter segments say too little about the rate
 VIDEO_STALL_S = 90.0
 VIDEO_STALLS_BEFORE_VIDEO_ONLY = 2   # restarts in a row, with sound, before the next run goes without it
 
+SILENT_RETRY_START_S = 5.0   # first wait after a camera that gave no answer; doubles up to the maximum
+SILENT_RETRY_MAX_S = 60.0
+
 SUPERVISE_RESET_S = 60.0   # a recorder that ran this long before failing starts its backoff over
 AUDIO_STALL_RESTARTS = 3   # restarts in a row for sound that does not arrive; a segment with sound resets the count
 
@@ -119,6 +122,7 @@ class CameraRecorder:
         stall_seconds: float | None = None,
         joined_source_url: str | None = None,
         probe_audio: Callable[[str], bool] | None = None,
+        camera_answers: Callable[[], bool] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if not valid_camera_id(camera_id):
@@ -138,6 +142,7 @@ class CameraRecorder:
         # with the picture alone, a second reader warms the joined stream, and a run with sound follows.
         self.joined_source_url = joined_source_url
         self.probe_audio = probe_audio or _has_audio
+        self.camera_answers = camera_answers
         self.clock = clock
         self.audio_on_run = False
         self.sound_ready = False                      # the joined stream is warm: the next run records it
@@ -544,7 +549,11 @@ class CameraRecorder:
 
     def _run_until(self, halted: Callable[[], bool], deadline: float, stop: threading.Event | None,
                    backoff: float) -> Stats:
+        why = ""
         while not halted():
+            # A planned change to the joined stream follows a child that was recording: no need to ask.
+            if why != "sound ready" and not self._wait_for_camera(halted, deadline, stop):
+                break
             run_id = uuid.uuid4().hex[:12]
             listing = self.staging / f"{run_id}.csv"
             began = self.clock()
@@ -565,13 +574,41 @@ class CameraRecorder:
                 self.stats.events.append("the joined stream has sound; recording it")
                 continue
             self.stats.events.append(f"ffmpeg {why} (code {code}); restart in {backoff:.0f}s")
-            wait = min(backoff, max(0.0, deadline - time.monotonic()))
-            if stop is not None:
-                stop.wait(wait)
-            else:
-                time.sleep(wait)
+            self._pause(backoff, deadline, stop)
             backoff = min(backoff * 2, BACKOFF_MAX_S)
         return self.stats
+
+    @staticmethod
+    def _pause(seconds: float, deadline: float, stop: threading.Event | None) -> None:
+        wait = min(seconds, max(0.0, deadline - time.monotonic()))
+        if stop is not None:
+            stop.wait(wait)
+        else:
+            time.sleep(wait)
+
+    def _wait_for_camera(self, halted: Callable[[], bool], deadline: float, stop: threading.Event | None) -> bool:
+        """Return once the camera answers. Until then no stream is requested, so the restreamer opens
+        no connection to it. False when the run ended meanwhile."""
+        if self.camera_answers is None:
+            return True
+        delay, since = SILENT_RETRY_START_S, None
+        while not self.camera_answers():
+            if halted():
+                return False
+            if since is None:
+                since = self.clock()
+                self.stats.last_error = "camera gave no answer"
+                self.stats.events.append("camera gave no answer; waiting for it")
+                LOG.warning("camera %s gives no answer; recording waits for it", self.camera_id)
+            self._pause(delay, deadline, stop)
+            if halted():
+                return False
+            delay = min(delay * 2, SILENT_RETRY_MAX_S)
+        if since is not None:
+            self.stats.last_error = ""
+            self.stats.events.append("camera answers again")
+            LOG.warning("camera %s answers again after %d s", self.camera_id, self.clock() - since)
+        return not halted()
 
 
 def main(argv: list[str] | None = None) -> int:
