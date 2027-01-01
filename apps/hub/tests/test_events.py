@@ -157,10 +157,10 @@ def test_grants_decide_who_reads_and_who_writes(hub):
     assert listed(watcher) == [] and watcher.get(url).status_code == 404
     writes = (lambda user: user.request("PATCH", url, json={"retain": True}),
               lambda user: user.request("PUT", f"{url}/review", json={"reviewed": True}),
-              lambda user: mark(user))
-    assert [write(reader).status_code for write in writes] == [403, 403, 403]
-    assert [write(watcher).status_code for write in writes] == [404, 404, 403]
-    assert [write(reviewer).status_code for write in writes] == [200, 200, 201]
+              lambda user: mark(user), lambda user: user.delete(url))
+    assert [write(reader).status_code for write in writes] == [403, 403, 403, 403]
+    assert [write(watcher).status_code for write in writes] == [404, 404, 403, 404]
+    assert [write(reviewer).status_code for write in writes] == [200, 200, 201, 204]
     assert mark(reviewer, camera="cam02").status_code == 404
     assert hub.get(f"{API}/events/not-an-id").status_code == 404
 
@@ -178,6 +178,17 @@ def test_reviewed_is_kept_per_user_and_bulk_review_skips_what_the_user_may_not_r
         undone = reviewer.request("PUT", f"{API}/events/{mine}/review", json={"reviewed": False})
         assert undone.status_code == 200 and undone.json()["reviewed"] is False and undone.json()["revision"] == 1
     assert reviewer.post(f"{API}/events/review", json={"event_ids": [], "reviewed": True}).status_code == 400
+
+
+def test_a_deleted_event_is_gone_with_its_review_marks(hub):
+    gone, kept = mark(hub).json()["id"], mark(hub).json()["id"]
+    hub.post(f"{API}/events/review", json={"event_ids": [gone, kept], "reviewed": True})
+    assert hub.delete(f"{API}/events/{gone}").status_code == 204
+    assert hub.delete(f"{API}/events/{gone}").status_code == 404
+    assert listed(hub) == [kept]
+    with hub.app.state.hub.db.connect() as db:
+        assert [row["event_id"] for row in db.execute("SELECT event_id FROM event_reviews")] == [kept]
+    assert len(hub.get(f"{API}/audit?action=event.delete").json()["entries"]) == 1
 
 
 def test_a_write_needs_the_csrf_token(hub):

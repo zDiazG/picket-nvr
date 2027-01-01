@@ -315,9 +315,16 @@ The **Events** page lists the events of the cameras you may review or play back,
 camera and severity filters. Select **Open recordings** to play the footage from the start of the event.
 Events also appear as markers on the timeline.
 
-An event marks a moment or a range on one camera. Today events are created through the hub API
-(`POST /api/v1/cameras/{camera_id}/events`) by an admin or a user with the **Review** grant on the
-camera; the web interface has no form for it yet.
+An event marks a moment or a range on one camera. To create, review or delete events you need the
+**Review** permission on the camera.
+
+1. On the camera page, go to the moment and select **Mark event**. The form opens with the camera and
+   the time filled in. You can also open **Events** and fill in the form there.
+2. Choose what it shows and the severity. Add an end for a range of up to 24 hours, and a note.
+3. Select **Create event**.
+
+Select **Mark reviewed** when you have seen an event. The mark is yours: other users keep their own.
+**Not reviewed only** hides the events you have marked. **Delete** removes the event; the recording stays.
 
 Motion and object detection are not built yet, so there are no motion or detection notifications.
 

@@ -449,9 +449,9 @@ the journal; a restore then removes that access, which fails closed.
 - **Events.** `POST /cameras/{camera_id}/events` marks a moment or a range of up to 24 hours on a camera, with
   a label, a severity (`alert` or `detection`) and an optional description. The hub keeps these events in its own
   database, so they work while the storage node is down and are part of a hub backup.
-  - `review` on the camera creates, edits and reviews events. `view_archive` or `review` lists and reads them.
+  - `review` on the camera creates, edits, deletes and reviews events. `view_archive` or `review` lists and reads them.
     An admin holds both on every camera.
-  - Whether an event is reviewed is kept per user. Creating and editing an event is audited.
+  - Whether an event is reviewed is kept per user. Creating, editing and deleting an event is audited.
   - `footage.state` is `unknown`: the hub does not look up whether the recording still exists. `retain` is recorded
     and shown, and does not hold the footage yet.
 

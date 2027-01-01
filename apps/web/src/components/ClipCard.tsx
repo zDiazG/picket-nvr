@@ -59,7 +59,7 @@ export function ClipCard({ clip, cameraName, timeZone, active, onToggle }: Props
             )}
           </Thumb>
         ) : (
-          <div className="absolute inset-0 grid place-items-center bg-panel2 px-3 text-center text-xs text-muted">{t('clip.expired')}</div>
+          <div className="absolute inset-0 grid place-items-center bg-panel2 px-3 text-center text-xs text-muted">{clip.footageAvailable ? <ClipIcon kind={clip.kind} label={clip.label} size={24} /> : t('clip.expired')}</div>
         )}
       </div>
       <div className="flex items-start gap-2 px-3 py-2">

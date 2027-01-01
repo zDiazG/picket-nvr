@@ -20,6 +20,7 @@ const CODE_KEYS = {
   csrf_failed: 'err.code.csrf_failed',
   email_taken: 'err.code.email_taken',
   error: 'err.code.error',
+  event_exists: 'err.code.event_exists',
   export_exists: 'err.code.export_exists',
   export_no_space: 'err.code.export_no_space',
   export_not_ready: 'err.code.export_not_ready',
