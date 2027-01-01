@@ -163,8 +163,8 @@ class Service:
         drain.start()
 
     def _camera_check(self, camera: config_module.Camera) -> Callable[[], bool] | None:
-        """Ask the camera itself before the restreamer opens its stream. None when no restreamer reads it."""
-        if self.restreamer is None:
+        """Ask the camera itself before the restreamer opens its stream. None when the source is not the restreamer."""
+        if self.restreamer is None or self.source_for is not None:
             return None
         host = camera.onvif.rsplit(":", 1)[0]
         return lambda: camera_check.answers(host, CAMERA_RTSP_PORT, camera_stream_path(camera))

@@ -121,6 +121,15 @@ class SilentCamera(unittest.TestCase):
         self.assertEqual([line for line in logs.output if "gives no answer" in line].__len__(), 1)
         self.assertTrue(any("answers again" in line for line in logs.output))
 
+    def test_the_service_asks_the_configured_camera_when_the_restreamer_reads_it(self) -> None:
+        loaded = config.parse(configuration(self.base))
+        svc = service.Service(loaded, self.base / "state", uploader=FakeUploader())
+        self.assertIsNone(svc._camera_check(loaded.cameras[0]), "no restreamer runs")
+        svc.restreamer = mock.Mock()
+        with mock.patch.object(service.camera_check, "answers", return_value=True) as asked:
+            self.assertTrue(svc._camera_check(loaded.cameras[0])())
+        asked.assert_called_once_with("192.0.2.21", 554, "/onvif1")
+
     def test_the_fallback_waits_in_its_mode_reports_it_and_then_records(self) -> None:
         data = configuration(self.base, fallback_after=10)
         data["camera"][0].update(fallback_only=True, profile="sub")
