@@ -80,6 +80,20 @@ export function zonedTimeToUtc(
   return guess - tzOffsetMs(first, timeZone);
 }
 
+/** An instant as the value of a datetime-local input, in the given zone. */
+export function toLocalInput(ms: number, timeZone: string, seconds = false): string {
+  const p = zonedParts(ms, timeZone);
+  const two = (n: number) => String(n).padStart(2, '0');
+  const minute = `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour)}:${two(p.minute)}`;
+  return seconds ? `${minute}:${two(new Date(ms).getUTCSeconds())}` : minute;
+}
+
+/** The UTC timestamp of a datetime-local value, with or without seconds, in the given zone. */
+export function fromLocalInput(value: string, timeZone: string): string {
+  const [y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0] = value.split(/\D/).map(Number);
+  return new Date(zonedTimeToUtc(y, mo, d, h, mi, timeZone) + s * 1000).toISOString();
+}
+
 export function browserTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }

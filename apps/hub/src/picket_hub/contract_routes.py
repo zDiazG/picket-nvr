@@ -101,6 +101,7 @@ OPERATIONS = (
     ("GET", "/events"),
     ("GET", "/events/{event_id}"),
     ("PATCH", "/events/{event_id}"),
+    ("DELETE", "/events/{event_id}"),
     ("GET", "/events/{event_id}/thumbnail"),
     ("PUT", "/events/{event_id}/review"),
     ("POST", "/events/review"),

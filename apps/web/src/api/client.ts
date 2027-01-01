@@ -1,4 +1,4 @@
-import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportJob, ExportList, GrantPage, GrantSet, HealthOverview, HubNode, Interval, LivePools, LiveProfilePreference, LiveSession, LiveSettings, LiveUpgrade, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzPresetCreate, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserNotifySettingsWrite, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
+import type { About, ApiError, Appearance, AppearanceWrite, Camera, CameraApplyResult, CameraCreate, CameraCredentials, CameraDiscovery, CameraDiscoveryRequest, CameraPage, CameraPatch, CameraProbeRequest, CameraProbeResult, CameraTestRequest, CameraTestResult, CaptureSession, CoveragePage, EventPage, EventSource, ExportJob, ExportList, GrantPage, GrantSet, HealthOverview, HubEvent, HubNode, Interval, LivePools, LiveProfilePreference, LiveSession, LiveSettings, LiveUpgrade, ManualEventCreate, Me, NodeClipPage, PtzCommand, PtzControlLease, PtzPreset, PtzPresetCreate, PtzResult, RegistrationSetting, ServiceHealth, SessionInfo, SetupAdmin, SetupState, Severity, SignUpRequest, User, UserApproval, UserCreate, UserNotifySettings, UserNotifySettingsWrite, UserPage, UserPatch, UserSettings, UserStatus } from './types.ts';
 
 export const API_BASE = '/api/v1';
 export const CSRF_HEADER = 'X-CSRF-Token';
@@ -276,6 +276,7 @@ export interface EventFilter {
   camera_id?: string;
   severity?: Severity;
   source?: EventSource;
+  reviewed?: boolean;
   /** Inclusive start and exclusive end of the range, RFC 3339 UTC. */
   from?: string;
   to?: string;
@@ -299,6 +300,12 @@ function onceNotBuilt<T>(key: string, call: () => Promise<T>): Promise<T> {
 
 export const listEvents = (filter: EventFilter, signal?: AbortSignal) =>
   onceNotBuilt('/events', () => request<EventPage>('/events', { query: { ...filter }, signal }));
+
+export const createEvent = (cameraId: string, event: Pick<ManualEventCreate, 'label' | 'severity' | 'start_utc' | 'end_utc' | 'description'>) =>
+  request<HubEvent>(`/cameras/${encodeURIComponent(cameraId)}/events`, { method: 'POST', body: { event_id: newSessionId(), ...event } });
+export const reviewEvent = (id: string, reviewed: boolean) =>
+  request<HubEvent>(`/events/${encodeURIComponent(id)}/review`, { method: 'PUT', body: { reviewed } });
+export const deleteEvent = (id: string) => request<void>(`/events/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export const listExports = (signal?: AbortSignal) => onceNotBuilt('/exports', () => request<ExportList>('/exports', { signal }));
 

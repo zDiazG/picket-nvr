@@ -4,8 +4,8 @@ A manual event is a row in the hub database: a time range on one camera with a l
 an optional description. The hub owns it, so it is created, listed and edited while the storage node
 is down. Detector events are not read yet; until then every event has the source `manual`.
 
-- Access. `view_archive` or `review` on the camera lists and reads its events. Creating, editing and
-  reviewing need `review`. An event of a camera the caller cannot read is absent (404), never named.
+- Access. `view_archive` or `review` on the camera lists and reads its events. Creating, editing,
+  deleting and reviewing need `review`. An event of a camera the caller cannot read is absent (404), never named.
 - Reviewed is kept per user. The other fields belong to the event and are shared.
 - `retain` is recorded and shown. It does not hold the footage yet.
 - Footage is not looked up: `footage.state` is `unknown` and carries the range to open in the player.
@@ -17,7 +17,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 from starlette.concurrency import run_in_threadpool
@@ -104,6 +104,10 @@ class Events:
         with self.db.connect() as db:
             db.execute(f"UPDATE events SET {sets}, revision = revision + 1 WHERE id = ?", (*fields.values(), event_id))
             return db.execute(self.SELECT + "e.id = ?", (user.id, event_id)).fetchone()
+
+    def delete(self, event_id: str) -> bool:
+        with self.db.connect() as db:
+            return db.execute("DELETE FROM events WHERE id = ?", (event_id,)).rowcount > 0
 
     def mark(self, event_ids: list[str], user: User, reviewed: bool, cameras: set[str]) -> tuple[list[str], list[str]]:
         """Mark the events on `cameras`. Returns the marked IDs and the others; marking twice is fine."""
@@ -219,6 +223,13 @@ def event_routes(api: APIRouter, *, hub_ref, ApiError, SessionDep, client_key, t
         row = hub().events.change(event_id, session.user, fields)
         audit(request, session, "event.update", event_id)
         return event_body(row)
+
+    @api.delete("/events/{event_id}", status_code=204)
+    def delete_event(event_id: str, request: Request, session: SessionDep):
+        readable(event_id, session, write=True)
+        if hub().events.delete(event_id):
+            audit(request, session, "event.delete", event_id)
+        return Response(status_code=204)
 
     @api.put("/events/{event_id}/review")
     def put_review(event_id: str, body: ReviewMark, session: SessionDep):

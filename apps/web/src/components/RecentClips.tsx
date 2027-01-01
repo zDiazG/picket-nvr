@@ -4,6 +4,7 @@ import { clipDetail, clipHeading, clipTitle, compactStamp, type ClipItem, type C
 import type { Resource } from '../lib/resource.ts';
 import { useT } from '../i18n/index.ts';
 import { MiniSelect } from './MiniSelect.tsx';
+import { ClipIcon } from './ClipIcon.tsx';
 import { Thumb } from './Thumb.tsx';
 import { Unavailable } from './ResourceView.tsx';
 
@@ -27,7 +28,7 @@ function ClipRow({ clip, cameraName, timeZone, onPlay, open, onToggle }: {
             )}
           </Thumb>
         ) : (
-          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded-control bg-panel2 px-2 text-center text-1 text-muted">{t('clip.expired')}</div>
+          <div className="grid h-[4.5rem] w-32 shrink-0 place-items-center rounded-control bg-panel2 px-2 text-center text-1 text-muted">{clip.footageAvailable ? <ClipIcon kind={clip.kind} label={clip.label} size={24} /> : t('clip.expired')}</div>
         )}
         <div className="min-w-0 flex-1">
           <p className="font-medium" title={heading}>

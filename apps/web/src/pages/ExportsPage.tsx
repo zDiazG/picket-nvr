@@ -3,7 +3,7 @@ import { createExport, deleteExport, exportDownloadUrl, listCameras, listExports
 import type { Camera, ExportJob } from '../api/types.ts';
 import { formatBytes, formatDateTime } from '../lib/format.ts';
 import { useResource } from '../lib/resource.ts';
-import { MINUTE, nowMs, useTimeZone, zonedParts, zonedTimeToUtc } from '../lib/time.ts';
+import { MINUTE, fromLocalInput, nowMs, toLocalInput, useTimeZone } from '../lib/time.ts';
 import { ResourceView } from '../components/ResourceView.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { useT } from '../i18n/index.ts';
@@ -14,19 +14,6 @@ import { useSubmit } from './AuthForm.tsx';
 export const POLL_MS = 2000;
 
 const active = (j: ExportJob) => j.state === 'queued' || j.state === 'running';
-
-/** An instant as the value of a datetime-local input, in the given zone. */
-function toLocalInput(ms: number, timeZone: string): string {
-  const p = zonedParts(ms, timeZone);
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${p.year}-${two(p.month)}-${two(p.day)}T${two(p.hour)}:${two(p.minute)}`;
-}
-
-/** The UTC timestamp of a datetime-local value in the given zone. */
-function fromLocalInput(value: string, timeZone: string): string {
-  const [y = 0, mo = 0, d = 0, h = 0, mi = 0] = value.split(/\D/).map(Number);
-  return new Date(zonedTimeToUtc(y, mo, d, h, mi, timeZone)).toISOString();
-}
 
 function NewExport({ cameras, onCreated }: { cameras: Camera[]; onCreated: () => void }) {
   const t = useT();
