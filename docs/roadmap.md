@@ -18,7 +18,7 @@ behavior; the guides describe only what is built.
 | Hub | First usable build. Part of the contract answers `501`. Talks to one storage node. |
 | Web | Built and served by the hub. Some pages are checked only against a mock hub. |
 | Deploy tool | Storage, vision and hub roles, each with backup, restore, upgrade and rollback. Storage and hub have been installed on real hosts. The vision role runs on a real host for fallback recording; its upload to a storage node still needs a check there. |
-| Vision | Capture, upload, spool and local fallback are implemented and tested. Detection is not built. Not part of the hub and storage integration test. |
+| Vision | Capture, upload, spool and local fallback are implemented and tested. Motion detection writes activity windows, which no page shows yet. Object detection is not built. Not part of the hub and storage integration test. |
 
 ## Before the first release
 

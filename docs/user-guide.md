@@ -253,8 +253,8 @@ A clip is a saved part of a camera's footage.
 
 ### Create a clip
 
-Make a manual recording. See [Manual recording](#manual-recording). Motion detection and object
-detection are not built yet, so the system does not create motion clips today.
+Make a manual recording. See [Manual recording](#manual-recording). Motion and object
+detection do not create clips yet.
 
 ### Find clips
 
@@ -326,7 +326,8 @@ An event marks a moment or a range on one camera. To create, review or delete ev
 Select **Mark reviewed** when you have seen an event. The mark is yours: other users keep their own.
 **Not reviewed only** hides the events you have marked. **Delete** removes the event; the recording stays.
 
-Motion and object detection are not built yet, so there are no motion or detection notifications.
+Detected motion is not shown in the web interface yet, and object detection is not built, so there are
+no motion or detection notifications.
 
 ## PTZ controls and presets
 
@@ -485,7 +486,7 @@ When a camera is offline, check these things in order:
 Recordings made before the outage stay available in the timeline. Live view may not start while the
 camera is offline.
 
-The camera details page also shows the detection state. Motion and object detection are not built yet.
+The camera details page also shows the detection state. Object detection is not built yet, and detected motion is not shown.
 
 ## Users
 

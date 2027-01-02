@@ -251,7 +251,7 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "enabled": { "type": "boolean", "default": true },
+              "enabled": { "type": "boolean", "default": false },
               "sensitivity": { "type": "integer", "minimum": 1, "maximum": 100 },
               "min_area": {
                 "type": "number",

@@ -11,8 +11,9 @@ Start-up order, each step refusing to continue on failure:
   5. a drain thread uploads the spool, a maintenance tick decides segments, applies bounds,
      evaluates alerts and writes a status file
 
-SIGTERM and SIGINT close the open segments, hand them to recording and stop. Detection is
-off: frames are decoded only when ``decode_frames`` is set, which nothing consumes yet.
+Motion detection reads the closed segments of the cameras that enable it (motion.py) and reports
+activity windows. SIGTERM and SIGINT close the open segments, hand them to recording and stop.
+Object detection is not built: frames are decoded only when ``decode_frames`` is set, which nothing consumes yet.
 Camera credentials stay with the restreamer; capture reads loopback streams only.
 
 Run: ``python3 -m picket_vision.service --config /etc/picket/vision.toml``
@@ -29,9 +30,9 @@ import threading
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
+from typing import IO, Callable
 
-from . import alerts, camera_check, config as config_module
+from . import alerts, camera_check, config as config_module, motion as motion_module
 from .capture import CameraCapture, CaptureSettings, SegmentFile, choose_preset
 from .health_server import HealthServer
 from .recording import RecordingManager, Spool
@@ -96,6 +97,7 @@ class Service:
         self._fallback_audio_lock = threading.Lock()
         self.threads: list[threading.Thread] = []
         self.manager: RecordingManager | None = None
+        self.motion: motion_module.MotionWorker | None = None
         self.alert_state = alerts.AlertState(self.state_dir / "alerts.json")
         self.last_tick: dict = {}
 
@@ -132,7 +134,16 @@ class Service:
             cache_max_age_seconds=config.cache.max_age_seconds, headroom_seconds=config.cache.headroom_seconds,
             fallback_after_seconds=config.spool.fallback_after_seconds, clock=self.clock,
             **{f"outbox_{key}": value for key, value in config.raw.get("outbox", {}).items()})
+        watched = {camera.id: settings for camera in config.cameras
+                   if (settings := motion_module.settings_of(camera.raw.get("motion", {}))) is not None}
+        if watched:
+            self.motion = motion_module.MotionWorker(watched, self._note_motion, self.ffmpeg)
+            self.motion.start()
         return {"spooled": len(spool.items()), "cameras": len(config.cameras)}
+
+    def _note_motion(self, camera_id: str, start: datetime, end: datetime, score: float) -> None:
+        assert self.manager is not None
+        self.manager.mark_active(camera_id, start, end, "motion", {"motion_score": score})
 
     def start_restreamer(self) -> None:
         if self.restreamer_binary is None or not self.config.cameras:
@@ -179,7 +190,13 @@ class Service:
 
         def hand_over(segment: SegmentFile) -> None:
             assert self.manager is not None
+            # Opened before the hand-over: the upload may remove the file before motion reads it.
+            media = self._open_for_motion(segment)
             accepted = self.manager.ingest(segment.camera_id, segment.path, segment.closed_utc)
+            if media is not None and accepted is not None:
+                self.motion.submit(camera.id, media, accepted.start, accepted.end)
+            elif media is not None:
+                media.close()
             if accepted is not None and camera.fallback_only:
                 self._note_fallback_audio(camera, segment.has_sound)
 
@@ -196,6 +213,14 @@ class Service:
                 self.fallback_audio_state[camera.id] = "video_only" if audio_mode == "picture_only" else "waiting"
                 self.fallback_audio_retry_at[camera.id] = None
         capture.start()
+
+    def _open_for_motion(self, segment: SegmentFile) -> IO[bytes] | None:
+        if self.motion is None or segment.camera_id not in self.motion.cameras:
+            return None
+        try:
+            return segment.path.open("rb")
+        except OSError:
+            return None        # ingest reports a file it cannot read
 
     def _note_fallback_audio(self, camera: config_module.Camera, complete: bool | None) -> None:
         if complete is None:
@@ -399,6 +424,7 @@ class Service:
             capture = self.captures.get(camera.id)
             cameras[camera.id] = {"capture": capture.health() if capture else {"state": "stopped"},
                                   "fallback": self._fallback_status(camera, now),
+                                  "motion": self.motion.state(camera.id) if self.motion else {"enabled": False},
                                   "local_footage_intervals": len(covered), "local_footage_gaps": len(gaps)}
         status = {
             "instance_id": self.config.instance_id,
@@ -444,6 +470,8 @@ class Service:
             capture.stop()          # closes the open segment and hands it to recording
         for thread in self.threads:
             thread.join(timeout=30)
+        if self.motion is not None:
+            self.motion.stop()      # before the last tick, so its windows are in the outbox
         if self.restreamer is not None:
             self.restreamer.stop()  # after capture, so the last segments close against a live source
         if self.manager is not None:

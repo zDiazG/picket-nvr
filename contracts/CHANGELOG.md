@@ -215,6 +215,7 @@ whole; each schema also carries its major version in its `$id`.
 
 ### Changed
 
+- Vision configuration: `motion.enabled` of a camera defaults to `false`.
 - `timed-step-ptz` (`PtzProfile`) now describes a camera that turns in fixed steps: the node sends one step per
   400 ms of `duration_ms` (two at most), sends no stop, and adds steps after a change of tilt direction. No field changes.
 - Hub OpenAPI: `PATCH /cameras/{camera_id}` that changes the login (`username`, `password` or
