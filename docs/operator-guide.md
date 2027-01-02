@@ -31,7 +31,7 @@ An instance has up to three roles. Each role runs on its own host, or several ro
 | --- | --- |
 | Storage node | Records each camera around the clock to a media disk. Keeps the media index, applies retention, relays live video and PTZ commands, runs manual capture and serves the emergency viewer. |
 | Hub | Serves the web interface and the API under `/api/v1`. Owns accounts, sessions and camera administration. Passes live and recorded media from the storage node to the browser. |
-| Vision node | Reads each camera's main stream once through a loopback restreamer and uploads the segments to the storage node. It keeps a spool when the storage node is unreachable. Motion and object detection are not built. |
+| Vision node | Reads each camera's main stream once through a loopback restreamer and uploads the segments to the storage node. It keeps a spool when the storage node is unreachable. Motion detection is off by default and its results are not shown in the web interface yet. Object detection is not built. |
 
 The deploy tool is not a role. It runs on a host, reads a host descriptor, and installs, upgrades,
 backs up and rolls back the storage, vision and hub roles.
@@ -42,7 +42,7 @@ Limits of the current release:
 - Several storage nodes or vision nodes with camera assignment are not supported yet.
 - Run one recorder for each camera. Do not record the same camera with a second storage node or
   another recorder. The storage node does not detect a second recorder.
-- These are not built: one-time codes (TOTP), motion and object detection, closed-tab notifications,
+- These are not built: one-time codes (TOTP), object detection, a view of detected motion, closed-tab notifications,
   review items, event thumbnails, node enrolment through the hub API, logs and metrics. The hub answers
   `501` for these routes.
 

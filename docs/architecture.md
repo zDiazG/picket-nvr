@@ -31,9 +31,9 @@ browser ──HTTPS──> proxy ──HTTP──> hub ──mutual TLS──> s
   implement. A change to an interface starts here.
 - **Vision node** (`services/vision/`). Reads each camera's main stream through a loopback
   restreamer, cuts it into segments and uploads them to the storage node over mutual TLS,
-  with a bounded spool and a local recording fallback. Motion detection, object detection,
-  snapshots and PTZ are planned; the contracts already describe its configuration, clip
-  metadata and routes.
+  with a bounded spool and a local recording fallback. Motion detection is optional and reports
+  activity windows to the storage node. Object detection, snapshots and PTZ are planned; the
+  contracts already describe its configuration, clip metadata and routes.
 
 Each component installs and runs on its own. They share a repository, not a process.
 

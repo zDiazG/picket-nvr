@@ -9,8 +9,8 @@
 - [License](#license)
 
 The Picket NVR vision node, in Python. It reads each camera's configured profile once and
-hands footage to the storage node. Motion detection, object detection,
-snapshots and PTZ are not built yet.
+hands footage to the storage node. It can detect motion. Object detection, snapshots and PTZ
+are not built yet.
 
 Part of Picket NVR; see the repository root for the other components and `docs/` for the
 architecture.
@@ -27,8 +27,21 @@ Built and tested:
   kept clips to `PUT /v1/clips/{id}`. The client uses mutual TLS and requires the storage
   certificate's URI name to be `urn:picket:node:storage:<node_id>`.
 - **Activity reporting.** Activity windows (motion, object, event) wait in an outbox beside
-  the spool and go to `POST /v1/activity`. Nothing in the running service creates windows
-  yet, so the running node sends none.
+  the spool and go to `POST /v1/activity`. Motion windows come from motion
+  detection, when a camera enables it. Object and event windows are not created yet.
+- **Motion detection.** Off by default; `[camera.motion]` with `enabled = true` turns it on. Each closed
+  segment is reduced to 40x22 gray blocks, 5 pictures a second, and compared with a slow average.
+  - A window is known after its segment closes, up to a minute late with 60-second segments.
+  - `sensitivity` (1 to 100, default 50) sets how much a block must change. `min_area` (default 0.005) is
+    the smallest part of the picture that counts. `masks` are polygons where motion is ignored.
+  - A change of light over the whole picture is not motion, and neither is a camera move. Insects, rain and
+    headlights can be reported as motion.
+  - It costs about 1% of one core per 640x360 camera, measured on an i5-9500 with software decoding.
+  - It runs beside the recorder. When it falls behind, segments are skipped; `status.json` counts them
+    under the camera's `motion`.
+  - Windows wait in the outbox for 7 days by default (`[outbox]` `max_age_seconds`). Raise it when the spool
+    keeps footage longer. The recording mode does not use the windows yet: every segment is kept.
+  - `python3 -m picket_vision.motion --sensitivity 50 FILE...` prints the windows of recorded files.
 - **Storage outage recording.** A camera marked `fallback_only = true` remains idle while storage
   answers. Its `profile` defaults to `sub`; other cameras default to `main`. After
   `spool.fallback_after_seconds` of failed health checks, the vision node captures the selected
@@ -76,8 +89,8 @@ Built and tested:
 
 Planned, not built:
 
-- Motion detection, object detection and snapshots. The detection input is tiled and
-  motion-gated. The configuration reads `[motion]`, `[detection]` and
+- Object detection and snapshots. The detection input is tiled and
+  motion-gated. The configuration reads `[detection]` and
   `[snapshots]` sections, but the service uses only the detection frame size and frame rate.
   `detection.enabled = true` passes validation and changes nothing: the node runs without
   detection and `status.json` reports detection as `off`.
@@ -96,6 +109,7 @@ The code is in `src/picket_vision/`:
 - `capture.py`: one capture per camera, which cuts segments.
 - `recording.py`: segment cache, spool, activity outbox, mode decisions, local mode fallback
   and headroom.
+- `motion.py`: motion detection on closed segments, and its command for trying settings.
 - `uploader.py`: the HTTPS client for storage (segments, clips, activity).
 - `media.py`: probes finished media with `ffprobe` and computes digests.
 - `service.py`: start-up order, supervision, the maintenance tick, `status.json` and the
